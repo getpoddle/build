@@ -102,15 +102,10 @@ export default function AuthorityGrantsSection({ organizationId, canManage, dire
     if (busy) return;
     setBusy(true);
     setActionError('');
-    const { error } = await supabase
-      .from('organization_authority_grants')
-      .update({
-        status: 'revoked',
-        revoked_by: null, // server records the actor via RLS-safe path below
-        revocation_reason: revokeReason.trim(),
-      })
-      .eq('id', grant.id);
-    setBusy(false);
+    const { error } = await supabase.rpc('revoke_authority_grant', {
+      p_grant_id: grant.id,
+      p_reason: revokeReason.trim(),
+    });
     if (error) { setActionError(error.message); return; }
     setConfirmRevoke(null);
     setRevokeReason('');

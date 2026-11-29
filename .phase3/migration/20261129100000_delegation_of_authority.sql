@@ -171,10 +171,13 @@ GRANT SELECT ON public.organization_authority_grants TO authenticated, service_r
 GRANT INSERT, UPDATE ON public.organization_authority_grants TO authenticated;
 GRANT SELECT ON public.decision_authority_verifications TO authenticated, service_role;
 
--- Column-restricted UPDATE: only administration fields may change.
+-- Column-restricted UPDATE: only administration fields may change. Revocation
+-- fields (status, revoked_by, revocation_reason) are intentionally NOT client-
+-- writable: revocation goes through revoke_authority_grant(), which derives the
+-- actor from auth.uid() server-side.
 REVOKE UPDATE ON public.organization_authority_grants FROM authenticated;
 GRANT UPDATE (authority_title, scope, applicable_categories, financial_limit,
-financial_currency, valid_from, valid_until, status, revoked_by, revocation_reason, updated_at)
+financial_currency, valid_from, valid_until, updated_at)
 ON public.organization_authority_grants TO authenticated;
 
 -- 6. Helper: authority verification used by the evaluator and RPCs.
@@ -274,3 +277,61 @@ REVOKE EXECUTE ON FUNCTION public.verify_authority_grant(uuid, uuid, text, numer
 FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.verify_authority_grant(uuid, uuid, text, numeric, text, boolean)
 TO authenticated, service_role;
+
+-- 7. Server-side revocation RPC.
+-- The revoking actor is ALWAYS auth.uid(); clients cannot supply identity.
+-- Caller must be an owner of the grant's organization. Revocation is a single
+-- atomic UPDATE under a row lock (FOR UPDATE), so a concurrent authority
+-- verification either completes against the active grant or sees the revoked
+-- one; any later check (including final-authorization re-verification) only
+-- accepts status = 'active'. History is preserved: UPDATE, never DELETE.
+CREATE OR REPLACE FUNCTION public.revoke_authority_grant(
+p_grant_id uuid,
+p_reason text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+v_grant public.organization_authority_grants;
+BEGIN
+IF p_grant_id IS NULL OR p_reason IS NULL OR length(btrim(p_reason)) = 0 THEN
+RAISE EXCEPTION 'A revocation reason is required.';
+END IF;
+
+SELECT * INTO v_grant
+FROM public.organization_authority_grants g
+WHERE g.id = p_grant_id
+FOR UPDATE;
+
+IF NOT FOUND THEN
+RAISE EXCEPTION 'Authority grant not found.';
+END IF;
+
+IF public.get_organization_role(v_grant.organization_id, auth.uid()) IS DISTINCT FROM 'owner' THEN
+RAISE EXCEPTION 'Only an organization owner can revoke an authority grant.';
+END IF;
+
+IF v_grant.status = 'revoked' THEN
+RAISE EXCEPTION 'This authority grant has already been revoked.';
+END IF;
+
+UPDATE public.organization_authority_grants g
+SET status = 'revoked',
+revoked_by = auth.uid(),
+revocation_reason = btrim(p_reason),
+updated_at = now()
+WHERE g.id = v_grant.id;
+
+RETURN jsonb_build_object('revoked', true, 'grant_id', v_grant.id,
+'revoked_by', auth.uid(), 'revoked_at', now());
+END;
+$function$;
+
+REVOKE EXECUTE ON FUNCTION public.revoke_authority_grant(uuid, text)
+FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.revoke_authority_grant(uuid, text)
+TO authenticated;

@@ -113,7 +113,8 @@ Return values carry machine-readable reason codes used verbatim in blockers and 
 |---|---|
 | Cross-organization access | RLS on both new tables resolves the org through `get_organization_role`; evaluator/RPC re-check membership server-side. |
 | Unauthorized grant creation | INSERT policy requires org owner and `granted_by = auth.uid()`. |
-| Unauthorized modification/revocation | UPDATE policy requires org owner; column-restricted grant prevents changing identity fields (id, organization, grantee, granted_by, created_at); UPDATE WITH CHECK re-asserts owner and immutability. |
+| Unauthorized modification | UPDATE policy requires org owner; column-restricted grant prevents changing identity fields (id, organization, grantee, granted_by, created_at) AND prevents changing revocation fields (status, revoked_by, revocation_reason) — those move only through the `revoke_authority_grant` RPC. |
+| Unauthorized/duplicate revocation | `revoke_authority_grant(p_grant_id, p_reason)` is the only revocation path: SECURITY DEFINER, caller must resolve to org owner via `get_organization_role`, actor is always `auth.uid()` (never client-supplied), non-revocable by non-owners, raises on already-revoked grants (no duplicate revocation), row locked `FOR UPDATE` so it is atomic against concurrent authority checks — any verification in flight either completes against the active grant or sees the revoked one. Reason is mandatory and stored with actor and server timestamp; history is preserved (UPDATE, never DELETE). |
 | Self-approval through grants | Submitter cannot appear in the approver array (existing check); authority-requiring policies block owner sign-off; approve-time re-check rejects the submitter. |
 | Authority escalation via client | Verification rows are written only by SECURITY DEFINER RPCs; clients hold SELECT only on `decision_authority_verifications` and no INSERT/UPDATE exists. |
 | Fabricated verification | Same as above; the recorded `verified_by` is the server actor inside the definer function. |
@@ -142,7 +143,7 @@ Return values carry machine-readable reason codes used verbatim in blockers and 
 
 Executed:
 - `npx tsc --noEmit` — pass (exit 0).
-- `npm run build` — pass (built in 10.1 s).
+- `npm run build` — pass (latest run after the revocation correction, built in 9.8 s).
 - Static review pass over all three migration files (constraint coverage, grant symmetry,
   reason-code consistency, preserved Phase 2 logic in the four replaced RPCs — diffed
   section-by-section against the Phase 2 live bodies in `.phase2/live/`).
@@ -165,22 +166,36 @@ therefore pending. To unblock: provision a staging Supabase project (or a local 
 start` stack), apply the three migrations from `.phase3/migration/` in order, run the §8
 matrix there, then apply to production. The migrations are idempotent and safe to replay.
 
-**Revocation path must move server-side before deployment.** The UI's revoke action currently
-writes `status: 'revoked'` directly to the grants table with no revoking actor. That has two
-problems: the migration's own `authority_grant_revoked_fields` CHECK requires `revoked_by` to
-be present, so the write would be rejected; and even if it passed, it would rely on
-client-fabricated identity rather than a server-verified actor. The correct fix, to include in
-the first deployment batch, is a `SECURITY DEFINER` RPC (for example
-`revoke_authority_grant(p_grant_id uuid, p_reason text)`) that fills `revoked_by` from
-`auth.uid()`, verifies org ownership server-side, and keeps the history-preserving UPDATE
-policy as the only write path — with `AuthorityGrantsSection` calling that RPC instead of a
-raw table update. Until that RPC exists, the revoke button will surface the database's
-rejection rather than silently revoking.
+## Part 9a — Post-report correction (revocation, resolved)
+
+The revocation path flagged in the original report has been corrected in this update:
+
+- Added `revoke_authority_grant(p_grant_id uuid, p_reason text)` to the first migration
+  (`20261129100000_delegation_of_authority.sql`, section 7): SECURITY DEFINER, actor derived
+  exclusively from `auth.uid()`, caller must be an owner of the grant's organization, reason
+  mandatory, duplicate revocation rejected, executed under a row lock (`FOR UPDATE`) so it is
+  atomic with pending authority verifications; history preserved (UPDATE, never DELETE).
+- Tightened the column-restricted UPDATE grant so clients can no longer write `status`,
+  `revoked_by` or `revocation_reason` directly — revocation is only possible through the RPC.
+- `AuthorityGrantsSection` now calls `revoke_authority_grant` instead of a direct table update.
+- Reviewed the remaining authority administration operations for similar client-side write
+  issues: grant creation already records `granted_by` server-side (column default
+  `auth.uid()` plus an INSERT policy that rejects any forged value) and updates of
+  administrative fields (title, scope, categories, limits, validity window) are owner-only via
+  the column-restricted grant, so no other client-fabricated identity path exists.
+
+The remaining deployment blocker is unchanged: no isolated database is available, so the
+migrations — including this correction — remain prepared-but-unapplied, and the §8 runtime
+validation matrix (including the revocation scenarios: unauthorized revocation attempt,
+cross-organization revocation attempt, duplicate revocation, revocation mid-approval-cycle,
+and evidence preservation after revocation) has not been executed.
 
 ## Part 10 — Readiness for Phase 4
 
-- Application layer is complete and builds clean; it is inert until the migrations deploy
-  (the new UI sections will surface load errors gracefully rather than break pages).
-- Once the migrations are applied and the §8 matrix passes, Phase 4 (application redesign) can
-  proceed on a stable authority model.
+- Application layer is complete and builds clean, including the server-side revocation
+  correction; it is inert until the migrations deploy (the new UI sections will surface load
+  errors gracefully rather than break pages).
+- Once the migrations are applied and the §8 matrix passes — including the revocation
+  scenarios listed in Part 9a — Phase 4 (application redesign) can proceed on a stable
+  authority model.
 - Phase 4 NOT started, per "Do not proceed to Phase 4 without further instructions."
