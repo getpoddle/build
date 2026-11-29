@@ -34,6 +34,7 @@ const DecisionRecordPage = lazy(() => import('./pages/DecisionRecordPage'));
 const GovernanceDashboardPage = lazy(() => import('./pages/GovernanceDashboardPage'));
 const DecisionLedgerPage = lazy(() => import('./pages/DecisionLedgerPage'));
 const MyApprovalsPage = lazy(() => import('./pages/MyApprovalsPage'));
+const Overview = lazy(() => import('./pages/Overview'));
 const JoinOrganization = lazy(() => import('./pages/JoinOrganization'));
 const Advisory = lazy(() => import('./pages/Advisory'));
 const About = lazy(() => import('./pages/About'));
@@ -71,6 +72,10 @@ function AppContent() {
   const [resending, setResending] = useState(false);
   const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('sidebarCollapsed') === 'true');
+  const [openGroups, setOpenGroups] = useState<string[]>(() => ['decisions', 'governance', 'intelligence']);
+  const handleToggleGroup = (id: string) => {
+    setOpenGroups(prev => prev.includes(id) ? prev.filter(g => g !== id) : [...prev, id]);
+  };
 
   const handleToggleSidebar = () => {
     setSidebarCollapsed(v => {
@@ -122,6 +127,7 @@ function AppContent() {
   'decision-trail',
   'my-approvals',
   'decision-ledger',
+  'overview',
   'governance',
   'organization',
   'system-health',
@@ -142,7 +148,7 @@ if (persistentPages.has(hash)) {
     if (hash === 'blog') return 'blog';
     if (hash.startsWith('blog/')) return 'blog-post';
     const saved = sessionStorage.getItem('currentPage');
-    if (!saved || saved === 'auth' || saved === 'home') return 'workspaces';
+    if (!saved || saved === 'auth' || saved === 'home') return 'overview';
     return saved;
   });
   const navigationStartRef = useRef<number | null>(null);
@@ -380,6 +386,12 @@ if (persistentPages.has(hash)) {
         return;
       }
 
+      if (hash === 'overview') {
+        setCurrentPage('overview');
+        sessionStorage.setItem('currentPage', 'overview');
+        return;
+      }
+
       if (hash === 'my-approvals') {
         setCurrentPage('my-approvals');
         sessionStorage.setItem('currentPage', 'my-approvals');
@@ -527,7 +539,7 @@ if (persistentPages.has(hash)) {
 
   useEffect(() => {
     if (firstSignInInProgress) return;
-    if (hasNoWorkspace && !firstSignInWorkspaceId && (currentPage === 'home' || currentPage === 'auth')) {
+    if (hasNoWorkspace && !firstSignInWorkspaceId && (currentPage === 'home' || currentPage === 'overview' || currentPage === 'auth')) {
       setCurrentPage('workspaces');
       sessionStorage.setItem('currentPage', 'workspaces');
       history.replaceState(null, '', '#workspaces');
@@ -613,6 +625,7 @@ if (persistentPages.has(hash)) {
       'payment-success': 'payment-success',
       'decision-map': 'decision-map',
       'decision-trail': 'decision-trail',
+      overview: 'overview',
       organization: 'organization',
     };
 
@@ -920,7 +933,16 @@ if (persistentPages.has(hash)) {
 
   return (
     <div className="flex" style={{ height: '100dvh', overflow: 'hidden' }}>
-      <Navigation currentPage={activePage} onNavigate={handleNavigate} collapsed={sidebarCollapsed} onToggleCollapsed={handleToggleSidebar} hideDashboard={hasNoWorkspace} />
+      <Navigation
+        currentPage={activePage}
+        onNavigate={handleNavigate}
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={handleToggleSidebar}
+        hideDashboard={hasNoWorkspace}
+        primaryWorkspaceId={userWorkspaces[0]?.id ?? null}
+        openGroups={openGroups}
+        onToggleGroup={handleToggleGroup}
+      />
       <main
         className="flex-1 overflow-x-hidden overflow-y-auto min-w-0 xl-sidebar-margin flex flex-col"
         style={{ paddingTop: 'calc(3.5rem + env(safe-area-inset-top, 0px))' }}
@@ -929,6 +951,7 @@ if (persistentPages.has(hash)) {
           <PageErrorBoundary resetKey={`${activePage}-${workspaceId}-${workspaceInitialTab}`}>
             <Suspense fallback={<RouteFallback />}>
               {activePage === 'home' && !hasNoWorkspace && <Home key="home" onNavigate={handleNavigate} />}
+              {activePage === 'overview' && <Overview key="overview" onNavigate={handleNavigate} />}
               {activePage === 'profile' && <Profile key="profile-settings" onNavigate={handleNavigate} />}
               {activePage === 'workspaces' && <Workspaces key="workspaces" onNavigate={handleNavigate} />}
               {activePage === 'organization' && <Organization key="organization" onNavigate={handleNavigate} />}

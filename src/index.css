@@ -25,9 +25,9 @@
   --ink-100:  #334155;
   --ink-50:   #0F172A;
 
-  --signal:      #2563EB;
-  --signal-dim:  #1D4ED8;
-  --signal-bg:   rgba(37,99,235,0.10);
+  --signal:      #6D28D9;
+  --signal-dim:  #5B21B6;
+  --signal-bg:   rgba(109,40,217,0.10);
   --positive:    #16A34A;
   --positive-bg: rgba(22,163,74,0.10);
   --negative:    #DC2626;
@@ -45,7 +45,7 @@
   --agent-exec:      #64748B;
   --agent-exec-bg:   rgba(100,116,139,0.10);
 
-  --app-bg:             #FFFFFF;
+  --app-bg:             #F6F7F9;
   --app-surface:        #FFFFFF;
   --app-surface-raised: #F8FAFC;
   --app-border:         #E2E8F0;
@@ -58,11 +58,22 @@
   --app-input-border:   #E2E8F0;
   --app-divider:        #E2E8F0;
 
+  /* Navy sidebar (Phase 4 shell) — identical in both themes */
+  --nav-bg:            #0F1D40;
+  --nav-border:        rgba(255,255,255,0.10);
+  --nav-text:          rgba(226,232,245,0.78);
+  --nav-text-muted:    rgba(148,163,196,0.75);
+  --nav-hover-bg:      rgba(255,255,255,0.07);
+  --nav-active-bg:     rgba(139,92,246,0.20);
+  --nav-active-text:   #EDE9FE;
+  --nav-accent:        #8B5CF6;
+  --nav-group-label:   rgba(148,163,196,0.60);
+
   --shadow-sm:  0 1px 2px rgba(15,23,42,0.04);
   --shadow-md:  0 4px 12px rgba(15,23,42,0.08), 0 1px 3px rgba(15,23,42,0.04);
   --shadow-lg:  0 12px 32px rgba(15,23,42,0.10), 0 4px 12px rgba(15,23,42,0.05);
   --shadow-xl:  0 20px 56px rgba(15,23,42,0.12), 0 4px 16px rgba(15,23,42,0.04);
-  --shadow-signal: 0 4px 14px rgba(37,99,235,0.18);
+  --shadow-signal: 0 4px 14px rgba(109,40,217,0.20);
 }
 
 html.theme-dark {
@@ -76,9 +87,9 @@ html.theme-dark {
   --ink-100:  #D0D5DB;
   --ink-50:   #F3F4F1;
 
-  --signal:      #3B82F6;
-  --signal-dim:  #60A5FA;
-  --signal-bg:   rgba(59,130,246,0.15);
+  --signal:      #8B5CF6;
+  --signal-dim:  #A78BFA;
+  --signal-bg:   rgba(139,92,246,0.16);
   --positive:    #22C55E;
   --positive-bg: rgba(34,197,94,0.15);
   --negative:    #EF4444;
@@ -107,11 +118,22 @@ html.theme-dark {
   --app-input-border:   var(--ink-700);
   --app-divider:        var(--ink-700);
 
+  /* Navy sidebar (Phase 4 shell) — dark theme variant */
+  --nav-bg:            #0C1730;
+  --nav-border:        rgba(255,255,255,0.08);
+  --nav-text:          rgba(226,232,245,0.78);
+  --nav-text-muted:    rgba(148,163,196,0.70);
+  --nav-hover-bg:      rgba(255,255,255,0.06);
+  --nav-active-bg:     rgba(139,92,246,0.24);
+  --nav-active-text:   #EDE9FE;
+  --nav-accent:        #8B5CF6;
+  --nav-group-label:   rgba(148,163,196,0.55);
+
   --shadow-sm:  0 1px 3px rgba(0,0,0,0.40), 0 1px 2px rgba(0,0,0,0.30);
   --shadow-md:  0 4px 12px rgba(0,0,0,0.50), 0 2px 6px rgba(0,0,0,0.30);
   --shadow-lg:  0 12px 32px rgba(0,0,0,0.60), 0 4px 12px rgba(0,0,0,0.40);
   --shadow-xl:  0 24px 56px rgba(0,0,0,0.70), 0 8px 20px rgba(0,0,0,0.50);
-  --shadow-signal: 0 0 24px rgba(59,130,246,0.25);
+  --shadow-signal: 0 0 24px rgba(139,92,246,0.28);
 }
 
 /* ── PRINT ── */
@@ -199,24 +221,24 @@ html.theme-dark {
   .panel {
     background: var(--app-surface);
     border: 1px solid var(--app-border);
-    border-radius: 8px;
+    border-radius: 12px;
   }
   .panel-raised {
     background: var(--app-surface-raised);
     border: 1px solid var(--app-border);
-    border-radius: 8px;
+    border-radius: 12px;
   }
   /* Legacy aliases kept for existing code that references .card */
   .card {
     background: var(--app-surface);
     border: 1px solid var(--app-border);
-    border-radius: 8px;
+    border-radius: 12px;
     box-shadow: var(--shadow-sm);
   }
   .card-interactive {
     background: var(--app-surface);
     border: 1px solid var(--app-border);
-    border-radius: 8px;
+    border-radius: 12px;
     box-shadow: var(--shadow-sm);
     cursor: pointer;
     transition: border-color 150ms ease, box-shadow 150ms ease;
@@ -377,7 +399,7 @@ html.theme-dark {
     padding: 1rem 1.25rem;
     background: var(--app-surface);
     border: 1px solid var(--app-border);
-    border-radius: 8px;
+    border-radius: 12px;
   }
   .stat-card-value {
     font-family: 'Inter', sans-serif;

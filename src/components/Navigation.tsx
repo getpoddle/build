@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { User, Users, LogOut, Lock, Home, ChevronRight, ChevronLeft, Settings, LayoutDashboard, CreditCard, Sun, Moon, Building2, Map, BookOpen, ClipboardCheck, List, BarChart3 } from 'lucide-react';
+import { User, Users, LogOut, Lock, Home, ChevronDown, ChevronLeft, Settings, LayoutDashboard, CreditCard, Sun, Moon, Building2, BookOpen, ClipboardCheck, Shield, BrainCircuit, FileText } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import PoddleMark from './PoddleMark';
@@ -7,9 +7,13 @@ import Notifications from './Notifications';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { parseOwnProfileSensitive } from '../lib/profileSensitive';
+import { NAV_STRUCTURE, resolveNavTarget, type NavGroup } from '../lib/navStructure';
 
 interface NavigationProps {
   currentPage: string;
+  primaryWorkspaceId?: string | null;
+  openGroups?: string[];
+  onToggleGroup?: (id: string) => void;
   onNavigate: (
     page: string,
     podId?: string,
@@ -26,7 +30,7 @@ interface NavigationProps {
 }
 
 const NAV_ITEMS_AUTH = [
-  { id: 'home', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'workspaces', label: 'Workspaces', icon: Lock },
 ];
 
@@ -35,7 +39,7 @@ const NAV_ITEMS_GUEST = [
   { id: 'team', label: 'Team', icon: Users },
 ];
 
-export default function Navigation({ currentPage, onNavigate, collapsed = false, onToggleCollapsed, hideDashboard = false }: NavigationProps) {
+export default function Navigation({ currentPage, onNavigate, collapsed = false, onToggleCollapsed, hideDashboard = false, primaryWorkspaceId = null, openGroups, onToggleGroup }: NavigationProps) {
   const { user, signOut } = useAuth();
   const { theme, setTheme } = useTheme();
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -96,6 +100,21 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
     }
   }, [onNavigate]);
 
+  const pendingApprovalCount = useQuery({
+    queryKey: ['user', user?.id, 'shell-approval-count'],
+    enabled: !!user,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from('decision_lifecycles')
+        .select('workspace_id', { count: 'exact', head: true })
+        .eq('status', 'under_review')
+        .eq('approver_user_id', user!.id);
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+
   const governanceAccess = useQuery({
     queryKey: ['user', user?.id, 'governance-navigation-access'],
     enabled: !!user,
@@ -109,18 +128,129 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
   });
   const navItemsAuth = [...NAV_ITEMS_AUTH, { id: 'decision-ledger', label: 'Decision Ledger', icon: List }, ...(governanceAccess.data === true && !governanceAccess.isError ? [{ id: 'governance', label: 'Governance Dashboard', icon: BarChart3 }] : []), { id: 'decision-map', label: 'Decision Map', icon: Map }, { id: 'decision-trail', label: 'Decision Trail', icon: BookOpen }, { id: 'my-approvals', label: 'My Approvals', icon: ClipboardCheck }, { id: 'organization', label: 'Organization', icon: Building2 }];
   const navItems = user
-    ? (hideDashboard ? navItemsAuth.filter(i => i.id !== 'home') : navItemsAuth)
+    ? (hideDashboard ? navItemsAuth.filter(i => i.id !== 'overview') : navItemsAuth)
     : NAV_ITEMS_GUEST;
   const activeId = (currentPage === 'workspace-hub' || currentPage === 'workspace-settings')
     ? 'workspaces'
-    : currentPage === 'auth' ? 'home' : currentPage;
+    : currentPage === 'auth' || currentPage === 'home' ? 'overview' : currentPage;
 
   const displayName = userProfile?.full_name || userProfile?.email?.split('@')[0] || 'Account';
   const displayEmail = userProfile?.email || '';
   const initials = displayName.slice(0, 2).toUpperCase();
 
-  const sidebarWidth = collapsed ? '4rem' : '15rem';
+  const sidebarWidth = collapsed ? '4.5rem' : '15rem';
   const isDark = theme === 'dark';
+
+  // Grouped nav: resolve each nav id to a real destination through
+  // resolveNavTarget so no entry invents a new route.
+  const leafIsOpen = (groupId: string) => (openGroups ? openGroups.includes(groupId) : true);
+  const activeNavId = (() => {
+    if (currentPage === 'workspace-hub') return 'war-room';
+    if (currentPage === 'governance') return 'governance-policies';
+    if (currentPage === 'organization') return 'organization';
+    return currentPage;
+  })();
+
+  const handleLeafClick = (navId: string) => {
+    const target = resolveNavTarget(navId, primaryWorkspaceId);
+    onNavigate(target.page, target.idParam, undefined, undefined, target.initialTab);
+  };
+
+  const renderGroupedNav = () => (
+    <>
+      {NAV_STRUCTURE.map((group: NavGroup) => {
+        const Icon = group.icon === 'layout' ? LayoutDashboard
+          : group.icon === 'book' ? BookOpen
+          : group.icon === 'shield' ? Shield
+          : group.icon === 'clipboard' ? ClipboardCheck
+          : group.icon === 'brain' ? BrainCircuit
+          : group.icon === 'file' ? FileText
+          : Building2;
+        const isOpen = !group.leaves || leafIsOpen(group.id);
+        const groupActive = group.leaves
+          ? group.leaves.some(l => l.id === activeNavId)
+          : activeNavId === (group.pageId ?? group.id);
+
+        if (collapsed) {
+          return (
+            <button
+              key={group.id}
+              role="listitem"
+              onClick={() => (group.leaves ? onToggleGroup?.(group.id) : group.pageId && handleLeafClick(group.pageId))}
+              aria-label={group.label}
+              aria-current={groupActive ? 'page' : undefined}
+              title={group.label}
+              className="w-full flex items-center justify-center py-2.5 rounded-lg text-[10px] font-medium transition-all duration-150"
+              style={{
+                color: groupActive ? 'var(--nav-active-text)' : 'var(--nav-text)',
+                background: groupActive ? 'var(--nav-active-bg)' : 'transparent',
+              }}
+            >
+              <Icon className="w-4 h-4" />
+            </button>
+          );
+        }
+
+        return (
+          <div key={group.id}>
+            <button
+              role="listitem"
+              onClick={() => (group.leaves ? onToggleGroup?.(group.id) : group.pageId && handleLeafClick(group.pageId))}
+              aria-expanded={group.leaves ? isOpen : undefined}
+              aria-current={groupActive && !group.leaves ? 'page' : undefined}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition-all duration-150"
+              style={{
+                color: groupActive ? 'var(--nav-active-text)' : 'var(--nav-text)',
+                background: groupActive && !group.leaves ? 'var(--nav-active-bg)' : 'transparent',
+              }}
+              onMouseEnter={e => { if (!groupActive) (e.currentTarget as HTMLElement).style.background = 'var(--nav-hover-bg)'; }}
+              onMouseLeave={e => { if (!groupActive) (e.currentTarget as HTMLElement).style.background = ''; }}
+            >
+              <Icon className="w-4 h-4 flex-shrink-0" />
+              <span className="truncate">{group.label}</span>
+              {group.id === 'approvals' && (pendingApprovalCount.data ?? 0) > 0 && (
+                <span className="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0" style={{ background: 'var(--nav-accent)', color: '#fff' }}>
+                  {pendingApprovalCount.data}
+                </span>
+              )}
+              {group.leaves && (
+                <ChevronDown className="ml-auto w-3.5 h-3.5 flex-shrink-0 transition-transform" style={{ transform: isOpen ? 'rotate(0deg)' : 'rotate(-90deg)', opacity: 0.7 }} />
+              )}
+            </button>
+            {group.leaves && isOpen && (
+              <div className="mt-0.5 space-y-0.5">
+                {group.leaves.map(leaf => {
+                  const leafActive = activeNavId === leaf.id;
+                  return (
+                    <button
+                      key={leaf.id}
+                      role="listitem"
+                      onClick={() => handleLeafClick(leaf.id)}
+                      aria-current={leafActive ? 'page' : undefined}
+                      className="w-full flex items-center gap-2 py-2 pl-10 pr-3 rounded-lg text-[13px] font-medium transition-all duration-150"
+                      style={{
+                        color: leafActive ? 'var(--nav-active-text)' : 'var(--nav-text-muted, var(--app-text-muted))',
+                        background: leafActive ? 'var(--nav-active-bg)' : 'transparent',
+                      }}
+                      onMouseEnter={e => { if (!leafActive) (e.currentTarget as HTMLElement).style.background = 'var(--nav-hover-bg)'; }}
+                      onMouseLeave={e => { if (!leafActive) (e.currentTarget as HTMLElement).style.background = ''; }}
+                    >
+                      <span className="truncate">{leaf.label}</span>
+                      {leaf.id === 'my-approvals' && (pendingApprovalCount.data ?? 0) > 0 && (
+                        <span className="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0" style={{ background: 'var(--nav-accent)', color: '#fff' }}>
+                          {pendingApprovalCount.data}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
 
   return (
     <>
@@ -138,16 +268,16 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
           aria-label="Sidebar navigation"
           className="hidden xl:flex flex-col fixed top-0 left-0 bottom-0 z-50 overflow-hidden"
           style={{
-            width: collapsed ? '4rem' : '15rem',
+            width: collapsed ? '4.5rem' : '15rem',
             transition: 'width 220ms cubic-bezier(0.4,0,0.2,1)',
-            background: 'var(--app-nav-bg)',
-            borderRight: '1px solid var(--app-border)',
+            background: 'var(--nav-bg)',
+            borderRight: '1px solid var(--nav-border)',
           }}
         >
           {/* Logo row */}
           <div
             className="flex items-center h-16 flex-shrink-0 border-b"
-            style={{ borderColor: 'var(--app-border)', padding: collapsed ? '0 1rem' : '0 1.25rem', justifyContent: collapsed ? 'center' : 'flex-start', gap: '0.625rem' }}
+            style={{ borderColor: 'var(--nav-border)', background: 'var(--nav-bg)', padding: collapsed ? '0 1rem' : '0 1.25rem', justifyContent: collapsed ? 'center' : 'flex-start', gap: '0.625rem' }}
           >
             <PoddleMark size={28} className="flex-shrink-0" />
             {!collapsed && (
@@ -178,36 +308,7 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
 
           {/* Nav items */}
           <nav className="flex-1 py-2 space-y-0.5 overflow-y-auto overflow-x-hidden" style={{ padding: collapsed ? '0.5rem 0.5rem' : '0.5rem 0.75rem' }} role="list">
-            {!collapsed && (
-              <p className="text-[11px] font-bold uppercase tracking-widest px-3 py-2 whitespace-nowrap" style={{ color: 'var(--app-text-muted)' }}>Navigation</p>
-            )}
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeId === item.id;
-              return (
-                <button
-                  key={item.id}
-                  role="listitem"
-                  onClick={() => handleNavigate(item.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  title={collapsed ? item.label : undefined}
-                  className="relative w-full flex items-center rounded-lg text-sm font-medium transition-all duration-150"
-                  style={{
-                    gap: collapsed ? 0 : '0.75rem',
-                    padding: collapsed ? '0.625rem' : '0.625rem 0.75rem',
-                    justifyContent: collapsed ? 'center' : 'flex-start',
-                    ...(isActive ? { background: 'var(--signal-bg)', color: 'var(--signal)' } : { color: 'var(--app-text-secondary)' }),
-                  }}
-                  onMouseEnter={e => { if (!isActive) (e.currentTarget as HTMLElement).style.background = 'var(--app-border-subtle)'; (e.currentTarget as HTMLElement).style.color = 'var(--app-text-primary)'; }}
-                  onMouseLeave={e => { if (!isActive) { (e.currentTarget as HTMLElement).style.background = ''; (e.currentTarget as HTMLElement).style.color = 'var(--app-text-secondary)'; } }}
-                >
-                  {isActive && !collapsed && <span className="absolute left-0 w-0.5 h-5 rounded-full" style={{ background: 'var(--signal)' }} aria-hidden="true" />}
-                  <Icon className="w-4 h-4 flex-shrink-0" strokeWidth={isActive ? 2.5 : 2} />
-                  {!collapsed && <span className="whitespace-nowrap overflow-hidden">{item.label}</span>}
-                  {!collapsed && isActive && <ChevronRight className="ml-auto w-3.5 h-3.5 opacity-60 flex-shrink-0" />}
-                </button>
-              );
-            })}
+            {renderGroupedNav()}
 
             {isAdmin && (
               <>
@@ -238,7 +339,7 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
           {/* User footer */}
           <div
             className="flex-shrink-0 pt-2 border-t"
-            style={{ borderColor: 'var(--app-border)', padding: collapsed ? '0.5rem' : '0.5rem 0.75rem 1rem' }}
+            style={{ borderColor: 'var(--nav-border)', padding: collapsed ? '0.5rem' : '0.5rem 0.75rem 1rem' }}
           >
             {!collapsed ? (
               <div className="space-y-0.5">
