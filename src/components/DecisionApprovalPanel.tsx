@@ -259,7 +259,6 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
     : approvers;
   const selected = approvers.find(a => a.user_id === selectedApprover) ?? null;
   const policyApplies = !!governance?.policies_apply;
-  const unmetRequirements = governance?.requirements.filter(r => !r.satisfied) ?? [];
   const policyBlockers = policyApplies && governance ? governance.blockers : [];
   const requiredApprovers = policyApplies ? governance?.min_independent_approvers ?? 0 : 0;
   const requiredAuthorities = policyApplies ? governance?.designated_authorities ?? [] : [];

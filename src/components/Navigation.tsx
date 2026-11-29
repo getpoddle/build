@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { User, Users, LogOut, Lock, Home, ChevronDown, ChevronLeft, Settings, LayoutDashboard, CreditCard, Sun, Moon, Building2, BookOpen, ClipboardCheck, Shield, BrainCircuit, FileText } from 'lucide-react';
+import { User, Users, LogOut, Lock, Home, ChevronDown, ChevronLeft, Settings, LayoutDashboard, CreditCard, Sun, Moon, Building2, BookOpen, ClipboardCheck, Shield, BrainCircuit, FileText, List, BarChart3, Map } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import PoddleMark from './PoddleMark';

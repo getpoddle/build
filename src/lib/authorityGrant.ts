@@ -68,14 +68,12 @@ export function authorityDisplayState(g: AuthorityGrant, now = new Date()): Auth
   return 'active';
 }
 
-export function fetchAuthorityGrants(organizationId: string): Promise<AuthorityGrant[]> {
-  return supabase
+export async function fetchAuthorityGrants(organizationId: string): Promise<AuthorityGrant[]> {
+  const { data, error } = await supabase
     .from('organization_authority_grants')
     .select('*')
     .eq('organization_id', organizationId)
-    .order('created_at', { ascending: false })
-    .then(({ data, error }) => {
-      if (error) throw error;
-      return (data ?? []) as AuthorityGrant[];
-    });
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as AuthorityGrant[];
 }
