@@ -1,0 +1,58 @@
+# Phase 1 Implementation Report — Database & Security Foundation
+
+## 1. Files and migrations created
+Migrations (applied to the live Supabase project via the migration tool; also on disk under `supabase/migrations/` for fresh-DB replay):
+- `20261128120000_reconcile_organization_layer.sql`
+- `20261128120100_reconcile_workspace_guards_and_external_rpc.sql`
+- `20261128120200_guard_governance_audit_events.sql`
+
+Scratch captures (not applied anywhere, kept for reference): `.phase1/rpc_defs.sql`, `.phase1/guard_defs.sql`.
+
+## 2. Migration drift resolved
+Confirmed drift (zero tracked coverage, verified by grep over all migration files) and now reconciled:
+- Tables `organizations`, `organization_members`, `organization_invites`, `decision_approvals` (columns, PKs, FKs, CHECKs, UNIQUE, indexes).
+- `workspaces.organization_id` + FK (ON DELETE SET NULL) and 4 provenance columns (`decision_source_system`, `decision_external_reference`, `decision_model_version`, `decision_original_at`).
+- RPCs: `create_organization`, `create_organization_invite`, `accept_organization_invite`, `update_organization_member_role`, `remove_organization_member`, `set_workspace_organization`, `get_organization_role` (live disclosure-restricted definition), `create_external_decision_atomic`.
+- Triggers: `guard_workspace_organization`, `guard_external_provenance`, `trg_notify_organization_invite_accepted` + function.
+- RLS: 11 policies across the 4 org tables, reproduced verbatim; grant posture reproduced exactly (ALL to anon/authenticated/service_role on the tables — matching live; function EXECUTE matching live, including `create_organization_invite` being service_role-only).
+
+## 3. Unreconcilable discrepancies / observations (no action taken, reported only)
+- The org tables carry table-level grants to `anon`. Safe only because no anon RLS policies exist; tightening them would change live behavior so it was preserved, but flagging for a later hardening pass.
+- `guard_outcome_audit_events` trigger name in live DB is `guard_outcome_audit_events_trigger`; the extension trigger is `guard_governance_audit_events`. No conflict.
+- `get_organization_governance_dashboard` and `get_organization_pattern_intelligence` remain untracked (large analytics bodies). They were captured in `.phase1/rpc_defs.sql` but not included in a migration to keep this phase additive and low-risk; recommend a follow-up capture migration in Phase 2.
+- Read-only role-check helper migrations already tracked (`20261112123518`) match live; no change needed.
+
+## 4. Decision Trail event-pathway map
+Full map established (grep-verified across `src/`, edge functions, migrations, and live catalog):
+- Client direct inserts (kept, user-authored): `DecisionMap.tsx` (final_decision), `WorkspaceWarRoom.tsx` (outcome_logged, human_override), `WorkspaceSettings.tsx` (human_override).
+- Edge functions via service role (kept): create-workspace (decision_created), workspace-ai-chat (evidence_added), workspace-synthesize (agent_analysis, challenge_raised).
+- SECURITY DEFINER RPCs (kept): decision_lifecycle_action, decision_multi_submit, decision_multi_action, decision_owner_signoff, revise/reverify/request_reverification, create_decision_snapshot, decision_invalidate_on_material_change (prosecdef trigger fn).
+- SECURITY DEFINER trigger (kept): log_decision_evidence_link on decision_claim_evidence (evidence_added/evidence_unlinked), log_workspace_creation (decision_created).
+- Already guarded: outcome_* types (existing `guard_outcome_audit_events`).
+
+## 5. Security changes
+New BEFORE INSERT trigger `guard_governance_audit_events` on `decision_events` (function `guard_governance_audit_events`, INVOKER, `search_path=''`). When `current_user` is a client role (authenticated/anon/authenticator — server-side, not client-supplied), it rejects:
+- any event with `actor_type IN ('system','agent')`;
+- event types: decision_created, agent_analysis, challenge_raised, snapshot_created, approval_superseded, approval_submitted, approval_approved, approval_rejected, approval_changes_requested, approval_reopened, approval_withdrawn, approval_amended, owner_signoff, evidence_revised, evidence_verified, evidence_unlinked.
+
+## 6. Preserved functionality (verified, untouched)
+- decision_lifecycle_action, decision_multi_submit, decision_multi_action, decision_owner_signoff: bodies untouched; all are SECURITY DEFINER (prosecdef confirmed live) so their event writes pass the new guard.
+- Version immutability, content-hash binding, material-change invalidation (prosecdef trigger fn confirmed), self-approval prevention, notifications, org/workspace isolation, evidence/outcome integrity: unchanged.
+- Client-authored events (human_override, final_decision, outcome_logged, team_note, evidence_added with actor_type 'user') still allowed.
+
+## 7. Test results (actually executed)
+Executed against the live database:
+- PASS: forged `approval_approved` insert as authenticated → 42501 "Governance audit events must be generated by authorized server functions".
+- PASS: forged `team_note` with `actor_type='system'` as authenticated → 42501 "System and agent audit events must be generated by authorized server functions".
+- PASS: legitimate `human_override` insert as an actual workspace member (authenticated role, real JWT claims) → succeeded, then test row deleted.
+- PASS: cross-workspace/cross-org insert attempt as authenticated non-member → blocked by existing RLS (42501, row violates policy) — confirms no new bypass was introduced.
+- PASS: security posture re-inspected: all 4 org tables RLS-enabled with exactly the 11 expected policies; triggers enabled ('O') on decision_events.
+- PASS: `npm run typecheck` (0 errors) and `npm run build` (built in 12.7s).
+Not executed (no staging environment): full end-to-end browser workflows and a fresh-DB replay of all migrations. The migration logic is IF NOT EXISTS / CREATE OR REPLACE idempotent by construction, and the live DB (where all structures pre-existed) exercised the no-op path of every statement.
+
+## 8. Blockers
+- No staging environment exists, so the three migrations were prepared and applied only through the migration tool against the current project database. Production deployment (poddleme.com) is outside this environment's control — deploy from Version History / the deploy pipeline as usual when ready.
+- `get_organization_governance_dashboard` / `get_organization_pattern_intelligence` remain untracked (see section 3).
+
+## 9. Phase 2 readiness
+Ready. Foundation in place: org-layer schema is now fully tracked and reproducible; the Decision Trail has server-enforced integrity for governance events with a clean server-side pattern (current_user role check) to extend for the Policy Engine's system-authored events. Recommended Phase 2 entry points: capture the two analytics RPCs in a migration, tighten anon grants on org tables, and build the policy tables on top of the reconciled org layer.
