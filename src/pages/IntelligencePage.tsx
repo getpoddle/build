@@ -9,6 +9,8 @@ import type { Pattern } from './GovernanceDashboardPage';
 
 type Tab = 'overview' | 'insights' | 'patterns' | 'outcomes';
 
+const TAB_IDS: Tab[] = ['overview', 'insights', 'patterns', 'outcomes'];
+
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'insights', label: 'Decision Insights' },
@@ -29,10 +31,10 @@ interface OutcomeRow {
 const surface = { background: 'var(--app-surface)', borderColor: 'var(--app-border)', color: 'var(--app-text-primary)' };
 const muted = { color: 'var(--app-text-secondary)' };
 
-export default function IntelligencePage({ onNavigate }: { onNavigate: (page: string, id?: string) => void }) {
+export default function IntelligencePage({ onNavigate, initialTab }: { onNavigate: (page: string, id?: string) => void; initialTab?: string }) {
   const { user } = useAuth();
   const { workspaces } = useUserWorkspaces();
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useState<Tab>(() => (TAB_IDS.includes(initialTab as Tab) ? (initialTab as Tab) : 'overview'));
   const [days, setDays] = useState('all');
 
   // Organizational surfaces: same authorized org list as the Governance Dashboard.

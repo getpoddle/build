@@ -32,6 +32,7 @@ const DecisionMapPage = lazy(() => import('./pages/DecisionMapPage'));
 const DecisionTrailPage = lazy(() => import('./pages/DecisionTrailPage'));
 const DecisionRecordPage = lazy(() => import('./pages/DecisionRecordPage'));
 const GovernanceDashboardPage = lazy(() => import('./pages/GovernanceDashboardPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
 const IntelligencePage = lazy(() => import('./pages/IntelligencePage'));
 const DecisionLedgerPage = lazy(() => import('./pages/DecisionLedgerPage'));
 const MyApprovalsPage = lazy(() => import('./pages/MyApprovalsPage'));
@@ -131,6 +132,7 @@ function AppContent() {
   'overview',
   'governance',
   'intelligence',
+  'reports',
   'organization',
   'system-health',
   'admin-panel',
@@ -191,6 +193,7 @@ if (persistentPages.has(hash)) {
     navigationStartRef.current = null;
   }, [currentPage, workspaceId]);
   const [workspaceInitialTab, setWorkspaceInitialTab] = useState<string | undefined>(undefined);
+  const [intelligenceInitialTab, setIntelligenceInitialTab] = useState<string | undefined>(undefined);
   const [joinToken, setJoinToken] = useState<string | null>(null);
   const [blogSlug, setBlogSlug] = useState<string | null>(() => {
     const hash = window.location.hash.substring(1);
@@ -385,6 +388,12 @@ if (persistentPages.has(hash)) {
       if (hash === 'intelligence') {
         setCurrentPage('intelligence');
         sessionStorage.setItem('currentPage', 'intelligence');
+        return;
+      }
+
+      if (hash === 'reports') {
+        setCurrentPage('reports');
+        sessionStorage.setItem('currentPage', 'reports');
         return;
       }
 
@@ -585,6 +594,14 @@ if (persistentPages.has(hash)) {
       return;
     }
 
+    if (page === 'intelligence') {
+      setIntelligenceInitialTab(initialTab);
+      setCurrentPage('intelligence');
+      sessionStorage.setItem('currentPage', 'intelligence');
+      history.pushState(null, '', '#intelligence');
+      return;
+    }
+
     if (page === 'workspace-hub' && routeId) {
       setWorkspaceId(routeId);
       setWorkspaceInitialTab(initialTab);
@@ -636,6 +653,7 @@ if (persistentPages.has(hash)) {
       overview: 'overview',
       governance: 'governance',
       intelligence: 'intelligence',
+      reports: 'reports',
       organization: 'organization',
     };
 
@@ -968,7 +986,8 @@ if (persistentPages.has(hash)) {
               {activePage === 'decision-map' && <DecisionMapPage key="decision-map" onNavigate={handleNavigate} />}
               {activePage === 'decision-trail' && <DecisionTrailPage key="decision-trail" onNavigate={handleNavigate} />}
               {activePage === 'governance' && <GovernanceDashboardPage key="governance" onNavigate={handleNavigate} />}
-              {activePage === 'intelligence' && <IntelligencePage key="intelligence" onNavigate={handleNavigate} />}
+              {activePage === 'reports' && <ReportsPage key="reports" onNavigate={handleNavigate} />}
+              {activePage === 'intelligence' && <IntelligencePage key="intelligence" onNavigate={handleNavigate} initialTab={intelligenceInitialTab} />}
               {activePage === 'decision-ledger' && <DecisionLedgerPage key="decision-ledger" onNavigate={handleNavigate} />}
               {activePage === 'decision-record' && <DecisionRecordPage key={workspaceId || 'missing'} workspaceId={workspaceId} onNavigate={handleNavigate} />}
               {activePage === 'my-approvals' && <MyApprovalsPage key="my-approvals" />}

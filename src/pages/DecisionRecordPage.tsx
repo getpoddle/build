@@ -23,7 +23,9 @@ const STATUS_PILL: Record<string, { label: string; color: string; background: st
   unknown: { label: 'Unknown', color: '#334155', background: '#e2e8f0' },
 };
 
-const LIFECYCLE_PATH = ['draft', 'under_review', 'approved', 'owner_signed_off'] as const;
+// Owner sign-off is an alternative authorization pathway, not a stage after
+// approval — the sequential path ends at "approved".
+const LIFECYCLE_PATH = ['draft', 'under_review', 'approved'] as const;
 const LIFECYCLE_LABEL: Record<string, string> = {
   draft: 'Draft', under_review: 'Under Review', approved: 'Approved', owner_signed_off: 'Owner Signed-off', rejected: 'Rejected',
 };
@@ -145,6 +147,7 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
   const statusPill = STATUS_PILL[governanceStatus ?? 'unknown'] ?? STATUS_PILL.unknown;
   const lifecycleError = lifecycle.isError;
   const currentStageIndex = LIFECYCLE_PATH.indexOf((governanceStatus ?? 'draft') as typeof LIFECYCLE_PATH[number]);
+  const effectiveStageIndex = governanceStatus === 'owner_signed_off' ? LIFECYCLE_PATH.indexOf('approved') : currentStageIndex;
   const isRejected = governanceStatus === 'rejected';
   const authorizationLabel = lifecycleError ? 'Status unavailable'
     : governanceStatus === 'owner_signed_off' ? 'Approved and owner signed-off — authorization complete for this version.'
@@ -178,22 +181,26 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
           <>
             <ol className="flex flex-wrap items-stretch gap-0 list-none p-0 m-0">
               {LIFECYCLE_PATH.map((key, i) => {
-                const reached = !lifecycle.isPending && currentStageIndex >= i && !isRejected;
+                const reached = !lifecycle.isPending && effectiveStageIndex >= i && !isRejected;
                 const active = !lifecycle.isPending && governanceStatus === key;
                 return (
                   <li key={key} className="flex-1 min-w-[8rem] flex items-center">
                     <button type="button" disabled={lifecycle.isPending} onClick={() => { setStageChoice(old => ({id: workspaceId, stage: key, click: old.click + 1})); setSelection({id: workspaceId, tab: 'Approvals'}); }} aria-current={active ? 'step' : undefined} className="w-full rounded-lg border px-3 py-2 text-sm text-left" style={{borderColor: active ? 'var(--signal)' : reached ? '#16a34a' : 'var(--app-border)', color: active ? 'var(--signal)' : reached ? '#16a34a' : 'var(--app-text-secondary)', background: active ? 'var(--signal-bg, rgba(124,58,237,0.06))' : 'transparent'}}>
                       <span className="flex items-center gap-1.5 font-semibold">{reached && !active ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}{LIFECYCLE_LABEL[key]}</span>
-                      <span className="block text-xs font-normal" style={{color:'var(--app-text-secondary)'}}>{['Starting point', 'Independent review', 'Authorization recorded', 'Owner sign-off'][i]}</span>
+                      <span className="block text-xs font-normal" style={{color:'var(--app-text-secondary)'}}>{['Starting point', 'Independent review', 'Authorization recorded'][i]}</span>
                     </button>
-                    {i < LIFECYCLE_PATH.length - 1 && <span aria-hidden="true" className="hidden lg:block w-4 h-0.5 mx-1 shrink-0" style={{background: currentStageIndex > i && !isRejected ? '#16a34a' : 'var(--app-border)'}} />}
+                    {i < LIFECYCLE_PATH.length - 1 && <span aria-hidden="true" className="hidden lg:block w-4 h-0.5 mx-1 shrink-0" style={{background: effectiveStageIndex > i && !isRejected ? '#16a34a' : 'var(--app-border)'}} />}
                   </li>
                 );
               })}
               {isRejected && (
                 <li className="min-w-[8rem]"><span className="block rounded-lg border px-3 py-2 text-sm" role="status" style={{borderColor:'#dc2626',color:'#dc2626'}}>Rejected</span></li>
               )}
+              {governanceStatus === 'owner_signed_off' && (
+                <li className="min-w-[8rem]"><span className="block rounded-lg border px-3 py-2 text-sm" role="status" style={{borderColor:'#1d4ed8',color:'#1d4ed8',background:'#dbeafe'}}>Owner Signed-off</span></li>
+              )}
             </ol>
+            <p className="text-xs" style={{color:'var(--app-text-secondary)'}}>Owner sign-off is an alternative authorization pathway for eligible owners, recorded separately from independent approval — not a stage that follows approval. Rejection, withdrawal, amendment and resubmission behave as recorded on the Approvals tab.</p>
             <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>{lifecycle.isPending ? 'Loading governance status…' : governanceStatus === 'draft' ? 'Submit for independent review or record owner sign-off if eligible.' : governanceStatus === 'under_review' ? 'Review actions depend on your assigned role.' : governanceStatus === 'rejected' ? 'Authorized owners may reopen this decision.' : 'Authorized owners may amend this decision and seek a new approval or sign-off.'}</p>
           </>
         )}

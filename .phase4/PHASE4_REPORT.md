@@ -99,6 +99,35 @@ Personal/organizational privacy boundaries are preserved: personal pattern data 
 - Overview tab additions: a **governance requirements panel** (applicable policy versions with numbers, per-requirement satisfied/outstanding from the real `fetchGovernanceEvaluation`, blockers) that states "satisfying these prerequisites is not authorization" and links to the Governance tab; an **authorization panel** distinguishing prerequisite satisfaction from completed authorization (owner sign-off state rendered from the existing `decision_owner_signoffs` check, submission date and approval cycle shown); an **evidence summary** (claim counts by real verification status) and an **outcome summary** (metric counts, review date, latest measurement recency, review count) with direct navigation to the Evidence and Outcomes tabs.
 - No Decision Health score and no risk rating is fabricated anywhere; all displayed numbers are counts, dates, or statuses read from authorized tables.
 
-## 13. Reports (continuation, §5)
+## 13. Reports (final continuation, §1 of the completion brief)
 
-The governing brief's §5 content was truncated in transit — only the heading arrived. Rather than invent report scope, Reports remains the existing, already-shipped export surface: the Governance Dashboard's **Export Governance Report** (org overview + pattern intelligence via both analytics RPCs) and the existing PDF exports (decision trail, war room, chat, board brief). No new report data was fabricated. If the full §5 text specified more (scheduled reports, new aggregations, etc.), supply it and it can be built on top of these same authorized sources.
+New dedicated `src/pages/ReportsPage.tsx` (route `#reports`, persistent page, sidebar Reports leaf now resolves to it instead of the Governance Dashboard). It is a **catalogue only** — no report is generated or stored there:
+
+- **Executive Decision Brief** (PDF) — searchable selector of authorized decisions; navigation into the workspace hub's War Room tab where `exportBoardBriefToPDF` is already wired.
+- **Decision Record PDF** (PDF) — decision selector; navigates into the Decision Record.
+- **Decision Trail PDF** (PDF) — decision selector; navigates into the existing Decision Trail view (`exportDecisionTrailToPDF`).
+- **Chat transcript** (PDF) — workspace selector; navigates into the hub chat tab (`exportChatToPDF`).
+- **Organizational Governance Report** (PDF) — owner/admin gated (same `organization_members` owner/admin check as the dashboard); navigates to the Governance Dashboard whose `exportGovernanceReport` action is preserved.
+- **Analytical exports** — descriptive card stating what is supported and that unsupported types are never fabricated.
+
+No new report storage, no fabricated historical exports; all existing export buttons throughout the app are untouched.
+
+## 14. Lifecycle visualization corrected (§2)
+
+`DecisionRecordPage.tsx` stepper now shows the sequential path as Draft → Under Review → Approved only. Owner Signed-off renders as a distinct blue state alongside (an alternative authorization pathway, not a stage following approval); the "authorization recorded" green progression is computed from an `effectiveStageIndex` so a signed-off decision correctly shows the approved path as complete. Rejected still renders as its own distinct state; rejection, withdrawal, amendment and resubmission behavior are unchanged; no RPC was modified.
+
+## 15. Decision Record Governance tab layout verified and completed (§3)
+
+`DecisionGovernanceTab.tsx` now contains the full approved desktop layout: the governance requirements panel (policy names + versions, satisfied/outstanding requirements, blockers), an authorization panel (real lifecycle state; owner sign-off noted as the alternative pathway with the recorder's display name), **actual approver statuses** (per-approver outcome and date from `decision_multi_approvals` filtered to the current approval cycle, matching the Approvals tab's data), outstanding requirements, a contextual decision summary (name + recorded context), and evidence/outcome summaries (counts only). No compliance score or health rating is fabricated; all eight tabs preserved.
+
+## 16. Intelligence navigation verified (§4)
+
+Each Intelligence submenu leaf now passes `initialTab` through `resolveNavTarget` → `App.handleNavigate` → `IntelligencePage`, so Intelligence Overview, Decision Insights, Pattern Intelligence and Outcome Intelligence each open their corresponding tab directly; in-page cross-links and active highlighting are unchanged. Personal behavioural intelligence remains fetched only for the signed-in user; organizational analytics retain the owner/admin restriction; Outcome Intelligence handles multiple authorized workspaces (per-decision rows, no aggregates).
+
+## 17. Final verification
+
+- `npm run typecheck` (`tsc --noEmit -p tsconfig.app.json`) — pass.
+- `npm run build` — pass (~13s).
+- `npm test` — 336 passed, 6 skipped, 10 todo (14 files).
+- Visual validation: **pending** — no browser tooling in this environment; screenshot comparison against the approved references could not be performed. Route logic, data sources and layout structure verified by code inspection.
+- No migrations applied; Phase 5 not started.
