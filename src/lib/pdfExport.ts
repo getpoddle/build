@@ -371,6 +371,56 @@ function svgRiskMatrix(risks: WarRoomExport['riskSignals']): string {
     </svg>`;
 }
 
+// ─── Report Chart Builders (shared, light print background) ──────────────────
+
+function svgDistributionDonut(items: Array<{ label: string; value: number; color: string }>, totalLabel: string): string {
+  const data = items.filter(d => d.value > 0);
+  if (!data.length) return '';
+  const total = data.reduce((s, d) => s + d.value, 0);
+  const size = 150, radius = 58, cx = size / 2, cy = size / 2, sw = 24;
+  let cumulative = 0;
+  let paths = '';
+  let legend = '';
+  data.forEach(d => {
+    const fraction = d.value / total;
+    const startAngle = (cumulative / total) * 2 * Math.PI - Math.PI / 2;
+    cumulative += d.value;
+    const endAngle = (cumulative / total) * 2 * Math.PI - Math.PI / 2;
+    const x1 = cx + radius * Math.cos(startAngle);
+    const y1 = cy + radius * Math.sin(startAngle);
+    const x2 = cx + radius * Math.cos(endAngle);
+    const y2 = cy + radius * Math.sin(endAngle);
+    const largeArc = fraction > 0.5 ? 1 : 0;
+    paths += `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${radius} ${radius} 0 ${largeArc} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${d.color}" stroke-width="${sw}" stroke-linecap="butt"/>`;
+    legend += `<div style="display:flex;align-items:center;gap:5px;margin-bottom:3px;"><span style="display:inline-block;width:11px;height:11px;border-radius:2px;background:${d.color};flex-shrink:0;"></span><span style="font-size:9pt;color:#475569;">${escapeHtml(d.label)}</span><span style="font-size:9pt;font-weight:700;color:#1e293b;margin-left:auto;white-space:nowrap;">${d.value} &middot; ${(fraction * 100).toFixed(0)}%</span></div>`;
+  });
+  const center = `<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-family="${CHART_FONT}" font-size="24" font-weight="bold" fill="#1e293b">${total}</text><text x="${cx}" y="${cy + 14}" text-anchor="middle" font-family="${CHART_FONT}" font-size="10" fill="#94a3b8">${escapeHtml(totalLabel)}</text>`;
+  return `<div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:14px;break-inside:avoid;page-break-inside:avoid;">
+    <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;">${paths}${center}</svg>
+    <div style="display:flex;flex-direction:column;gap:1px;padding-top:4px;min-width:120px;flex:1;">${legend}</div>
+  </div>`;
+}
+
+function svgHBarChart(items: Array<{ label: string; value: number; color: string; valueText: string }>): string {
+  const data = items.filter(d => d.value > 0);
+  if (!data.length) return '';
+  const max = Math.max(...data.map(d => d.value), 1);
+  const barHeight = 20, gap = 8, labelWidth = 120, trackWidth = 180;
+  const width = labelWidth + trackWidth + 60;
+  const height = data.length * (barHeight + gap) + 10;
+  let bars = '';
+  data.forEach((d, i) => {
+    const y = i * (barHeight + gap);
+    const barW = Math.max(3, (d.value / max) * trackWidth);
+    const name = d.label.length > 17 ? d.label.slice(0, 16) + '…' : d.label;
+    bars += `<text x="0" y="${y + barHeight / 2 + 4}" font-family="${CHART_FONT}" font-size="11" fill="#475569">${escapeHtml(name)}</text>`;
+    bars += `<rect x="${labelWidth}" y="${y}" width="${trackWidth}" height="${barHeight}" rx="3" fill="#eef2f7"/>`;
+    bars += `<rect x="${labelWidth}" y="${y}" width="${barW.toFixed(1)}" height="${barHeight}" rx="3" fill="${d.color}"/>`;
+    bars += `<text x="${labelWidth + trackWidth + 8}" y="${y + barHeight / 2 + 4}" font-family="${CHART_FONT}" font-size="11" font-weight="bold" fill="#334155">${escapeHtml(d.valueText)}</text>`;
+  });
+  return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:100%;break-inside:avoid;page-break-inside:avoid;">${bars}</svg>`;
+}
+
 // ─── Base Styles ─────────────────────────────────────────────────────────────
 
 const BASE_STYLES = `
@@ -803,7 +853,7 @@ function topicBannerHtml(topic: string | undefined): string {
   </div>`;
 }
 
-export function exportChatToPDF(messages: ChatMessageExport[], workspaceName: string, topic?: string, workspaceId?: string) {
+export function buildChatExportHtml(messages: ChatMessageExport[], workspaceName: string, topic?: string): string {
   const ICONS: Record<string, string> = {
     strategic_analyst: '&#x1F4CA;',
     devils_advocate: '&#x2694;&#xFE0F;',
@@ -849,13 +899,17 @@ export function exportChatToPDF(messages: ChatMessageExport[], workspaceName: st
       <span>Confidential · ${formatDate(new Date().toISOString())}</span>
     </div>
   </div>`;
+  return html;
+}
+
+export function exportChatToPDF(messages: ChatMessageExport[], workspaceName: string, topic?: string, workspaceId?: string) {
   logExport('chat', workspaceName, workspaceId);
-  openPrintWindow(html, `${workspaceName} — Discussion`);
+  openPrintWindow(buildChatExportHtml(messages, workspaceName, topic), `${workspaceName} — Discussion`);
 }
 
 // ─── War Room Full Export ─────────────────────────────────────────────────────
 
-export function exportWarRoomToPDF(data: WarRoomExport) {
+export function buildWarRoomExportHtml(data: WarRoomExport): string {
   const sc = scoreColor(data.decisionHealthScore);
   const sl = scoreLabel(data.decisionHealthScore);
 
@@ -960,9 +1014,33 @@ export function exportWarRoomToPDF(data: WarRoomExport) {
       <span>${escapeHtml(q.question)}</span>
     </div>`);
 
-  // ── Risk signals — list + SVG matrix ──
+  // ── Risk signals — distribution donuts + SVG matrix + list ──
+  const SEV_ORDER = ['critical', 'high', 'medium', 'low'] as const;
+  const severityDonut = svgDistributionDonut(
+    SEV_ORDER.map(s => ({
+      label: s.charAt(0).toUpperCase() + s.slice(1),
+      value: data.riskSignals.filter(r => (r.severity || '').toLowerCase() === s).length,
+      color: severityColor(s),
+    })),
+    'signals');
+  const catCounts: Record<string, number> = {};
+  data.riskSignals.forEach(r => {
+    const key = r.category ? r.category.charAt(0).toUpperCase() + r.category.slice(1) : 'Other';
+    catCounts[key] = (catCounts[key] || 0) + 1;
+  });
+  const categoryDonut = svgDistributionDonut(
+    Object.entries(catCounts).map(([label, value]) => ({ label, value, color: RISK_COLORS_PDF[label] || '#94a3b8' })),
+    'signals');
+  const riskOverviewCharts = [severityDonut, categoryDonut].filter(Boolean).join('')
+    || '<span style="font-size:9pt;color:#94a3b8;">No chartable risk distributions.</span>';
+
   const riskRows = data.riskSignals.length > 0 ? [
-    // SVG matrix first
+    // Distribution donuts first (severity keeps its colour semantics)
+    `<div class="row" style="padding:16px 14px 8px;">
+      <div style="font-size:7.5pt;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.07em;margin-bottom:10px;">Risk Exposure by Severity &amp; Category</div>
+      <div style="display:flex;flex-wrap:wrap;gap:20px;">${riskOverviewCharts}</div>
+    </div>`,
+    // SVG matrix next
     `<div class="row" style="padding:16px 14px 8px;">
       <div style="font-size:7.5pt;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.07em;margin-bottom:10px;">Severity &times; Category Matrix</div>
       ${svgRiskMatrix(data.riskSignals)}
@@ -1121,13 +1199,17 @@ export function exportWarRoomToPDF(data: WarRoomExport) {
     </div>
   </div>`;
 
+  return html;
+}
+
+export function exportWarRoomToPDF(data: WarRoomExport) {
   logExport('war_room', data.workspaceName, data.workspaceId);
-  openPrintWindow(html, `${data.workspaceName} — War Room Report`);
+  openPrintWindow(buildWarRoomExportHtml(data), `${data.workspaceName} — War Room Report`);
 }
 
 // ─── Board Brief Export ───────────────────────────────────────────────────────
 
-export function exportBoardBriefToPDF(data: BoardBriefExport) {
+export function buildBoardBriefExportHtml(data: BoardBriefExport): string {
   const sc = scoreColor(data.decisionHealthScore);
   const sl = scoreLabel(data.decisionHealthScore);
   const pendingActions = data.actionItems
@@ -1198,6 +1280,14 @@ export function exportBoardBriefToPDF(data: BoardBriefExport) {
       <span style="font-size:7pt;font-weight:700;padding:1px 7px;border-radius:999px;flex-shrink:0;background:${confBg(o.confidence?.toLowerCase())};color:${confColor(o.confidence?.toLowerCase())};">${escapeHtml(o.confidence)}</span>
     </div>`).join('');
 
+  const riskSeverityChart = data.riskSignals.length > 0 ? svgDistributionDonut(
+    (['critical', 'high', 'medium', 'low'] as const).map(s => ({
+      label: s.charAt(0).toUpperCase() + s.slice(1),
+      value: data.riskSignals.filter(r => (r.severity || '').toLowerCase() === s).length,
+      color: severityColor(s),
+    })),
+    'risks') : '';
+
   const runBadge = data.synthesisRunNumber ? `<span style="font-size:7.5pt;font-weight:600;color:#94a3b8;margin-left:10px;">Run #${data.synthesisRunNumber}</span>` : '';
 
   const html = `<div class="print-root">
@@ -1240,6 +1330,7 @@ export function exportBoardBriefToPDF(data: BoardBriefExport) {
     ${data.riskSignals.length > 0 ? `
     <div class="bb-section">
       <div class="bb-section-title">Key Risks</div>
+      ${riskSeverityChart ? `<div style="margin-bottom:12px;">${riskSeverityChart}</div>` : ''}
       ${risksHtml}
     </div>` : ''}
 
@@ -1262,8 +1353,12 @@ export function exportBoardBriefToPDF(data: BoardBriefExport) {
     </div>
   </div>`;
 
+  return html;
+}
+
+export function exportBoardBriefToPDF(data: BoardBriefExport) {
   logExport('board_brief', data.workspaceName, data.workspaceId);
-  openPrintWindow(html, `${data.workspaceName} — Board Brief`);
+  openPrintWindow(buildBoardBriefExportHtml(data), `${data.workspaceName} — Board Brief`);
 }
 
 // ─── Decision Trail / Evidence Export ─────────────────────────────────────────
@@ -1376,7 +1471,7 @@ export interface DecisionTrailExport {
   actorNames?: Record<string, string>;
 }
 
-export function exportDecisionTrailToPDF(data: DecisionTrailExport) {
+export function buildDecisionTrailExportHtml(data: DecisionTrailExport): string {
   const freshnessBadge = (f: EvidenceExportItem['freshness']) => {
     const label = f === 'current' ? 'Current' : f === 'aging' ? 'Aging' : f === 'stale' ? 'Stale' : f === 'unknown' ? 'Freshness unknown' : 'Not verified';
     const cls = f === 'current' ? 'bb-sev-low' : f === 'stale' ? 'bb-sev-high' : 'bb-sev-medium';
@@ -1437,6 +1532,43 @@ export function exportDecisionTrailToPDF(data: DecisionTrailExport) {
     : null;
   const staleCount = data.evidence.filter(c => c.freshness === 'stale').length;
   const agingCount = data.evidence.filter(c => c.freshness === 'aging').length;
+
+  // Visual overview of chartable data already in this record. Counts are
+  // derived from the same evidence and event arrays rendered as text below —
+  // no recalculation, no new data sources.
+  const classCounts: Record<string, number> = {};
+  data.evidence.forEach(c => {
+    const key = c.evidence_classification || 'unclassified';
+    classCounts[key] = (classCounts[key] || 0) + 1;
+  });
+  const classificationChart = svgDistributionDonut(
+    Object.entries(classCounts).map(([k, v]) => ({ label: classLabel(k), value: v, color: classColor(k) })),
+    'claims');
+  const VS_ORDER = ['verified', 'pending', 'not_verified', 'failed', 'expired'] as const;
+  const vStatusChart = svgHBarChart(VS_ORDER.map(s => ({
+    label: vStatusLabel(s),
+    value: data.evidence.filter(c => (c.verification_status || 'not_verified') === s).length,
+    color: vStatusColor(s),
+    valueText: String(data.evidence.filter(c => (c.verification_status || 'not_verified') === s).length),
+  })));
+  const confidenceChart = avgConfidence !== null ? svgHBarChart([{
+    label: 'Avg. confidence',
+    value: avgConfidence,
+    color: scoreColor(avgConfidence),
+    valueText: `${avgConfidence}%`,
+  }]) : '';
+  const evidenceCharts = [classificationChart, vStatusChart, confidenceChart].filter(Boolean).join('');
+
+  const eventTypeCounts: Record<string, number> = {};
+  data.events.forEach(e => {
+    eventTypeCounts[e.event_type] = (eventTypeCounts[e.event_type] || 0) + 1;
+  });
+  const eventChart = svgHBarChart(Object.entries(eventTypeCounts).map(([type, count]) => ({
+    label: type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+    value: count,
+    color: '#0d9488',
+    valueText: String(count),
+  })));
 
   const evidenceHtml = data.evidence.map((c) => {
     const cls = classLabel(c.evidence_classification);
@@ -1700,6 +1832,7 @@ export function exportDecisionTrailToPDF(data: DecisionTrailExport) {
         <h2>5. Supporting Evidence (${data.evidence.length} items${avgConfidence !== null ? `, ${avgConfidence}% avg. confidence` : ''})</h2>
         ${(staleCount + agingCount) > 0 ? `<p class="bb-text" style="color:#a8292a;font-weight:700;margin-bottom:6px;">⚠ ${staleCount} stale, ${agingCount} aging — worth re-verifying.</p>` : ''}
         <p class="bb-text" style="font-size:7pt;color:#94a3b8;margin-bottom:8px;">Evidence is classified as Verified Fact, Reported Fact, Assumption, AI Inference, or Unverified Claim. AI confidence scores do not constitute independent verification.</p>
+        ${evidenceCharts ? `<div style="margin-bottom:12px;">${evidenceCharts}</div>` : ''}
         ${evidenceHtml || '<p class="bb-text">No evidence recorded.</p>'}
       </div>
 
@@ -1725,6 +1858,7 @@ export function exportDecisionTrailToPDF(data: DecisionTrailExport) {
 
       <div class="bb-section">
         <h2>10. Full Chronological Audit Trail (${data.events.length} events)</h2>
+        ${eventChart ? `<div style="margin-bottom:12px;">${eventChart}</div>` : ''}
         ${fullEventsHtml || '<p class="bb-text">No events recorded.</p>'}
       </div>
 
@@ -1744,6 +1878,10 @@ export function exportDecisionTrailToPDF(data: DecisionTrailExport) {
     </div>
   `;
 
-  openPrintWindow(body, `Decision Record — ${data.workspaceName}`);
+  return body;
+}
+
+export function exportDecisionTrailToPDF(data: DecisionTrailExport) {
+  openPrintWindow(buildDecisionTrailExportHtml(data), `Decision Record — ${data.workspaceName}`);
   logExport('decision_trail', data.workspaceName, data.workspaceId);
 }
