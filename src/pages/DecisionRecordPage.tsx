@@ -2,6 +2,7 @@ import DecisionOutcomeMeasurements from '../components/DecisionOutcomeMeasuremen
 import { useState } from 'react';
 import DecisionOutcomesPanel from '../components/DecisionOutcomesPanel';
 import DecisionApprovalPanel from '../components/DecisionApprovalPanel';
+import DecisionGovernanceTab from '../components/DecisionGovernanceTab';
 import DecisionVersionHistory from '../components/DecisionVersionHistory';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
@@ -44,7 +45,7 @@ function ExternalEvidenceForm({ workspaceId }: { workspaceId: string }) {
 
 export default function DecisionRecordPage({ workspaceId, onNavigate }: { workspaceId: string | null; onNavigate: (page: string, id?: string) => void }) {
   const { user } = useAuth();
-  const tabs = ['Overview', 'Evidence', 'Ownership', 'Approvals', 'Audit Trail', 'Versions', 'Outcomes'] as const;
+  const tabs = ['Overview', 'Governance', 'Evidence', 'Ownership', 'Approvals', 'Audit Trail', 'Versions', 'Outcomes'] as const;
   const [selection, setSelection] = useState<{id: string | null; tab: typeof tabs[number]}>({id: workspaceId, tab: 'Overview'});
   const [stageChoice, setStageChoice] = useState<{id: string | null; stage: string; click: number}>({id: null, stage: '', click: 0});
   const tab = selection.id === workspaceId ? selection.tab : 'Overview';
@@ -109,6 +110,7 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
         <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>Registration does not independently verify the source or establish the original decision date.</p>
       </section>}
       {tab === 'Ownership' && <section className="panel p-5 space-y-3"><h2 className="font-semibold">Decision ownership</h2><p className="text-sm">Your workspace access role: <strong>{workspace.role}</strong>. This is not necessarily the accountable decision owner.</p><p className="text-sm">Domain owners and backup owners are managed in workspace settings.</p>{(workspace.role === 'owner' || workspace.role === 'admin') && <button className="btn-secondary" onClick={() => onNavigate('workspace-settings',workspace.id)}>Manage ownership & settings</button>}</section>}
+      {tab === 'Governance' && <DecisionGovernanceTab key={workspace.id} workspaceId={workspace.id} refreshKey={`${lifecycle.data?.status ?? 'unknown'}-${lifecycle.data?.approval_cycle ?? 0}`} />}
       {tab === 'Approvals' && user && <DecisionApprovalPanel key={workspace.id} workspaceId={workspace.id} currentUserId={user.id} requestedStage={stageChoice.id === workspaceId ? stageChoice.stage : undefined} stageRequest={stageChoice.click} onChanged={() => { void lifecycle.refetch(); }} />}
       {tab === 'Outcomes' && user && <DecisionOutcomesPanel key={workspace.id} workspaceId={workspace.id} userId={user.id} canEdit={(workspace.role === 'owner' || workspace.role === 'admin') && !lifecycle.isError && !lifecycle.isPending && lifecycle.data?.status === 'draft'} onChanged={() => { void lifecycle.refetch(); }} />}
       {tab === 'Outcomes' && user && <DecisionOutcomeMeasurements key={`${workspace.id}-${lifecycle.data?.status ?? 'unknown'}-${('current_version_id' in (lifecycle.data ?? {}) ? (lifecycle.data as {current_version_id?:string}).current_version_id : '')}`} workspaceId={workspace.id} userId={user.id} versionId={lifecycle.data?.status === 'approved' && 'current_version_id' in lifecycle.data ? lifecycle.data.current_version_id : null} canRecord={(workspace.role === 'owner' || workspace.role === 'admin') && !lifecycle.isError && !lifecycle.isPending && lifecycle.data?.status === 'approved'} onChanged={() => { void lifecycle.refetch(); }} />}

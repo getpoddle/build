@@ -3,6 +3,7 @@ import { Building2, AlertTriangle, RefreshCw, ChevronRight, Plus, ShieldCheck, C
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useQueryClient } from '@tanstack/react-query';
+import DecisionPoliciesSection, { type PolicyDirectoryMember } from '../components/DecisionPoliciesSection';
 
 interface OrganizationProps {
   onNavigate: (page: string, workspaceId?: string) => void;
@@ -670,6 +671,16 @@ export default function Organization({ onNavigate }: OrganizationProps) {
                   {togglingGovernance ? 'Saving…' : currentOrg.require_approval_for_commit ? 'On' : 'Off'}
                 </button>
               </div>
+            )}
+
+            {/* Decision Policies */}
+            {currentOrg && (
+              <DecisionPoliciesSection
+                key={currentOrg.id}
+                organizationId={currentOrg.id}
+                canManage={isOrgOwner}
+                directory={members.map(m => ({ user_id: m.user_id, label: m.full_name || m.email || `Member ${m.user_id.slice(0, 8)}` })) as PolicyDirectoryMember[]}
+              />
             )}
 
             {/* Members */}

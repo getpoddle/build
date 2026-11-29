@@ -6,6 +6,7 @@ import DecisionFinancialCommitments from './DecisionFinancialCommitments';
 import { roleLabel, uniqueDisplayNames } from '../lib/approverDisplay';
 import { approverNameOrNull, type ApproverProfile } from '../lib/approverIdentity';
 import { approverCountLabel, toggleApproverSelection } from '../lib/approverSelection';
+import { fetchGovernanceEvaluation, type GovernanceEvaluation } from '../lib/governancePolicy';
 
 type LifecycleStatus = 'draft' | 'under_review' | 'approved' | 'rejected';
 
@@ -65,6 +66,7 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
   const [note, setNote] = useState('');
   const [stageHint, setStageHint] = useState('');
   const [mode, setMode] = useState<'idle' | 'reject' | 'changes' | 'amend'>('idle');
+  const [governance, setGovernance] = useState<GovernanceEvaluation | null>(null);
 
   const load = useCallback(async () => {
     setError('');
@@ -124,6 +126,11 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
       setOwnerSignoff(signoff ?? null);
     } else {
       setOwnerSignoff(null);
+    }
+    try {
+      setGovernance(await fetchGovernanceEvaluation(workspaceId));
+    } catch {
+      setGovernance(null);
     }
     setLoading(false);
   }, [workspaceId, currentUserId]);
@@ -251,6 +258,13 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
     ? approvers.filter(a => a.label.toLowerCase().includes(query))
     : approvers;
   const selected = approvers.find(a => a.user_id === selectedApprover) ?? null;
+  const policyApplies = !!governance?.policies_apply;
+  const unmetRequirements = governance?.requirements.filter(r => !r.satisfied) ?? [];
+  const policyBlockers = policyApplies && governance ? governance.blockers : [];
+  const requiredApprovers = policyApplies ? governance?.min_independent_approvers ?? 0 : 0;
+  const requiredAuthorities = policyApplies ? governance?.designated_authorities ?? [] : [];
+  const multiMinRequired = Math.max(2, requiredApprovers);
+  const authorityNames = requiredAuthorities.map(id => directory[id]?.name ?? 'Member').join(', ');
   const noteConfig = mode === 'reject'
     ? { label: 'Reason for rejection (required)', action: 'reject' as const, button: 'Confirm rejection' }
     : mode === 'amend'
@@ -314,6 +328,22 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
         <div className="flex items-center gap-2 p-2.5 rounded-lg" style={{ background: 'var(--negative-bg)', border: '1px solid var(--negative)' }}>
           <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--negative)' }} />
           <p className="text-xs font-medium" style={{ color: 'var(--negative)' }}>{error}</p>
+        </div>
+      )}
+
+      {policyApplies && status === 'draft' && (
+        <div className="p-3 rounded-lg space-y-1.5" style={{ border: '1px solid var(--app-border)' }}>
+          <p className="text-sm font-semibold">Policy requirements apply to this decision</p>
+          {policyBlockers.map(b => (
+            <p key={b.code} className="text-xs" style={{ color: 'var(--negative)' }}>{b.message}</p>
+          ))}
+          {governance!.requirements.map(r => (
+            <p key={r.code} className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
+              {r.satisfied ? '✓' : '○'} {r.label}{!r.satisfied && ` — ${r.explanation}`}
+            </p>
+          ))}
+          {requiredApprovers > 0 && <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>At least {requiredApprovers} independent approvers required by policy.</p>}
+          {authorityNames && <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>Designated approval authorities: {authorityNames}.</p>}
         </div>
       )}
 
@@ -437,7 +467,7 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
                 </ul>
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <p aria-live="polite" className="text-xs font-semibold" style={{ color: 'var(--app-text)' }}>{approverCountLabel(selectedMulti.length, approvers.length)}</p>
-                  <button className="btn-primary" disabled={busy || selectedMulti.length < 2 || (isResubmission && !note.trim())} onClick={multiSubmit}>
+                  <button className="btn-primary" disabled={busy || selectedMulti.length < multiMinRequired || (isResubmission && !note.trim())} onClick={multiSubmit}>
                     Submit for approval
                   </button>
                 </div>
