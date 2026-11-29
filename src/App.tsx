@@ -33,6 +33,8 @@ const DecisionTrailPage = lazy(() => import('./pages/DecisionTrailPage'));
 const DecisionRecordPage = lazy(() => import('./pages/DecisionRecordPage'));
 const GovernanceDashboardPage = lazy(() => import('./pages/GovernanceDashboardPage'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const DecisionAssurancePage = lazy(() => import('./pages/DecisionAssurancePage'));
+const DecisionExposurePage = lazy(() => import('./pages/DecisionExposurePage'));
 const IntelligencePage = lazy(() => import('./pages/IntelligencePage'));
 const DecisionLedgerPage = lazy(() => import('./pages/DecisionLedgerPage'));
 const MyApprovalsPage = lazy(() => import('./pages/MyApprovalsPage'));
@@ -133,6 +135,8 @@ function AppContent() {
   'governance',
   'intelligence',
   'reports',
+  'decision-assurance',
+  'decision-exposure',
   'organization',
   'system-health',
   'admin-panel',
@@ -397,6 +401,18 @@ if (persistentPages.has(hash)) {
         return;
       }
 
+      if (hash === 'decision-assurance') {
+        setCurrentPage('decision-assurance');
+        sessionStorage.setItem('currentPage', 'decision-assurance');
+        return;
+      }
+
+      if (hash === 'decision-exposure') {
+        setCurrentPage('decision-exposure');
+        sessionStorage.setItem('currentPage', 'decision-exposure');
+        return;
+      }
+
       if (hash === 'decision-ledger') {
         setCurrentPage('decision-ledger');
         sessionStorage.setItem('currentPage', 'decision-ledger');
@@ -654,6 +670,8 @@ if (persistentPages.has(hash)) {
       governance: 'governance',
       intelligence: 'intelligence',
       reports: 'reports',
+      'decision-assurance': 'decision-assurance',
+      'decision-exposure': 'decision-exposure',
       organization: 'organization',
     };
 
@@ -987,6 +1005,8 @@ if (persistentPages.has(hash)) {
               {activePage === 'decision-trail' && <DecisionTrailPage key="decision-trail" onNavigate={handleNavigate} />}
               {activePage === 'governance' && <GovernanceDashboardPage key="governance" onNavigate={handleNavigate} />}
               {activePage === 'reports' && <ReportsPage key="reports" onNavigate={handleNavigate} />}
+              {activePage === 'decision-assurance' && <DecisionAssurancePage key="decision-assurance" onNavigate={handleNavigate} />}
+              {activePage === 'decision-exposure' && <DecisionExposurePage key="decision-exposure" onNavigate={handleNavigate} />}
               {activePage === 'intelligence' && <IntelligencePage key="intelligence" onNavigate={handleNavigate} initialTab={intelligenceInitialTab} />}
               {activePage === 'decision-ledger' && <DecisionLedgerPage key="decision-ledger" onNavigate={handleNavigate} />}
               {activePage === 'decision-record' && <DecisionRecordPage key={workspaceId || 'missing'} workspaceId={workspaceId} onNavigate={handleNavigate} />}

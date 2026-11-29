@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, MessageSquarePlus, Zap, ClipboardCheck, ArrowRight, Activity, Loader2, AlertCircle } from 'lucide-react';
+import { Plus, MessageSquarePlus, Zap, ClipboardCheck, ArrowRight, Activity, Loader2, AlertCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
+import { useAssuranceDataset } from '../hooks/useAssurance';
+import { FLAGS } from '../lib/featureFlags';
 
 interface OverviewProps {
   onNavigate: (page: string, podId?: string, userId?: string, editMode?: boolean, initialTab?: string) => void;
@@ -72,6 +74,15 @@ export default function Overview({ onNavigate }: OverviewProps) {
   );
   const recent = useMemo(() => visible.slice(0, 6), [visible]);
 
+  // Verified assurance summary (Phase 5) — same shared calculation as the
+  // Decision Assurance page, shown only to organization owners/admins.
+  const assurance = useAssuranceDataset();
+  const assuranceFindings = assurance.dataset?.findings ?? [];
+  const assuranceBlockers = assuranceFindings.filter(f => f.status === 'authorization_blocker').length;
+  const assuranceOverdue = assuranceFindings.filter(f => f.status === 'overdue_obligation').length;
+  const assuranceExceptions = assuranceFindings.filter(f => f.status === 'confirmed_exception').length;
+  const assuranceActionItems = assuranceBlockers + assuranceOverdue + assuranceExceptions;
+
   const loading = workspacesLoading || (!!user && lifecycles.isPending);
   const loadError = !!workspacesError || lifecycles.isError;
   const primaryWorkspace = workspaces[0];
@@ -132,8 +143,30 @@ export default function Overview({ onNavigate }: OverviewProps) {
         </div>
       </header>
 
+      {/* Assurance summary (owners/admins only) */}
+      {FLAGS.decisionAssurance && !assurance.loading && !assurance.error && (assurance.dataset?.decisions.length ?? 0) > 0 && (
+        <button onClick={() => onNavigate('decision-assurance')} className="card-interactive text-left p-5">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--app-text-muted)' }}>Governance assurance</p>
+            <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--signal-bg)' }}>
+              {assuranceActionItems > 0
+                ? <ShieldAlert className="w-4 h-4" style={{ color: '#b45309' }} />
+                : <ShieldCheck className="w-4 h-4" style={{ color: 'var(--positive, #15803d)' }} />}
+            </div>
+          </div>
+          <p className="text-3xl font-bold mt-2 tracking-tight" style={{ color: 'var(--app-text-primary)' }}>
+            {assuranceActionItems === 0 ? 'Clear' : assuranceActionItems}
+          </p>
+          <p className="text-xs mt-1" style={{ color: 'var(--app-text-muted)' }}>
+            {assuranceActionItems === 0
+              ? `${assurance.dataset?.decisions.length ?? 0} monitored decisions, no open findings`
+              : `${assuranceBlockers} blockers · ${assuranceOverdue} overdue · ${assuranceExceptions} exceptions`}
+          </p>
+        </button>
+      )}
+
       {/* Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className={`grid grid-cols-1 ${FLAGS.decisionAssurance ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-3`}>
         {metrics.map(m => {
           const Icon = m.icon;
           return (

@@ -99,6 +99,10 @@ export function resolveNavTarget(
       return { page: 'intelligence', initialTab: id, activeId: id };
     case 'governance-policies':
       return { page: 'governance', activeId: id };
+    case 'decision-assurance':
+      return { page: 'decision-assurance', activeId: id };
+    case 'decision-exposure':
+      return { page: 'decision-exposure', activeId: id };
     case 'reports':
       return { page: 'reports', activeId: 'reports' };
     case 'delegation-of-authority':

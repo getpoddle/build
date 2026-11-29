@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
+import { useAssuranceDataset } from '../hooks/useAssurance';
+import { FLAGS } from '../lib/featureFlags';
 import CrossWorkspacePatternCard from '../components/CrossWorkspacePatternCard';
 import { PatternPanel } from './GovernanceDashboardPage';
 import type { Pattern } from './GovernanceDashboardPage';
@@ -52,6 +54,13 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
     },
   });
   const orgId = orgs.data?.[0]?.id ?? null;
+
+  // Verified assurance summary (Phase 5) — same shared calculation as the
+  // Decision Assurance page, shown only to organization owners/admins.
+  const assurance = useAssuranceDataset();
+  const assuranceFindings = assurance.dataset?.findings ?? [];
+  const assuranceBlockers = assuranceFindings.filter(f => f.status === 'authorization_blocker').length;
+  const assuranceOverdue = assuranceFindings.filter(f => f.status === 'overdue_obligation').length;
 
   const patterns = useQuery({
     queryKey: ['user', user?.id, 'organization-patterns', orgId, days],
@@ -158,6 +167,21 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
               {outcomes.data && <p className="mt-3 text-sm">{outcomes.data.length === 0 ? 'No outcome commitments recorded in your workspaces yet.' : `${outcomes.data.length} decision${outcomes.data.length === 1 ? '' : 's'} with recorded outcome commitments.`}
                 {outcomes.data.length > 0 && <button className="btn-secondary mt-2 block" onClick={() => setTab('outcomes')}>View outcome overview</button>}</p>}
             </section>
+            {FLAGS.decisionAssurance && (assurance.dataset?.decisions.length ?? 0) > 0 && (
+              <section className="rounded-xl border p-5" style={surface}>
+                <h2 className="font-semibold text-lg">Governance assurance</h2>
+                <p className="text-xs mt-1" style={muted}>Deterministic oversight findings for decisions in organizations you own or administer.</p>
+                {assurance.loading && <p className="mt-3 text-sm" style={muted}>Loading assurance summary…</p>}
+                {assurance.error && <p role="alert" className="mt-3 text-sm">Assurance summary is unavailable.</p>}
+                {!assurance.loading && !assurance.error && (
+                  <div className="mt-3 space-y-2 text-sm">
+                    <p><strong>{assuranceFindings.length}</strong> open finding{assuranceFindings.length === 1 ? '' : 's'} across {assurance.dataset?.decisions.length ?? 0} monitored decisions.</p>
+                    <p>{assuranceBlockers} authorization blocker{assuranceBlockers === 1 ? '' : 's'} · {assuranceOverdue} overdue outcome review{assuranceOverdue === 1 ? '' : 's'}</p>
+                    <button className="btn-secondary mt-2" onClick={() => onNavigate('decision-assurance')}>Open Decision Assurance</button>
+                  </div>
+                )}
+              </section>
+            )}
             <section className="rounded-xl border p-5" style={surface}>
               <h2 className="font-semibold text-lg">About this data</h2>
               <ul className="mt-3 space-y-2 text-sm" style={muted}>
