@@ -147,6 +147,7 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
   const activeNavId = (() => {
     if (currentPage === 'workspace-hub') return 'war-room';
     if (currentPage === 'governance') return 'governance-policies';
+    if (currentPage === 'intelligence') return 'intelligence-overview';
     if (currentPage === 'organization') return 'organization';
     return currentPage;
   })();

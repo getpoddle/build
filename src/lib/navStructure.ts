@@ -20,6 +20,7 @@ export interface NavGroup {
 // Pattern Intelligence exists as a panel of the Governance Dashboard;
 // the other intelligence surfaces have no deployed backend and stay hidden.
 const intelligenceLeaves: NavLeaf[] = [
+  { id: 'intelligence-overview', label: 'Intelligence Overview' },
   ...(FLAGS.patternIntelligence ? [{ id: 'pattern-intelligence', label: 'Pattern Intelligence' }] : []),
   ...(FLAGS.decisionInsights ? [{ id: 'decision-insights', label: 'Decision Insights' }] : []),
   ...(FLAGS.outcomeIntelligence ? [{ id: 'outcome-intelligence', label: 'Outcome Intelligence' }] : []),
@@ -91,8 +92,12 @@ export function resolveNavTarget(
         : { page: 'workspaces', activeId: 'war-room' };
     case 'quick-analysis':
       return { page: 'decision-map', activeId: 'quick-analysis' };
-    case 'governance-policies':
+    case 'intelligence-overview':
+    case 'decision-insights':
     case 'pattern-intelligence':
+    case 'outcome-intelligence':
+      return { page: 'intelligence', activeId: id };
+    case 'governance-policies':
     case 'reports':
       return { page: 'governance', activeId: id === 'reports' ? 'reports' : id };
     case 'delegation-of-authority':

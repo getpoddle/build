@@ -1,6 +1,8 @@
 # Phase 4 Report — Poddle AI Product Experience and Visual Transformation
 
-Status: implemented. Typecheck (`npx tsc --noEmit`) and production build (`npm run build`) pass after the final edits.
+Status: implemented, corrected and extended after reconciliation. Typecheck (`npx tsc --noEmit`) and production build (`npm run build`) pass after the final edits.
+
+**Correction (fidelity review):** the first edition of this report claimed Decision Insights and Outcome Intelligence had "no backend". That was wrong. Both capabilities exist in the production database and codebase — they were simply not consolidated into a dedicated interface: personal patterns live in `user_pattern_intelligence` (rendered only on the Workspaces page), organizational patterns in the `get_organization_pattern_intelligence` RPC (only inside the Governance Dashboard), and outcome intelligence in the per-decision `decision_outcome_plans` / `decision_outcome_metrics` / `decision_outcome_measurements` / `decision_outcome_reviews` tables (only on each Decision Record's Outcomes tab). The only genuinely missing piece is an org-wide outcome aggregation endpoint; per the brief, a decision-level overview is provided instead and no aggregate outcome scores are fabricated. §11–§13 below document the continuation work.
 
 ## 1. Scope and constraints honored
 
@@ -20,15 +22,15 @@ In `src/index.css`:
 
 ## 3. Unified navigation structure
 
-`src/lib/navStructure.ts` is the single source of truth. Groups: Overview; Decisions (Decision Ledger, War Room, Quick Analysis, Decision Map, Decision Trail); Governance (Decision Policies; Delegation of Authority behind the Phase 3 flag; Decision Assurance / Decision Exposure behind Phase 5 flags — all absent when off); Approvals; Intelligence (Pattern Intelligence on; Decision Insights / Outcome Intelligence hidden — no backend exists); Reports; Administration. `resolveNavTarget()` maps every id to an existing route; there are no dead destinations.
+`src/lib/navStructure.ts` is the single source of truth. Groups: Overview; Decisions (Decision Ledger, War Room, Quick Analysis, Decision Map, Decision Trail); Governance (Decision Policies; Delegation of Authority behind the Phase 3 flag; Decision Assurance / Decision Exposure behind Phase 5 flags — all absent when off); Approvals; Intelligence (Intelligence Overview, Pattern Intelligence, Decision Insights, Outcome Intelligence); Reports; Administration. `resolveNavTarget()` maps every id to an existing route; there are no dead destinations.
 
 Destination mapping decisions (no new pages invented):
 
 - War Room → existing workspace hub, war-room tab, first authorized workspace (falls back to the workspaces list when the user has none).
 - Quick Analysis → existing Decision Map page (the cross-workspace scan surface).
-- Decision Policies, Pattern Intelligence and Reports → the Governance Dashboard (owner/admin gated as before, with its export governance report action serving Reports).
+- Decision Policies and Reports → the Governance Dashboard (owner/admin gated as before, with its export governance report action serving Reports).
 - Delegation of Authority → the Organization page section, hidden entirely while `FLAGS.authorityGrants` is false.
-- Intelligence Overview / Decision Insights / Outcome Intelligence — hidden. No deployed backend; no placeholder dashboards.
+- All four Intelligence ids → the unified Intelligence page (§11); Pattern Intelligence, Decision Insights and Outcome Intelligence are now visible (see the §6 correction).
 
 ## 4. Unified app shell
 
@@ -53,7 +55,7 @@ Data sources — only what the signed-in user is already authorized to read:
 
 ## 6. Feature flags
 
-`src/lib/featureFlags.ts`: `authorityGrants:false` (Phase 3 — database dependencies not yet deployed to production), `decisionAssurance:false`, `decisionExposure:false` (Phase 5 — not built), `patternIntelligence:true` (existing Governance Dashboard panel), `decisionInsights:false`, `outcomeIntelligence:false` (no backend). Phase 3 UI (the Organization page's Delegation of Authority section and its nav leaf) stays non-operational until the Phase 3 migrations are applied and validated; flipping the flag after deployment activates it.
+`src/lib/featureFlags.ts`: `authorityGrants:false` (Phase 3 — database dependencies not yet deployed to production), `decisionAssurance:false`, `decisionExposure:false` (Phase 5 — not built), `patternIntelligence:true`, `decisionInsights:true`, `outcomeIntelligence:true` (all three flip after the §1 reconciliation: each has a deployed backend — `user_pattern_intelligence` + synthesis RPCs, and the four outcome tables consumed through RLS-authorized reads). Phase 3 UI (the Organization page's Delegation of Authority section and its nav leaf) stays non-operational until the Phase 3 migrations are applied and validated; flipping the flag after deployment activates it.
 
 ## 7. Files
 
@@ -76,3 +78,27 @@ Data sources — only what the signed-in user is already authorized to read:
 ## 10. Phase 5
 
 Not started, per instructions.
+
+## 11. Unified Intelligence page (continuation, §2–§3 of the fidelity brief)
+
+`src/pages/IntelligencePage.tsx`, page id `intelligence` (route `#intelligence`), wired as a persistent page in `src/App.tsx` and reachable from the grouped sidebar's Intelligence group. Four tabs:
+
+- **Overview** — CrossWorkspacePatternCard (personal), an organizational pattern summary for owners/admins, an outcome-commitment count, and an "About this data" panel stating plainly what is AI-derived, what is user-reported, and where privacy boundaries sit.
+- **Decision Insights** — CrossWorkspacePatternCard reused verbatim: bias fingerprint, decision style, risk tolerance, decision velocity, confidence trajectory, agent alignment, consensus and blind-spot intelligence, benchmark participation (user-controlled opt-in), training-contribution count.
+- **Pattern Intelligence** — the exported `PatternPanel` from `GovernanceDashboardPage` against the existing `get_organization_pattern_intelligence` RPC (owner/admin only), with the all/30/90/365 period selector. The decision-quality radar receives zeroed quality inputs so it renders "Not available" rather than fabricated scores (no org-wide quality aggregation exists for this surface).
+- **Outcome Intelligence** — a decision-level overview built from the existing outcome tables read through the user's own workspace authorizations: per decision, its lifecycle status, outcome objective, review date, metric names/target dates, latest measurement recency, and post-implementation review count, each with a direct "Open Decision Record" button. **No aggregate outcome scores are computed or displayed**; the panel states this explicitly. Measurement entry and full reviews remain on each Decision Record's Outcomes tab (which was not removed).
+
+Personal/organizational privacy boundaries are preserved: personal pattern data is fetched only by and for the signed-in user; organizational data only via the same owner/admin org membership gate the Governance Dashboard uses.
+
+## 12. Decision Record visual redesign (continuation, §4)
+
+`src/pages/DecisionRecordPage.tsx` reworked to the approved Decision Record mockup while preserving every tab and function (Overview, Governance, Evidence, Ownership, Approvals, Audit Trail, Versions, Outcomes — including `DecisionOutcomesPanel`, `DecisionOutcomeMeasurements`, `DecisionApprovalPanel`, `DecisionGovernanceTab`, `DecisionVersionHistory`, `ExternalEvidenceForm`, `TimelineView` and all lifecycle actions):
+
+- Professional header: breadcrumb back link, decision name, real status pill (from the lifecycle + owner sign-off check), origin label, and the existing War Room / Ownership & settings actions.
+- Lifecycle progression indicator: Draft → Under Review → Approved → Owner Signed-off as a connected stepper; completed stages show green checkmarks, the current stage is highlighted, Rejected renders as a distinct state. Stage buttons still route to the Approvals tab with the same stage request they did before.
+- Overview tab additions: a **governance requirements panel** (applicable policy versions with numbers, per-requirement satisfied/outstanding from the real `fetchGovernanceEvaluation`, blockers) that states "satisfying these prerequisites is not authorization" and links to the Governance tab; an **authorization panel** distinguishing prerequisite satisfaction from completed authorization (owner sign-off state rendered from the existing `decision_owner_signoffs` check, submission date and approval cycle shown); an **evidence summary** (claim counts by real verification status) and an **outcome summary** (metric counts, review date, latest measurement recency, review count) with direct navigation to the Evidence and Outcomes tabs.
+- No Decision Health score and no risk rating is fabricated anywhere; all displayed numbers are counts, dates, or statuses read from authorized tables.
+
+## 13. Reports (continuation, §5)
+
+The governing brief's §5 content was truncated in transit — only the heading arrived. Rather than invent report scope, Reports remains the existing, already-shipped export surface: the Governance Dashboard's **Export Governance Report** (org overview + pattern intelligence via both analytics RPCs) and the existing PDF exports (decision trail, war room, chat, board brief). No new report data was fabricated. If the full §5 text specified more (scheduled reports, new aggregations, etc.), supply it and it can be built on top of these same authorized sources.

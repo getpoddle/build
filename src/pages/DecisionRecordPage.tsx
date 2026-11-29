@@ -8,9 +8,25 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 import { supabase } from '../lib/supabase';
+import { fetchGovernanceEvaluation, type GovernanceEvaluation } from '../lib/governancePolicy';
 import { TimelineView } from './DecisionTrailPage';
+import { CheckCircle2, XCircle, Clock, ShieldCheck, FileText, Target } from 'lucide-react';
 
 const origins: Record<string, string> = { openai: 'OpenAI', anthropic: 'Claude / Anthropic', google: 'Gemini / Google', microsoft: 'Microsoft Copilot', internal_ai: 'Internal AI agent', human: 'Human', other: 'Other' };
+
+const STATUS_PILL: Record<string, { label: string; color: string; background: string }> = {
+  draft: { label: 'Draft', color: '#334155', background: '#e2e8f0' },
+  under_review: { label: 'Under Review', color: '#92400e', background: '#fef3c7' },
+  approved: { label: 'Approved', color: '#166534', background: '#dcfce7' },
+  owner_signed_off: { label: 'Owner Signed-off', color: '#1d4ed8', background: '#dbeafe' },
+  rejected: { label: 'Rejected', color: '#991b1b', background: '#fee2e2' },
+  unknown: { label: 'Unknown', color: '#334155', background: '#e2e8f0' },
+};
+
+const LIFECYCLE_PATH = ['draft', 'under_review', 'approved', 'owner_signed_off'] as const;
+const LIFECYCLE_LABEL: Record<string, string> = {
+  draft: 'Draft', under_review: 'Under Review', approved: 'Approved', owner_signed_off: 'Owner Signed-off', rejected: 'Rejected',
+};
 
 function ExternalEvidenceForm({ workspaceId }: { workspaceId: string }) {
   const { user } = useAuth();
@@ -66,9 +82,9 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
     queryKey: ['user', user?.id, 'decision-record-status', workspaceId],
     enabled: !!user && !!workspace && !loading && !error,
     queryFn: async () => {
-      const { data, error } = await supabase.from('decision_lifecycles').select('status, approval_cycle, current_version_id').eq('workspace_id', workspaceId!).maybeSingle();
+      const { data, error } = await supabase.from('decision_lifecycles').select('status, approval_cycle, current_version_id, submitted_at').eq('workspace_id', workspaceId!).maybeSingle();
       if (error) throw error;
-      if (!data) return { status: 'draft', approval_cycle: 0, ownerSignedOff: false };
+      if (!data) return { status: 'draft', approval_cycle: 0, current_version_id: null as string | null, submitted_at: null as string | null, ownerSignedOff: false };
       let ownerSignedOff = false;
       if (data.status === 'approved' && data.current_version_id) {
         const result = await supabase.from('decision_owner_signoffs').select('id').eq('workspace_id', workspaceId!).eq('version_id', data.current_version_id).maybeSingle();
@@ -79,22 +95,108 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
     },
   });
   const governanceStatus = lifecycle.data?.ownerSignedOff ? 'owner_signed_off' : lifecycle.data?.status;
-  const stages = [['draft','Draft'],['under_review','Under Review'],['approved','Approved'],['owner_signed_off','Owner Signed-off'],['rejected','Rejected']];
+
+  // Governance prerequisite summary for the Overview tab (same evaluation the
+  // Governance tab renders in full).
+  const governanceEval = useQuery({
+    queryKey: ['user', user?.id, 'decision-record-governance-summary', workspaceId, lifecycle.data?.status ?? 'draft', lifecycle.data?.approval_cycle ?? 0],
+    enabled: !!user && !!workspace && !loading && !error,
+    retry: false,
+    queryFn: () => fetchGovernanceEvaluation(workspaceId!),
+  });
+
+  // Evidence and outcome summaries for the Overview tab (counts only; detail
+  // lives in the Evidence / Outcomes tabs).
+  const evidenceSummary = useQuery({
+    queryKey: ['user', user?.id, 'decision-record-evidence-summary', workspaceId],
+    enabled: !!user && !!workspace && !loading && !error,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('decision_claims').select('verification_status').eq('workspace_id', workspaceId!);
+      if (error) throw error;
+      const rows = data ?? [];
+      const by = (s: string) => rows.filter(r => r.verification_status === s).length;
+      return { total: rows.length, verified: by('verified'), not_verified: by('not_verified'), pending: by('pending') };
+    },
+  });
+  const outcomeSummary = useQuery({
+    queryKey: ['user', user?.id, 'decision-record-outcome-summary', workspaceId],
+    enabled: !!user && !!workspace && !loading && !error,
+    queryFn: async () => {
+      const [plan, metrics, measurements, reviews] = await Promise.all([
+        supabase.from('decision_outcome_plans').select('review_date').eq('workspace_id', workspaceId!).maybeSingle(),
+        supabase.from('decision_outcome_metrics').select('id, is_primary').eq('workspace_id', workspaceId!),
+        supabase.from('decision_outcome_measurements').select('measured_at').eq('workspace_id', workspaceId!).order('measured_at', { ascending: false }).limit(1),
+        supabase.from('decision_outcome_reviews').select('id').eq('workspace_id', workspaceId!),
+      ]);
+      const firstError = [plan, metrics, measurements, reviews].find(r => r.error)?.error;
+      if (firstError) throw firstError;
+      return {
+        review_date: plan.data?.review_date ?? null,
+        metric_count: metrics.data?.length ?? 0,
+        primary_metrics: metrics.data?.filter(m => m.is_primary).length ?? 0,
+        latest_measurement_at: measurements.data?.[0]?.measured_at ?? null,
+        review_count: reviews.data?.length ?? 0,
+      };
+    },
+  });
+
   const back = () => onNavigate('decision-ledger');
+  const evalData: GovernanceEvaluation | null | undefined = governanceEval.data ?? null;
+  const statusPill = STATUS_PILL[governanceStatus ?? 'unknown'] ?? STATUS_PILL.unknown;
+  const lifecycleError = lifecycle.isError;
+  const currentStageIndex = LIFECYCLE_PATH.indexOf((governanceStatus ?? 'draft') as typeof LIFECYCLE_PATH[number]);
+  const isRejected = governanceStatus === 'rejected';
+  const authorizationLabel = lifecycleError ? 'Status unavailable'
+    : governanceStatus === 'owner_signed_off' ? 'Approved and owner signed-off — authorization complete for this version.'
+    : governanceStatus === 'approved' ? 'Approved by independent approval. Owner sign-off has not been recorded for this version.'
+    : governanceStatus === 'under_review' ? 'Submitted for independent approval — authorization in progress.'
+    : governanceStatus === 'rejected' ? 'Rejected. Authorized owners may reopen this decision.'
+    : 'Draft — not yet submitted for authorization.';
   return <main className="min-h-screen px-4 sm:px-8 py-6 pb-28" style={{ background: 'var(--app-bg)', color: 'var(--app-text-primary)' }}>
     {loading || (!!workspace && record.isPending && !error) ? <p>Loading decision record…</p> : error || record.error || !workspace || !record.data ? <div role="alert"><p>This decision is unavailable or access could not be verified.</p><button className="btn-secondary mt-4" onClick={back}>Back to Decision Ledger</button></div> : <>
       <div className="flex flex-wrap justify-between items-start gap-3 mb-5">
-        <div className="min-w-0"><button className="btn-secondary mb-3" onClick={back}>← Back to Decision Ledger</button><p className="section-label">Decision Record</p><h1 className="text-2xl font-bold break-words">{record.data.name}</h1><p className="text-sm mt-2" style={{color:'var(--app-text-secondary)'}}>Approval status: <strong>{lifecycle.isError ? 'Unavailable' : lifecycle.isPending ? 'Loading…' : stages.find(([key]) => key === governanceStatus)?.[1] || 'Unknown'}</strong></p></div>
+        <div className="min-w-0">
+          <button className="btn-secondary mb-3" onClick={back}>← Back to Decision Ledger</button>
+          <p className="section-label">Decision Record</p>
+          <div className="flex flex-wrap items-center gap-3 mt-1">
+            <h1 className="text-2xl font-bold break-words">{record.data.name}</h1>
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold" style={{ color: statusPill.color, background: statusPill.background }}>{statusPill.label}</span>
+            {record.data.decision_origin && <span className="text-xs px-2 py-1 rounded-full" style={{ border: '1px solid var(--app-border)', color: 'var(--app-text-secondary)' }}>Origin: {origins[record.data.decision_origin] || record.data.decision_origin}</span>}
+          </div>
+        </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn-secondary" onClick={() => onNavigate('workspace-hub', workspace.id)}>Open in War Room</button>
           {(workspace.role === 'owner' || workspace.role === 'admin') && <button className="btn-secondary" onClick={() => onNavigate('workspace-settings', workspace.id)}>Ownership & settings</button>}
         </div>
       </div>
       <section className="panel p-4 mb-5 space-y-3" aria-label="Decision lifecycle">
-        <h2 className="font-semibold">Decision Lifecycle</h2>
-        <div className="flex flex-wrap gap-2">{stages.map(([key,label]) => <button type="button" key={key} disabled={lifecycle.isPending || lifecycle.isError} onClick={() => { setStageChoice(old => ({id: workspaceId, stage: key, click: old.click + 1})); setSelection({id: workspaceId, tab: 'Approvals'}); }} aria-current={!lifecycle.isError && governanceStatus === key ? 'step' : undefined} className="rounded-lg border px-3 py-2 text-sm" style={{borderColor:!lifecycle.isError && governanceStatus === key?'var(--signal)':'var(--app-border)',color:!lifecycle.isError && governanceStatus === key?'var(--signal)':'var(--app-text-secondary)'}}>{!lifecycle.isError && governanceStatus === key ? '● ' : ''}{label}</button>)}</div>
-        <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>{lifecycle.isError ? 'Governance status unavailable.' : lifecycle.isPending ? 'Loading governance status…' : governanceStatus === 'draft' ? 'Submit for independent review or record owner sign-off if eligible.' : governanceStatus === 'under_review' ? 'Review actions depend on your assigned role.' : governanceStatus === 'rejected' ? 'Authorized owners may reopen this decision.' : 'Authorized owners may amend this decision and seek a new approval or sign-off.'}</p>
-        <button className="btn-secondary" onClick={()=>setSelection({id:workspaceId,tab:'Approvals'})}>View available approval actions</button>
+        <div className="flex flex-wrap justify-between gap-2">
+          <h2 className="font-semibold">Decision lifecycle</h2>
+          <button className="btn-secondary" onClick={()=>setSelection({id:workspaceId,tab:'Approvals'})}>View available approval actions</button>
+        </div>
+        {lifecycleError ? <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Governance status unavailable.</p> : (
+          <>
+            <ol className="flex flex-wrap items-stretch gap-0 list-none p-0 m-0">
+              {LIFECYCLE_PATH.map((key, i) => {
+                const reached = !lifecycle.isPending && currentStageIndex >= i && !isRejected;
+                const active = !lifecycle.isPending && governanceStatus === key;
+                return (
+                  <li key={key} className="flex-1 min-w-[8rem] flex items-center">
+                    <button type="button" disabled={lifecycle.isPending} onClick={() => { setStageChoice(old => ({id: workspaceId, stage: key, click: old.click + 1})); setSelection({id: workspaceId, tab: 'Approvals'}); }} aria-current={active ? 'step' : undefined} className="w-full rounded-lg border px-3 py-2 text-sm text-left" style={{borderColor: active ? 'var(--signal)' : reached ? '#16a34a' : 'var(--app-border)', color: active ? 'var(--signal)' : reached ? '#16a34a' : 'var(--app-text-secondary)', background: active ? 'var(--signal-bg, rgba(124,58,237,0.06))' : 'transparent'}}>
+                      <span className="flex items-center gap-1.5 font-semibold">{reached && !active ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}{LIFECYCLE_LABEL[key]}</span>
+                      <span className="block text-xs font-normal" style={{color:'var(--app-text-secondary)'}}>{['Starting point', 'Independent review', 'Authorization recorded', 'Owner sign-off'][i]}</span>
+                    </button>
+                    {i < LIFECYCLE_PATH.length - 1 && <span aria-hidden="true" className="hidden lg:block w-4 h-0.5 mx-1 shrink-0" style={{background: currentStageIndex > i && !isRejected ? '#16a34a' : 'var(--app-border)'}} />}
+                  </li>
+                );
+              })}
+              {isRejected && (
+                <li className="min-w-[8rem]"><span className="block rounded-lg border px-3 py-2 text-sm" role="status" style={{borderColor:'#dc2626',color:'#dc2626'}}>Rejected</span></li>
+              )}
+            </ol>
+            <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>{lifecycle.isPending ? 'Loading governance status…' : governanceStatus === 'draft' ? 'Submit for independent review or record owner sign-off if eligible.' : governanceStatus === 'under_review' ? 'Review actions depend on your assigned role.' : governanceStatus === 'rejected' ? 'Authorized owners may reopen this decision.' : 'Authorized owners may amend this decision and seek a new approval or sign-off.'}</p>
+          </>
+        )}
       </section>
       <nav aria-label="Decision record sections" className="flex gap-1 overflow-x-auto border-b mb-6" style={{borderColor:'var(--app-border)'}}>
         {tabs.map(item => <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => setSelection({id:workspaceId,tab:item})} className="whitespace-nowrap px-4 py-3 text-sm font-semibold border-b-2" style={{borderColor:tab===item?'var(--signal)':'transparent',color:tab===item?'var(--signal)':'var(--app-text-secondary)'}}>{item}</button>)}
@@ -107,6 +209,44 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
           {record.data.decision_origin && <><div><dt>Source system (reported)</dt><dd className="break-words">{record.data.decision_source_system || 'Not recorded'}</dd></div><div><dt>Model version (reported)</dt><dd className="break-words">{record.data.decision_model_version || 'Not recorded'}</dd></div><div><dt>External reference (reported)</dt><dd className="break-words">{record.data.decision_external_reference || 'Not recorded'}</dd></div><div><dt>Original decision time (reported)</dt><dd>{record.data.decision_original_at ? new Date(record.data.decision_original_at).toLocaleString() : 'Not recorded'}</dd></div></>}
         </dl>
         <div><h2 className="font-semibold mb-2">{record.data.decision_origin ? 'Registered recommendation and rationale' : 'Decision context'}</h2><p className="whitespace-pre-wrap break-words text-sm">{record.data.description || 'No context recorded.'}</p></div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="rounded-xl border p-4 space-y-2" style={{borderColor:'var(--app-border)'}}>
+            <h3 className="font-semibold flex items-center gap-2 text-sm"><ShieldCheck className="w-4 h-4" />Governance requirements</h3>
+            {governanceEval.isPending && <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Loading policy status…</p>}
+            {governanceEval.isError && <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Policy status unavailable. <button className="underline" onClick={() => void governanceEval.refetch()}>Retry</button></p>}
+            {evalData && !evalData.policies_apply && <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>{evalData.reason_code === 'PERSONAL_WORKSPACE' ? 'Personal workspace — organization decision policies do not apply.' : 'No active decision policy applies; the default approval workflow governs this decision.'}</p>}
+            {evalData && evalData.policies_apply && (
+              <div className="space-y-2 text-sm">
+                <p style={{color:'var(--app-text-secondary)'}}>Applicable {evalData.evaluation_mode === 'bound' ? 'policy versions bound to this approval cycle' : 'active policies'}: {evalData.applied_policies.map(p => `${p.name} (v${p.version_number})`).join(', ')}.</p>
+                {evalData.requirements.length > 0 ? (
+                  <ul className="space-y-1">
+                    {evalData.requirements.map(r => (
+                      <li key={r.code} className="flex items-start gap-1.5 text-sm">
+                        {r.satisfied ? <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" style={{color:'#16a34a'}} /> : <XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" style={{color:'#d97706'}} />}
+                        <span>{r.label} — {r.satisfied ? 'satisfied' : 'outstanding'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p style={{color:'var(--app-text-secondary)'}}>No mandatory requirements beyond independent approval.</p>}
+                {evalData.blockers.map(b => <p key={b.code} className="text-sm" role="alert" style={{color:'var(--negative, #dc2626)'}}>{b.message}</p>)}
+                <p className="text-xs" style={{color:'var(--app-text-secondary)'}}>Satisfying these prerequisites is not authorization. <button className="underline" onClick={()=>setSelection({id:workspaceId,tab:'Governance'})}>Open the Governance tab</button> for full detail.</p>
+              </div>
+            )}
+          </div>
+          <div className="rounded-xl border p-4 space-y-2" style={{borderColor:'var(--app-border)'}}>
+            <h3 className="font-semibold flex items-center gap-2 text-sm"><Clock className="w-4 h-4" />Authorization status</h3>
+            <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>{authorizationLabel}</p>
+            <p className="text-xs" style={{color:'var(--app-text-secondary)'}}>Approval cycle: {lifecycle.data?.approval_cycle ?? 0}{lifecycle.data?.submitted_at ? ` · Submitted ${new Date(lifecycle.data.submitted_at).toLocaleDateString()}` : ' · Not submitted'}. Actual approval records are on the <button className="underline" onClick={()=>setSelection({id:workspaceId,tab:'Approvals'})}>Approvals tab</button>.</p>
+            <h3 className="font-semibold flex items-center gap-2 text-sm pt-2"><FileText className="w-4 h-4" />Evidence summary</h3>
+            {evidenceSummary.isPending && <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Loading evidence…</p>}
+            {evidenceSummary.isError && <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Evidence summary unavailable.</p>}
+            {evidenceSummary.data && <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>{evidenceSummary.data.total} evidence claim{evidenceSummary.data.total === 1 ? '' : 's'}: {evidenceSummary.data.verified} verified · {evidenceSummary.data.not_verified} not verified · {evidenceSummary.data.pending} pending review. <button className="underline" onClick={()=>setSelection({id:workspaceId,tab:'Evidence'})}>Open Evidence</button>.</p>}
+            <h3 className="font-semibold flex items-center gap-2 text-sm pt-2"><Target className="w-4 h-4" />Outcome summary</h3>
+            {outcomeSummary.isPending && <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Loading outcomes…</p>}
+            {outcomeSummary.isError && <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Outcome summary unavailable.</p>}
+            {outcomeSummary.data && <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>{outcomeSummary.data.metric_count} success metric{outcomeSummary.data.metric_count === 1 ? '' : 's'} ({outcomeSummary.data.primary_metrics} primary) · review date {outcomeSummary.data.review_date ?? 'not scheduled'} · latest measurement {outcomeSummary.data.latest_measurement_at ? new Date(outcomeSummary.data.latest_measurement_at).toLocaleDateString() : 'none recorded'} · {outcomeSummary.data.review_count} post-implementation review{outcomeSummary.data.review_count === 1 ? '' : 's'}. <button className="underline" onClick={()=>setSelection({id:workspaceId,tab:'Outcomes'})}>Open Outcomes</button>.</p>}
+          </div>
+        </div>
         <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>Registration does not independently verify the source or establish the original decision date.</p>
       </section>}
       {tab === 'Ownership' && <section className="panel p-5 space-y-3"><h2 className="font-semibold">Decision ownership</h2><p className="text-sm">Your workspace access role: <strong>{workspace.role}</strong>. This is not necessarily the accountable decision owner.</p><p className="text-sm">Domain owners and backup owners are managed in workspace settings.</p>{(workspace.role === 'owner' || workspace.role === 'admin') && <button className="btn-secondary" onClick={() => onNavigate('workspace-settings',workspace.id)}>Manage ownership & settings</button>}</section>}

@@ -32,6 +32,7 @@ const DecisionMapPage = lazy(() => import('./pages/DecisionMapPage'));
 const DecisionTrailPage = lazy(() => import('./pages/DecisionTrailPage'));
 const DecisionRecordPage = lazy(() => import('./pages/DecisionRecordPage'));
 const GovernanceDashboardPage = lazy(() => import('./pages/GovernanceDashboardPage'));
+const IntelligencePage = lazy(() => import('./pages/IntelligencePage'));
 const DecisionLedgerPage = lazy(() => import('./pages/DecisionLedgerPage'));
 const MyApprovalsPage = lazy(() => import('./pages/MyApprovalsPage'));
 const Overview = lazy(() => import('./pages/Overview'));
@@ -129,6 +130,7 @@ function AppContent() {
   'decision-ledger',
   'overview',
   'governance',
+  'intelligence',
   'organization',
   'system-health',
   'admin-panel',
@@ -380,6 +382,12 @@ if (persistentPages.has(hash)) {
         return;
       }
 
+      if (hash === 'intelligence') {
+        setCurrentPage('intelligence');
+        sessionStorage.setItem('currentPage', 'intelligence');
+        return;
+      }
+
       if (hash === 'decision-ledger') {
         setCurrentPage('decision-ledger');
         sessionStorage.setItem('currentPage', 'decision-ledger');
@@ -626,6 +634,8 @@ if (persistentPages.has(hash)) {
       'decision-map': 'decision-map',
       'decision-trail': 'decision-trail',
       overview: 'overview',
+      governance: 'governance',
+      intelligence: 'intelligence',
       organization: 'organization',
     };
 
@@ -958,6 +968,7 @@ if (persistentPages.has(hash)) {
               {activePage === 'decision-map' && <DecisionMapPage key="decision-map" onNavigate={handleNavigate} />}
               {activePage === 'decision-trail' && <DecisionTrailPage key="decision-trail" onNavigate={handleNavigate} />}
               {activePage === 'governance' && <GovernanceDashboardPage key="governance" onNavigate={handleNavigate} />}
+              {activePage === 'intelligence' && <IntelligencePage key="intelligence" onNavigate={handleNavigate} />}
               {activePage === 'decision-ledger' && <DecisionLedgerPage key="decision-ledger" onNavigate={handleNavigate} />}
               {activePage === 'decision-record' && <DecisionRecordPage key={workspaceId || 'missing'} workspaceId={workspaceId} onNavigate={handleNavigate} />}
               {activePage === 'my-approvals' && <MyApprovalsPage key="my-approvals" />}

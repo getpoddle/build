@@ -13,8 +13,8 @@ export const FLAGS = {
   decisionAssurance: false,
   decisionExposure: false,
   patternIntelligence: true, // existing Governance Dashboard panel
-  decisionInsights: false, // no deployed backend yet
-  outcomeIntelligence: false, // no deployed backend yet
+  decisionInsights: true, // existing user_pattern_intelligence + synthesis data
+  outcomeIntelligence: true, // existing outcome plans/metrics/measurements/reviews
 } as const;
 
 export type FlagName = keyof typeof FLAGS;

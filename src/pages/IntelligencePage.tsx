@@ -1,0 +1,249 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { supabase } from '../lib/supabase';
+import { useAuth } from '../contexts/AuthContext';
+import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
+import CrossWorkspacePatternCard from '../components/CrossWorkspacePatternCard';
+import { PatternPanel } from './GovernanceDashboardPage';
+import type { Pattern } from './GovernanceDashboardPage';
+
+type Tab = 'overview' | 'insights' | 'patterns' | 'outcomes';
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'insights', label: 'Decision Insights' },
+  { id: 'patterns', label: 'Pattern Intelligence' },
+  { id: 'outcomes', label: 'Outcome Intelligence' },
+];
+
+interface OutcomeRow {
+  workspace_id: string;
+  status: string;
+  review_date: string | null;
+  plan_objective: string | null;
+  metrics: { id: string; name: string; target_date: string | null; is_primary: boolean }[];
+  latest_measurement_at: string | null;
+  reviews: number;
+}
+
+const surface = { background: 'var(--app-surface)', borderColor: 'var(--app-border)', color: 'var(--app-text-primary)' };
+const muted = { color: 'var(--app-text-secondary)' };
+
+export default function IntelligencePage({ onNavigate }: { onNavigate: (page: string, id?: string) => void }) {
+  const { user } = useAuth();
+  const { workspaces } = useUserWorkspaces();
+  const [tab, setTab] = useState<Tab>('overview');
+  const [days, setDays] = useState('all');
+
+  // Organizational surfaces: same authorized org list as the Governance Dashboard.
+  const orgs = useQuery({
+    queryKey: ['user', user?.id, 'governance-organizations'],
+    enabled: !!user,
+    queryFn: async () => {
+      const m = await supabase.from('organization_members').select('organization_id, role').eq('user_id', user!.id).in('role', ['owner', 'admin']);
+      if (m.error) throw m.error;
+      const ids = (m.data ?? []).map(r => r.organization_id);
+      if (!ids.length) return [];
+      const o = await supabase.from('organizations').select('id,name').in('id', ids).order('name');
+      if (o.error) throw o.error;
+      return o.data ?? [];
+    },
+  });
+  const orgId = orgs.data?.[0]?.id ?? null;
+
+  const patterns = useQuery({
+    queryKey: ['user', user?.id, 'organization-patterns', orgId, days],
+    enabled: !!user && !!orgId,
+    retry: false,
+    staleTime: 0,
+    queryFn: async () => {
+      const from = days === 'all' ? null : new Date(Date.now() - Number(days) * 86400000).toISOString();
+      const { data, error } = await supabase.rpc('get_organization_pattern_intelligence', { p_organization_id: orgId, p_from: from, p_to: null });
+      if (error) throw error;
+      if (!data || typeof data !== 'object') throw new Error('Invalid pattern response');
+      return data as unknown as Pattern;
+    },
+  });
+
+  // Personal Outcome Intelligence: per-workspace outcome commitments the user
+  // is authorized to read, with latest measurement recency. Decision-level
+  // detail lives on each Decision Record (no org-wide aggregate is invented).
+  const outcomes = useQuery({
+    queryKey: ['user', user?.id, 'intelligence-outcomes', workspaces.map(w => w.id).join(',')],
+    enabled: !!user && workspaces.length > 0,
+    queryFn: async () => {
+      const ids = workspaces.map(w => w.id);
+      const [plans, metrics, measurements, reviews, lifecycles] = await Promise.all([
+        supabase.from('decision_outcome_plans').select('workspace_id, objective, review_date').in('workspace_id', ids),
+        supabase.from('decision_outcome_metrics').select('id, workspace_id, name, target_date, is_primary').in('workspace_id', ids),
+        supabase.from('decision_outcome_measurements').select('workspace_id, measured_at').in('workspace_id', ids).order('measured_at', { ascending: false }),
+        supabase.from('decision_outcome_reviews').select('workspace_id').in('workspace_id', ids),
+        supabase.from('decision_lifecycles').select('workspace_id, status').in('workspace_id', ids),
+      ]);
+      for (const r of [plans, metrics, measurements, reviews, lifecycles]) if (r.error) throw r.error;
+      const statusByWs = new Map<string, string>((lifecycles.data ?? []).map((l: { workspace_id: string; status: string }) => [l.workspace_id, l.status]));
+      const reviewCount = new Map<string, number>();
+      for (const r of reviews.data ?? []) reviewCount.set(r.workspace_id, (reviewCount.get(r.workspace_id) ?? 0) + 1);
+      const lastMeasurement = new Map<string, string>();
+      for (const m of measurements.data ?? []) if (!lastMeasurement.has(m.workspace_id)) lastMeasurement.set(m.workspace_id, m.measured_at);
+      return workspaces
+        .filter(w => plans.data?.some(p => p.workspace_id === w.id) || metrics.data?.some(m => m.workspace_id === w.id))
+        .map((w): OutcomeRow => {
+          const wsMetrics = (metrics.data ?? []).filter(m => m.workspace_id === w.id);
+          return {
+            workspace_id: w.id,
+            status: statusByWs.get(w.id) ?? 'draft',
+            review_date: plans.data?.find(p => p.workspace_id === w.id)?.review_date ?? null,
+            plan_objective: plans.data?.find(p => p.workspace_id === w.id)?.objective ?? null,
+            metrics: wsMetrics.map(m => ({ id: m.id, name: m.name, target_date: m.target_date, is_primary: m.is_primary })),
+            latest_measurement_at: lastMeasurement.get(w.id) ?? null,
+            reviews: reviewCount.get(w.id) ?? 0,
+          };
+        });
+    },
+  });
+
+  const tabButton = (t: Tab, label: string) => (
+    <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}
+      className="rounded-lg border px-4 py-2 text-sm"
+      style={{ ...surface, borderColor: tab === t ? 'var(--signal)' : surface.borderColor, fontWeight: tab === t ? 700 : 400, color: tab === t ? 'var(--signal)' : surface.color }}>
+      {label}
+    </button>
+  );
+
+  return (
+    <main className="min-h-screen p-4 sm:p-8 pb-28" style={{ background: 'var(--app-bg)', color: 'var(--app-text-primary)' }}>
+      <div className="max-w-7xl mx-auto space-y-5">
+        <header>
+          <p className="text-xs uppercase tracking-widest" style={muted}>Decision intelligence</p>
+          <h1 className="text-3xl font-bold mt-2">Intelligence</h1>
+          <p className="mt-2" style={muted}>Personal decision patterns, organizational analysis, and outcome commitments — built only from recorded data.</p>
+        </header>
+
+        <div className="flex flex-wrap gap-2" aria-label="Intelligence sections">
+          {TABS.map(t => tabButton(t.id, t.label))}
+        </div>
+
+        {tab === 'overview' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="rounded-xl border p-5" style={surface}>
+              <h2 className="font-semibold text-lg">Your decision patterns</h2>
+              <p className="text-xs mt-1" style={muted}>Personal analysis derived from your own workspaces. You control benchmark participation.</p>
+              <div className="mt-4"><CrossWorkspacePatternCard userId={user?.id ?? ''} /></div>
+            </section>
+            <section className="rounded-xl border p-5" style={surface}>
+              <h2 className="font-semibold text-lg">Organizational pattern analysis</h2>
+              {orgs.isPending && <p className="mt-3 text-sm" style={muted}>Loading organizations…</p>}
+              {orgs.isError && <p role="alert" className="mt-3 text-sm">Unable to load organizations.</p>}
+              {!orgs.isPending && !orgs.isError && !orgId && (
+                <p className="mt-3 text-sm" style={muted}>Organization-wide analysis is available to organization owners and administrators.</p>
+              )}
+              {orgId && (patterns.isPending ? <p className="mt-3 text-sm" style={muted}>Loading organizational analysis…</p>
+                : patterns.isError ? <p role="alert" className="mt-3 text-sm">Organizational analysis is unavailable. <button className="underline" onClick={() => void patterns.refetch()}>Retry</button></p>
+                : patterns.data && (
+                  <div className="mt-3 space-y-2 text-sm">
+                    <p>Synthesis coverage: <strong>{patterns.data.coverage.coverage_rate !== null ? `${patterns.data.coverage.coverage_rate}%` : 'Not available'}</strong> across {patterns.data.coverage.synthesized_decisions} decisions.</p>
+                    <p>Risk signals: <strong>{patterns.data.risk_intelligence.total_signals}</strong> · Blind spots: <strong>{patterns.data.blind_spot_intelligence.total_blind_spots}</strong></p>
+                    <p>Consensus confidence: <strong>{patterns.data.consensus_intelligence.average_confidence !== null ? `${patterns.data.consensus_intelligence.average_confidence}%` : 'Not available'}</strong> · Recorded conflicts: <strong>{patterns.data.agent_alignment.total_conflicts}</strong></p>
+                    <button className="btn-secondary mt-2" onClick={() => setTab('patterns')}>View full pattern analysis</button>
+                  </div>
+                ))}
+            </section>
+            <section className="rounded-xl border p-5" style={surface}>
+              <h2 className="font-semibold text-lg">Outcome commitments</h2>
+              {outcomes.isPending && <p className="mt-3 text-sm" style={muted}>Loading outcome commitments…</p>}
+              {outcomes.isError && <p role="alert" className="mt-3 text-sm">Outcome commitments are unavailable. <button className="underline" onClick={() => void outcomes.refetch()}>Retry</button></p>}
+              {outcomes.data && <p className="mt-3 text-sm">{outcomes.data.length === 0 ? 'No outcome commitments recorded in your workspaces yet.' : `${outcomes.data.length} decision${outcomes.data.length === 1 ? '' : 's'} with recorded outcome commitments.`}
+                {outcomes.data.length > 0 && <button className="btn-secondary mt-2 block" onClick={() => setTab('outcomes')}>View outcome overview</button>}</p>}
+            </section>
+            <section className="rounded-xl border p-5" style={surface}>
+              <h2 className="font-semibold text-lg">About this data</h2>
+              <ul className="mt-3 space-y-2 text-sm" style={muted}>
+                <li>Patterns are computed from recorded War Room syntheses and AI assessments — not verified outcomes.</li>
+                <li>Outcome commitments are planned targets; actual measurements are user-reported and not independently verified.</li>
+                <li>Organizational analysis is restricted to your authorized organizations; personal analysis stays private to you.</li>
+              </ul>
+            </section>
+          </div>
+        )}
+
+        {tab === 'insights' && (
+          <section className="rounded-xl border p-5" style={surface}>
+            <h2 className="font-semibold text-lg">Your decision insights</h2>
+            <p className="text-xs mt-1" style={muted}>Derived from your own workspaces. You control benchmark participation from the workspace list.</p>
+            <div className="mt-4"><CrossWorkspacePatternCard userId={user?.id ?? ''} /></div>
+          </section>
+        )}
+
+        {tab === 'patterns' && (
+          <>
+            {orgs.isPending && <p style={muted}>Loading organizations…</p>}
+            {orgs.isError && <p role="alert">Unable to load organizations.</p>}
+            {!orgs.isPending && !orgs.isError && !orgId && (
+              <section className="rounded-xl border p-5" style={surface}>
+                <h2 className="font-semibold text-lg">Organizational pattern intelligence</h2>
+                <p className="mt-3 text-sm" style={muted}>Organization-wide pattern analysis is available to organization owners and administrators via the Governance Dashboard. Personal patterns are on the Decision Insights tab.</p>
+              </section>
+            )}
+            {orgId && patterns.isPending && <p style={muted}>Loading pattern intelligence…</p>}
+            {orgId && patterns.isError && <section className="rounded-xl border p-5" style={surface}><p role="alert">Unable to retrieve pattern analytics. Access may have changed.</p><button className="underline mt-2" onClick={() => void patterns.refetch()}>Retry</button></section>}
+            {orgId && patterns.data && (
+              <>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="text-sm">Registration period
+                    <select className="block mt-1 rounded-lg border px-3 py-2 text-sm" style={surface} value={days} onChange={e => setDays(e.target.value)}>
+                      <option value="all">All time</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 365 days</option>
+                    </select>
+                  </label>
+                  <button className="rounded-lg border px-3 py-2 text-sm" style={surface} disabled={patterns.isFetching} onClick={() => void patterns.refetch()}>{patterns.isFetching ? 'Refreshing…' : 'Refresh patterns'}</button>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <PatternPanel orgId={orgId} days={days} userId={user?.id ?? ''} quality={{ assessed_decisions: 0, average_health: null, average_alignment: null, average_financial_score: null, average_operational_score: null }} />
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {tab === 'outcomes' && (
+          <section className="space-y-4">
+            <div className="rounded-xl border p-5" style={surface}>
+              <h2 className="font-semibold text-lg">Outcome Intelligence overview</h2>
+              <p className="text-xs mt-1" style={muted}>Available outcome commitments, review dates and measurement recency across your authorized workspaces. Aggregate outcome scores are not computed — record-level detail and measurement entry live on each Decision Record.</p>
+            </div>
+            {outcomes.isPending && <p style={muted}>Loading outcome commitments…</p>}
+            {outcomes.isError && <div className="rounded-xl border p-5" style={surface}><p role="alert">Outcome commitments are unavailable. <button className="underline" onClick={() => void outcomes.refetch()}>Retry</button></p></div>}
+            {outcomes.data && outcomes.data.length === 0 && (
+              <div className="rounded-xl border p-5" style={surface}><p className="text-sm" style={muted}>No outcome commitments recorded yet. Open a decision record and define an outcome plan in its Outcomes tab.</p></div>
+            )}
+            {outcomes.data?.map(row => (
+              <article key={row.workspace_id} className="rounded-xl border p-5 space-y-2" style={surface}>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <button className="font-semibold text-left break-words underline-offset-2 hover:underline" onClick={() => onNavigate('decision-record', row.workspace_id)}>
+                    {workspaces.find(w => w.id === row.workspace_id)?.name || 'Decision'}
+                  </button>
+                  <span className="text-xs px-2 py-1 rounded-full capitalize" style={{ background: 'var(--signal-bg)', color: 'var(--signal)' }}>{row.status.replace(/_/g, ' ')}</span>
+                </div>
+                {row.plan_objective && <p className="text-sm break-words">{row.plan_objective}</p>}
+                <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs" style={muted}>
+                  <span>Review date: {row.review_date ?? 'Not scheduled'}</span>
+                  <span>Success metrics: {row.metrics.length}</span>
+                  <span>Latest measurement: {row.latest_measurement_at ? new Date(row.latest_measurement_at).toLocaleDateString() : 'None recorded'}</span>
+                  <span>Post-implementation reviews: {row.reviews}</span>
+                </div>
+                {row.metrics.length > 0 && (
+                  <ul className="text-xs space-y-1" style={muted}>
+                    {row.metrics.map(m => (
+                      <li key={m.id}>{m.is_primary ? 'Primary · ' : ''}{m.name}{m.target_date ? ` · target ${m.target_date}` : ''}</li>
+                    ))}
+                  </ul>
+                )}
+                <button className="btn-secondary mt-1" onClick={() => onNavigate('decision-record', row.workspace_id)}>Open Decision Record</button>
+              </article>
+            ))}
+          </section>
+        )}
+      </div>
+    </main>
+  );
+}
