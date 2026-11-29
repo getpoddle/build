@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useQueryClient } from '@tanstack/react-query';
 import DecisionPoliciesSection, { type PolicyDirectoryMember } from '../components/DecisionPoliciesSection';
+import AuthorityGrantsSection from '../components/AuthorityGrantsSection';
 
 interface OrganizationProps {
   onNavigate: (page: string, workspaceId?: string) => void;
@@ -680,6 +681,16 @@ export default function Organization({ onNavigate }: OrganizationProps) {
                 organizationId={currentOrg.id}
                 canManage={isOrgOwner}
                 directory={members.map(m => ({ user_id: m.user_id, label: m.full_name || m.email || `Member ${m.user_id.slice(0, 8)}` })) as PolicyDirectoryMember[]}
+              />
+            )}
+
+            {/* Delegation of Authority */}
+            {currentOrg && (
+              <AuthorityGrantsSection
+                key={`authority-${currentOrg.id}`}
+                organizationId={currentOrg.id}
+                canManage={isOrgOwner}
+                directory={members.map(m => ({ user_id: m.user_id, label: m.full_name || m.email || `Member ${m.user_id.slice(0, 8)}` }))}
               />
             )}
 

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { RefreshCw, ShieldCheck, CheckCircle2, XCircle, AlertCircle, Scale, Clock } from 'lucide-react';
+import { RefreshCw, ShieldCheck, CheckCircle2, XCircle, AlertCircle, Scale, Clock, Landmark } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { fetchGovernanceEvaluation, type GovernanceEvaluation } from '../lib/governancePolicy';
 
@@ -153,6 +153,16 @@ export default function DecisionGovernanceTab({ workspaceId, refreshKey }: Props
         )}
         {evaluation.designated_authorities.length > 0 && (
           <p>Every designated approval authority must take part in the approval</p>
+        )}
+        {evaluation.require_institutional_authority && (
+          <p className="flex items-center gap-1.5 font-semibold" style={{ color: 'var(--app-text-primary)' }}>
+            <Landmark className="w-3.5 h-3.5" />
+            Institutional authority required: every approver must hold a valid delegation of authority
+            {evaluation.financial_total != null && evaluation.financial_currency
+              ? ` covering ${evaluation.financial_total} ${evaluation.financial_currency}`
+              : ''}
+            . Expired or revoked authority cannot approve.
+          </p>
         )}
       </div>
 

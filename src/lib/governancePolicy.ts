@@ -30,6 +30,9 @@ export interface GovernanceEvaluation {
   blockers: PolicyBlocker[];
   min_independent_approvers: number;
   designated_authorities: string[];
+  require_institutional_authority?: boolean;
+  financial_total?: number | null;
+  financial_currency?: string | null;
   all_satisfied: boolean;
 }
 

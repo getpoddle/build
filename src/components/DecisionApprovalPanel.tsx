@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { CheckCircle2, XCircle, Send, RotateCcw, Loader2, AlertCircle, Clock, Search, Check } from 'lucide-react';
+import { CheckCircle2, XCircle, Send, RotateCcw, Loader2, AlertCircle, Clock, Search, Check, Landmark } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import DecisionVersionHistory from './DecisionVersionHistory';
 import DecisionFinancialCommitments from './DecisionFinancialCommitments';
@@ -297,6 +297,12 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
             <Clock className="w-3.5 h-3.5 flex-shrink-0" />
             Awaiting approval from {isAssignedApprover ? 'you' : approverName}
           </p>
+          {isAssignedApprover && policyApplies && governance!.require_institutional_authority && (
+            <p className="text-xs font-semibold" style={{ color: 'var(--app-text-primary)' }}>
+              <Landmark className="w-3.5 h-3.5 inline mr-1" />
+              Your institutional authority will be verified when you approve. Expired or revoked authority cannot approve.
+            </p>
+          )}
           {approverEntry && !isAssignedApprover && (
             <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
               {roleLabel(approverEntry.role)}
@@ -350,6 +356,16 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
           {authorityNames && (
             <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
               Every designated approval authority must be selected as an approver{authorityNames ? `: ${authorityNames}.` : '.'}
+            </p>
+          )}
+          {governance!.require_institutional_authority && (
+            <p className="text-xs font-semibold" style={{ color: 'var(--app-text-primary)' }}>
+              <Landmark className="w-3.5 h-3.5 inline mr-1" />
+              Institutional authority required: every selected approver must hold a valid delegation of authority
+              {governance!.financial_total != null && governance!.financial_currency
+                ? ` covering ${governance!.financial_total} ${governance!.financial_currency}`
+                : ''}
+              . Approvers without valid, unexpired authority cannot approve this decision.
             </p>
           )}
           <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
@@ -458,6 +474,16 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
                     {authorityNotSelected
                       ? `Include every designated approval authority: ${authorityNames}.`
                       : 'All designated approval authorities are included.'}
+                  </p>
+                )}
+                {policyApplies && governance!.require_institutional_authority && (
+                  <p className="text-xs font-semibold" style={{ color: 'var(--app-text-primary)' }}>
+                    <Landmark className="w-3.5 h-3.5 inline mr-1" />
+                    Every selected approver must hold valid institutional authority
+                    {governance!.financial_total != null && governance!.financial_currency
+                      ? ` covering ${governance!.financial_total} ${governance!.financial_currency}`
+                      : ''}
+                    . Authority is verified when you submit and again when each person approves.
                   </p>
                 )}
                 <ul aria-label="Approvers for independent approval" className="rounded-lg divide-y" style={{ border: '1px solid var(--app-border)' }}>
