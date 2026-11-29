@@ -267,7 +267,7 @@ describe('buildGovernanceReportPdf — jsPDF document', () => {
     expect(allText).toContain('Registrations per month (UTC)');
     expect(allText).toContain('Average decision health per month');
     expect(allText).toContain('Decision quality radar');
-    expect(allText).toContain('Severity distribution');
+    expect(allText).toContain('Risk severity distribution');
   });
 });
 
