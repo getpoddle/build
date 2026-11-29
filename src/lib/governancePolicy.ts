@@ -23,6 +23,8 @@ export interface AppliedPolicyRef {
 export interface GovernanceEvaluation {
   policies_apply: boolean;
   reason_code?: string;
+  evaluation_mode?: 'current' | 'bound';
+  evaluated_at?: string | null;
   applied_policies: AppliedPolicyRef[];
   requirements: PolicyRequirement[];
   blockers: PolicyBlocker[];
@@ -31,9 +33,14 @@ export interface GovernanceEvaluation {
   all_satisfied: boolean;
 }
 
-export async function fetchGovernanceEvaluation(workspaceId: string): Promise<GovernanceEvaluation | null> {
+export async function fetchGovernanceEvaluation(
+  workspaceId: string,
+  options?: { approvalCycle?: number | null; bound?: boolean },
+): Promise<GovernanceEvaluation | null> {
   const { data, error } = await supabase.rpc('evaluate_decision_governance_policies', {
     p_workspace_id: workspaceId,
+    p_approval_cycle: options?.approvalCycle ?? null,
+    p_bound: options?.bound ?? false,
   });
   if (error) throw error;
   return (data ?? null) as GovernanceEvaluation | null;

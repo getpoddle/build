@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, Plus, Pencil, X as XIcon, ShieldCheck, Trash2 } from 'lucide-react';
+import { RefreshCw, Plus, Pencil, X as XIcon, ShieldCheck, Trash2, History, FileClock } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 export interface GovernancePolicy {
@@ -99,6 +99,22 @@ function toEditor(p: GovernancePolicy): EditorState {
   };
 }
 
+interface PolicyVersionRow {
+  version_number: number;
+  created_by: string | null;
+  created_at: string;
+}
+
+interface PolicyEvaluationRow {
+  id: string;
+  workspace_id: string;
+  approval_cycle: number | null;
+  policy_version_number: number;
+  all_satisfied: boolean;
+  created_at: string;
+  result_blockers: { code: string; message: string }[] | null;
+}
+
 interface Props {
   organizationId: string;
   canManage: boolean;
@@ -115,6 +131,12 @@ export default function DecisionPoliciesSection({ organizationId, canManage, dir
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [historyPolicy, setHistoryPolicy] = useState<GovernancePolicy | null>(null);
+  const [historyTab, setHistoryTab] = useState<'versions' | 'audit'>('versions');
+  const [versions, setVersions] = useState<PolicyVersionRow[]>([]);
+  const [evaluations, setEvaluations] = useState<PolicyEvaluationRow[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -134,6 +156,37 @@ export default function DecisionPoliciesSection({ organizationId, canManage, dir
   }, [organizationId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const openHistory = useCallback(async (p: GovernancePolicy, tab: 'versions' | 'audit') => {
+    setHistoryPolicy(p);
+    setHistoryTab(tab);
+    setHistoryLoading(true);
+    setHistoryError('');
+    setVersions([]);
+    setEvaluations([]);
+    if (tab === 'versions') {
+      const { data, error } = await supabase
+        .from('decision_governance_policy_versions')
+        .select('version_number, created_by, created_at')
+        .eq('policy_id', p.id)
+        .order('version_number', { ascending: false });
+      if (error) setHistoryError('Version history could not be loaded.');
+      else setVersions((data ?? []) as PolicyVersionRow[]);
+    } else {
+      const { data, error } = await supabase
+        .from('decision_policy_evaluations')
+        .select('id, workspace_id, approval_cycle, policy_version_number, all_satisfied, created_at, result')
+        .eq('policy_id', p.id)
+        .order('created_at', { ascending: false })
+        .limit(25);
+      if (error) setHistoryError('Audit history could not be loaded.');
+      else {
+        const rows = (data ?? []) as Array<PolicyEvaluationRow & { result: { blockers?: { code: string; message: string }[] | null } | null }>;
+        setEvaluations(rows.map(r => ({ ...r, result_blockers: r.result?.blockers ?? null })));
+      }
+    }
+    setHistoryLoading(false);
+  }, []);
 
   function openCreate() {
     setActionError('');
@@ -259,6 +312,24 @@ export default function DecisionPoliciesSection({ organizationId, canManage, dir
                   >
                     {p.is_active ? 'Active' : 'Inactive'}
                   </span>
+                  <button
+                    onClick={() => void openHistory(p, 'versions')}
+                    className="p-1.5"
+                    title="Version history"
+                    aria-label={`Version history for ${p.name}`}
+                    style={{ color: historyPolicy?.id === p.id && historyTab === 'versions' ? 'var(--signal, #2563eb)' : 'var(--app-text-secondary)' }}
+                  >
+                    <History className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => void openHistory(p, 'audit')}
+                    className="p-1.5"
+                    title="Audit history"
+                    aria-label={`Audit history for ${p.name}`}
+                    style={{ color: historyPolicy?.id === p.id && historyTab === 'audit' ? 'var(--signal, #2563eb)' : 'var(--app-text-secondary)' }}
+                  >
+                    <FileClock className="w-3.5 h-3.5" />
+                  </button>
                   {canManage && (
                     <>
                       <button onClick={() => openEdit(p)} className="p-1.5" title="Edit policy" style={{ color: 'var(--app-text-secondary)' }}>
@@ -300,6 +371,81 @@ export default function DecisionPoliciesSection({ organizationId, canManage, dir
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {historyPolicy && (
+        <div className="mt-3 p-3 space-y-2" style={{ border: '1px solid var(--app-border)', background: 'var(--app-bg)' }}>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <p className="text-sm font-semibold" style={{ color: 'var(--app-text-primary)' }}>
+              {historyPolicy.name} — history
+            </p>
+            <button onClick={() => setHistoryPolicy(null)} className="p-1" title="Close history" aria-label="Close history">
+              <XIcon className="w-3.5 h-3.5" style={{ color: 'var(--app-text-secondary)' }} />
+            </button>
+          </div>
+          <div className="flex gap-1.5">
+            {(['versions', 'audit'] as const).map(tab => (
+              <button
+                key={tab}
+                onClick={() => void openHistory(historyPolicy, tab)}
+                className="text-xs font-bold px-2.5 py-1"
+                style={{
+                  border: `1px solid ${historyTab === tab ? 'var(--signal, #2563eb)' : 'var(--app-border)'}`,
+                  color: historyTab === tab ? 'var(--signal, #2563eb)' : 'var(--app-text-secondary)',
+                }}
+              >
+                {tab === 'versions' ? 'Version history' : 'Audit history'}
+              </button>
+            ))}
+          </div>
+          {historyLoading && (
+            <div className="flex items-center gap-2 py-2" style={{ color: 'var(--app-text-secondary)' }}>
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              <span className="text-xs">Loading…</span>
+            </div>
+          )}
+          {historyError && <p className="text-xs" style={{ color: '#dc2626' }}>{historyError}</p>}
+          {!historyLoading && !historyError && historyTab === 'versions' && (
+            versions.length === 0 ? (
+              <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>No recorded versions yet.</p>
+            ) : (
+              <ul className="text-xs space-y-1">
+                {versions.map(v => (
+                  <li key={v.version_number} className="flex flex-wrap gap-x-3" style={{ color: 'var(--app-text-secondary)' }}>
+                    <span className="font-semibold" style={{ color: 'var(--app-text-primary)' }}>v{v.version_number}</span>
+                    <span>{v.version_number === historyPolicy.version_number ? 'current version' : 'superseded'}</span>
+                    <span>saved {new Date(v.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+          {!historyLoading && !historyError && historyTab === 'audit' && (
+            evaluations.length === 0 ? (
+              <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>No evaluations recorded yet. Evaluations are recorded when a governed decision is submitted or approved.</p>
+            ) : (
+              <ul className="text-xs space-y-1.5">
+                {evaluations.map(e => (
+                  <li key={e.id} className="p-2" style={{ border: '1px solid var(--app-border)' }}>
+                    <p className="font-semibold" style={{ color: e.all_satisfied ? '#16a34a' : '#d97706' }}>
+                      {e.all_satisfied ? 'Requirements met' : 'Requirements not met'}
+                      {' '}· v{e.policy_version_number}
+                    </p>
+                    <p style={{ color: 'var(--app-text-secondary)' }}>
+                      {e.approval_cycle === null ? 'Preview evaluation' : `Approval cycle ${e.approval_cycle}`}
+                      {' '}· {new Date(e.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                    </p>
+                    {(e.result_blockers ?? []).length > 0 && (
+                      <ul className="mt-1 space-y-0.5" style={{ color: 'var(--negative, #dc2626)' }}>
+                        {e.result_blockers!.map((b, i) => <li key={`${b.code}-${i}`}>{b.message}</li>)}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
         </div>
       )}
 

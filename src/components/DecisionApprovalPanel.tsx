@@ -263,8 +263,12 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
   const policyBlockers = policyApplies && governance ? governance.blockers : [];
   const requiredApprovers = policyApplies ? governance?.min_independent_approvers ?? 0 : 0;
   const requiredAuthorities = policyApplies ? governance?.designated_authorities ?? [] : [];
-  const multiMinRequired = Math.max(2, requiredApprovers);
   const authorityNames = requiredAuthorities.map(id => directory[id]?.name ?? 'Member').join(', ');
+  const authorityNotSelected = requiredAuthorities.length > 0 && !requiredAuthorities.every(id => selectedMulti.includes(id));
+  const multiProgressLabel = requiredApprovers > 0
+    ? `${selectedMulti.length} of ${Math.max(requiredApprovers, 2)} approvers selected${requiredAuthorities.length > 0 ? ` · ${requiredAuthorities.filter(id => selectedMulti.includes(id)).length} of ${requiredAuthorities.length} required authorities included` : ''}`
+    : approverCountLabel(selectedMulti.length, approvers.length);
+  const multiMinRequired = Math.max(2, requiredApprovers);
   const noteConfig = mode === 'reject'
     ? { label: 'Reason for rejection (required)', action: 'reject' as const, button: 'Confirm rejection' }
     : mode === 'amend'
@@ -343,7 +347,14 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
             </p>
           ))}
           {requiredApprovers > 0 && <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>At least {requiredApprovers} independent approvers required by policy.</p>}
-          {authorityNames && <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>Designated approval authorities: {authorityNames}.</p>}
+          {authorityNames && (
+            <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
+              Every designated approval authority must be selected as an approver{authorityNames ? `: ${authorityNames}.` : '.'}
+            </p>
+          )}
+          <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
+            Approval cycles in progress keep the policy versions they started under, even if these policies change later.
+          </p>
         </div>
       )}
 
@@ -383,6 +394,11 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
                     style={{ paddingLeft: '2rem', padding: '0.5rem 0.625rem 0.5rem 2rem' }}
                   />
                 </div>
+                {requiredApprovers > 1 && (
+                  <p className="text-xs" style={{ color: '#d97706' }}>
+                    Policy requires at least {requiredApprovers} independent approvers — use the multi-approver selection below.
+                  </p>
+                )}
                 <ul role="listbox" aria-label="Eligible approvers" className="max-h-56 overflow-y-auto rounded-lg divide-y" style={{ border: '1px solid var(--app-border)' }}>
                   {visibleApprovers.length === 0 ? (
                     <li className="px-3 py-2.5 text-xs" style={{ color: 'var(--app-text-muted)' }}>No approver matches "{approverQuery.trim()}".</li>
@@ -419,6 +435,7 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
               <p className="text-sm font-semibold" style={{ color: 'var(--app-text)' }}>Owner Sign-off (not independent approval)</p>
               <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
                 As the sole workspace owner, you may record your own decision sign-off. This is explicitly marked as self-signoff in the audit trail and does not count as review by another person.
+                {policyApplies ? ' Active policies are checked when you sign off: if they require independent approval or unmet prerequisites, the sign-off will be declined with the reason.' : ''}
               </p>
               <label htmlFor="owner-signoff-reason" className="text-xs font-semibold" style={{ color: 'var(--app-text-secondary)' }}>Reason for sign-off (required)</label>
               <textarea id="owner-signoff-reason" value={note} onChange={e => setNote(e.target.value)} rows={3}
@@ -435,7 +452,14 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
                 Require multiple independent approvals
               </label>
               {multiEnabled && <>
-                <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>Select at least two approvers. Every selected person must approve.</p>
+                <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>Select at least two approvers. Every selected person must approve, and no one can approve their own decision.</p>
+                {requiredAuthorities.length > 0 && (
+                  <p className="text-xs font-semibold" style={{ color: authorityNotSelected ? '#d97706' : '#16a34a' }}>
+                    {authorityNotSelected
+                      ? `Include every designated approval authority: ${authorityNames}.`
+                      : 'All designated approval authorities are included.'}
+                  </p>
+                )}
                 <ul aria-label="Approvers for independent approval" className="rounded-lg divide-y" style={{ border: '1px solid var(--app-border)' }}>
                   {approvers.map(a => {
                     const checked = selectedMulti.includes(a.user_id);
@@ -466,8 +490,8 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
                   })}
                 </ul>
                 <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <p aria-live="polite" className="text-xs font-semibold" style={{ color: 'var(--app-text)' }}>{approverCountLabel(selectedMulti.length, approvers.length)}</p>
-                  <button className="btn-primary" disabled={busy || selectedMulti.length < multiMinRequired || (isResubmission && !note.trim())} onClick={multiSubmit}>
+                  <p aria-live="polite" className="text-xs font-semibold" style={{ color: 'var(--app-text)' }}>{multiProgressLabel}</p>
+                  <button className="btn-primary" disabled={busy || selectedMulti.length < multiMinRequired || authorityNotSelected || (isResubmission && !note.trim())} onClick={multiSubmit}>
                     Submit for approval
                   </button>
                 </div>

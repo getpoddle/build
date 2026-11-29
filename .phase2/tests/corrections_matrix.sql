@@ -1,0 +1,10 @@
+-- Phase 2 correction validation (Section 11 extended matrix).
+-- Every scenario runs inside its own rolled-back transaction; nothing persists.
+-- Run per-block through execute_sql with variables replaced as noted.
+--
+-- Fixture UIDs (existing auth.users rows; roles assigned per test):
+--   U1 = 5c3d2a21-083f-4e7c-b8d0-5378af07a8d0  (org owner)
+--   U2 = c4131077-bdc7-4797-93ab-797562253014  (approver / authority A)
+--   U3 = 6cd25f39-55bf-49a6-8726-5b3cb9821afc  (approver / authority B)
+--   U4 = ee51ce2a-c8e8-4201-89ce-a24b1e679bed  (extra approver)
+--   U5 = 94efacdc-d6d9-4973-9215-2f2ac3edecbf  (foreign org owner)

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { RefreshCw, ShieldCheck, CheckCircle2, XCircle, AlertCircle, Scale } from 'lucide-react';
+import { RefreshCw, ShieldCheck, CheckCircle2, XCircle, AlertCircle, Scale, Clock } from 'lucide-react';
+import { supabase } from '../lib/supabase';
 import { fetchGovernanceEvaluation, type GovernanceEvaluation } from '../lib/governancePolicy';
 
 interface Props {
@@ -7,8 +8,20 @@ interface Props {
   refreshKey: string;
 }
 
+interface LifecycleLite {
+  status: 'draft' | 'under_review' | 'approved' | 'rejected';
+  approval_cycle: number;
+  submitted_at: string | null;
+}
+
+function formatEvaluatedAt(value: string | null | undefined): string {
+  if (!value) return '';
+  return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 export default function DecisionGovernanceTab({ workspaceId, refreshKey }: Props) {
   const [evaluation, setEvaluation] = useState<GovernanceEvaluation | null>(null);
+  const [lifecycle, setLifecycle] = useState<LifecycleLite | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -16,12 +29,34 @@ export default function DecisionGovernanceTab({ workspaceId, refreshKey }: Props
     let cancelled = false;
     setLoading(true);
     setError('');
-    fetchGovernanceEvaluation(workspaceId)
-      .then(result => { if (!cancelled) setEvaluation(result); })
+    Promise.all([
+      fetchGovernanceEvaluation(workspaceId),
+      supabase.from('decision_lifecycles').select('status, approval_cycle, submitted_at').eq('workspace_id', workspaceId).maybeSingle(),
+    ])
+      .then(([result, lcRes]) => {
+        if (cancelled) return;
+        setEvaluation(result);
+        const lc = (lcRes.data as LifecycleLite | null) ?? null;
+        setLifecycle(lc);
+      })
       .catch(err => { if (!cancelled) setError(err?.message || 'Policy status could not be loaded.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [workspaceId, refreshKey]);
+
+  // Approval-cycle evaluation: once a decision is submitted, its requirements
+  // come from the immutable policy versions bound to that cycle, not from
+  // whatever is active today.
+  useEffect(() => {
+    if (loading || error) return;
+    const cycle = lifecycle?.approval_cycle ?? 0;
+    if (!lifecycle || lifecycle.status === 'draft' || cycle === 0) return;
+    let cancelled = false;
+    fetchGovernanceEvaluation(workspaceId, { approvalCycle: cycle, bound: true })
+      .then(result => { if (!cancelled && result) setEvaluation(result); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [loading, error, lifecycle, workspaceId]);
 
   if (loading) {
     return (
@@ -55,14 +90,28 @@ export default function DecisionGovernanceTab({ workspaceId, refreshKey }: Props
   }
 
   const unmet = evaluation.requirements.filter(r => !r.satisfied);
+  const isBound = evaluation.evaluation_mode === 'bound';
 
   return (
     <section className="panel p-4 sm:p-6 mb-6 space-y-4">
       <h2 className="font-semibold flex items-center gap-2"><ShieldCheck className="w-4 h-4" />Decision governance</h2>
       <p className="text-sm" style={{ color: 'var(--app-text-secondary)' }}>
-        This decision is governed by {evaluation.applied_policies.length === 1 ? 'one active policy' : `${evaluation.applied_policies.length} active policies`}:
-        {' '}{evaluation.applied_policies.map(p => `${p.name} (v${p.version_number})`).join(', ')}.
+        {isBound
+          ? `This submitted decision is governed by the policy versions bound to its approval cycle${evaluation.applied_policies.length === 1 ? '' : ` (${evaluation.applied_policies.length} policies)`}: `
+          : `This decision is governed by ${evaluation.applied_policies.length === 1 ? 'one active policy' : `${evaluation.applied_policies.length} active policies`}: `}
+        {evaluation.applied_policies.map(p => `${p.name} (v${p.version_number})`).join(', ')}.
       </p>
+      {isBound && (
+        <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
+          Later changes to these policies do not affect this approval cycle. A new submission evaluates the currently active policies.
+        </p>
+      )}
+      {evaluation.evaluated_at && (
+        <p className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--app-text-secondary)' }}>
+          <Clock className="w-3.5 h-3.5" />
+          Last evaluated {formatEvaluatedAt(evaluation.evaluated_at)}
+        </p>
+      )}
 
       {evaluation.blockers.length > 0 && (
         <div className="space-y-2">
@@ -103,7 +152,7 @@ export default function DecisionGovernanceTab({ workspaceId, refreshKey }: Props
           </p>
         )}
         {evaluation.designated_authorities.length > 0 && (
-          <p>Only designated approval authorities may approve</p>
+          <p>Every designated approval authority must take part in the approval</p>
         )}
       </div>
 
