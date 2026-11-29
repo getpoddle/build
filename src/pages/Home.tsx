@@ -31,7 +31,7 @@ export default function Home({ onNavigate }: HomeProps) {
         {/* Page header */}
         <div className="mb-6 lg:mb-10">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] mb-2" style={{ color: 'var(--signal)' }}>Dashboard</p>
-          <h1 className="text-2xl lg:text-3xl xl:text-4xl font-bold tracking-tight mb-1" style={{ color: 'var(--app-text-primary)' }}>The Governance Layer for Company Decisions</h1>
+          <h1 className="text-2xl lg:text-3xl xl:text-4xl font-bold tracking-tight mb-1" style={{ color: 'var(--app-text-primary)' }}>Govern decisions before they become liabilities.</h1>
           <p className="text-sm lg:text-base mt-2" style={{ color: 'var(--app-text-secondary)' }}>Evidence, intelligence, and accountability for every consequential decision your organization makes.</p>
         </div>
 

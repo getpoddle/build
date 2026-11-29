@@ -14,7 +14,6 @@ import {
   Building2,
   Scale,
   Briefcase,
-  Handshake,
   Network,
   Eye,
   MessageSquare,
@@ -22,6 +21,8 @@ import {
   Camera,
   Target,
   UserCog,
+  BarChart3,
+  ClipboardList,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -182,37 +183,57 @@ const DEMO_TRAIL: DemoTrailEvent[] = [
   { type: 'evidence_verified', label: 'Evidence Verified', actor: 'M. Chen', time: 'Oct 5, 10:00', claim: 'EVD-002' },
 ];
 
-const CAPABILITIES: { icon: LucideIcon; title: string; body: string; points: string[] }[] = [
-  { icon: Brain, title: 'Decision Intelligence', body: 'Analyze trade-offs, risks, and competing perspectives using specialized AI agents that examine decisions from multiple angles.', points: ['Multi-agent analysis', 'Risk identification', 'Trade-off evaluation'] },
-  { icon: Eye, title: 'Evidence Intelligence', body: 'Classify evidence, document provenance, and distinguish verified information from assumptions. Surface uncertainty before it becomes costly.', points: ['Evidence classification', 'Provenance tracking', 'Assumption detection'] },
-  { icon: Shield, title: 'Decision Governance', body: 'Assign ownership, document approvals, and preserve accountability so every decision is defensible and auditable.', points: ['Ownership assignment', 'Approval workflows', 'Accountability records'] },
-  { icon: History, title: 'Decision History', body: 'Maintain evidence revisions, decision trails, and historical snapshots that let you reconstruct how any decision was made.', points: ['Evidence versioning', 'Decision trails', 'Point-in-time snapshots'] },
+const PILLARS: { icon: LucideIcon; title: string; body: string; points: string[] }[] = [
+  { icon: Brain, title: 'Decision Intelligence', body: 'Structured deliberation that pressure-tests consequential decisions from every angle before commitment.', points: ['Seven-agent War Room', 'Quick Analysis', 'Live Deliberation', 'Decision Map'] },
+  { icon: Shield, title: 'Active Decision Governance', body: 'Codify how decisions are governed — not merely recorded after the fact.', points: ['Decision Policy Engine', 'Policy versioning', 'Governance requirements', 'Decision Ownership'] },
+  { icon: ShieldCheck, title: 'Human Authorization', body: 'Keep decision authority with accountable people, with a clear record of every approval.', points: ['Independent approvals', 'Multi-approver workflows', 'Version-bound authorization', 'Delegation of Authority — Upcoming'] },
+  { icon: History, title: 'Decision Integrity', body: 'A durable record of what was known, decided, and authorized at every point in time.', points: ['Decision Ledger', 'Evidence ID', 'Decision Trail', 'Decision Replay', 'Version fingerprinting'] },
+  { icon: TrendingUp, title: 'Outcome Intelligence', body: 'Connect decisions to the results they were accountable for delivering.', points: ['Performance baselines', 'Success metrics', 'Actual outcome measurements', 'Financial & operational commitments', 'Outcome reviews', 'Benefits realization'] },
+  { icon: Eye, title: 'Institutional Intelligence', body: 'Learn how your organization decides — and where its judgment needs strengthening.', points: ['Bias Fingerprint', 'Decision Style', 'Risk Tolerance', 'Agent Alignment', 'Consensus Intelligence', 'Blind Spot Intelligence', 'Decision Velocity', 'Confidence Trajectory', 'Recurring Themes'] },
 ];
 
-const PROCESS_STEPS: { num: string; icon: LucideIcon; title: string; body: string }[] = [
-  { num: '01', icon: FileText, title: 'Define the Decision', body: 'Capture the question, objectives, context, and ownership. Invite the right people into a shared workspace.' },
-  { num: '02', icon: Eye, title: 'Evaluate the Evidence', body: 'Distinguish verified information from assumptions, examine sources, and identify uncertainty with evidence classification.' },
-  { num: '03', icon: Brain, title: 'Analyze the Options', body: 'Use specialized AI perspectives to evaluate risks, trade-offs, and competing considerations across the decision.' },
-  { num: '04', icon: ShieldCheck, title: 'Preserve the Reasoning', body: 'Record evidence changes, decisions, approvals, and historical snapshots that preserve the full context for future review.' },
+const LIFECYCLE_STAGES: { num: string; icon: LucideIcon; title: string; body: string; upcoming?: boolean }[] = [
+  { num: '01', icon: Brain, title: 'Deliberate', body: 'Intelligent deliberation surfaces evidence, assumptions, risks, and competing perspectives before a decision is made.' },
+  { num: '02', icon: Shield, title: 'Govern', body: 'Decision policies define ownership, evidence requirements, authorization thresholds, and governance obligations.' },
+  { num: '03', icon: UserCog, title: 'Authorize', body: 'Accountable humans review the record and grant — or withhold — authorization, with every approval bound to the version it authorized.' },
+  { num: '04', icon: ShieldCheck, title: 'Assure', body: 'Governance assurance verifies that authorized decisions meet their policy requirements and obligations.', upcoming: true },
+  { num: '05', icon: TrendingUp, title: 'Measure', body: 'Committed outcomes are measured against baselines and success metrics, distinguishing underperformance from unmeasured results.' },
+  { num: '06', icon: History, title: 'Learn', body: 'Institutional intelligence turns every decision into lasting insight — biases, blind spots, velocity, and recurring themes.' },
 ];
 
 const USE_CASES: { icon: LucideIcon; title: string; body: string; question: string }[] = [
-  { icon: TrendingUp, title: 'Strategic Investments', body: 'Evaluate capital allocation with classified evidence, risk analysis, and a documented record of what was known versus assumed.', question: 'Should we commit €2.5M to expand the DACH region in Q1 2026?' },
-  { icon: Building2, title: 'Market Entry', body: 'Assemble evidence, test demand assumptions, and capture the reasoning behind a go or no-go before entering a new market.', question: 'Which entry mode — direct, partner-led, or acquisition — fits the Southeast Asian market?' },
-  { icon: Briefcase, title: 'Mergers & Acquisitions', body: 'Structure due diligence with classified evidence, identified risks, and a clear record of what was verified and what was assumed.', question: 'Does the target company’s retention and integration plan hold up under scrutiny?' },
-  { icon: Network, title: 'Technology Investments', body: 'Evaluate technology adoption with trade-off analysis, competing AI perspectives, and a documented evaluation trail.', question: 'Should we build or buy the analytics platform — and what are we assuming about migration risk?' },
-  { icon: Scale, title: 'Organizational Restructuring', body: 'Approve structural changes with documented evidence, stakeholder input, and a defensible record of how the decision was reached.', question: 'Will consolidating three product teams into one accelerate or disrupt our roadmap?' },
-  { icon: Handshake, title: 'Strategic Partnerships', body: 'Assess partnership proposals with evidence-based analysis, risk identification, and a clear ownership trail for accountability.', question: 'Does the proposed partner’s market access justify the revenue-share terms we are offering?' },
+  { icon: Briefcase, title: 'Executive Leadership', body: 'Give executive teams a governed path from deliberation to authorization — with the evidence and approvals behind every consequential call on the record.', question: 'Should we consolidate our regional operations into two hubs?' },
+  { icon: Scale, title: 'Boards & Investment Committees', body: 'Give boards and committees the verified evidence, dissenting perspectives, and authorization trail they need before approving capital.', question: 'Does this acquisition case withstand independent challenge?' },
+  { icon: Brain, title: 'AI Transformation', body: 'Bring governance and accountability to AI-assisted decisions — AI intelligence proposes, accountable humans authorize, and the record shows who decided what.', question: 'Which decisions should AI be allowed to prepare — and who signs off?' },
+  { icon: TrendingUp, title: 'Finance & Procurement', body: 'Tie financial commitments to structured approvals, complete information, and auditable authorization before spend is released.', question: 'Is this supplier award properly authorized against our procurement policies?' },
+  { icon: Shield, title: 'Risk & Compliance', body: 'See which decisions met their governance requirements, which carried confirmed exceptions, and where obligations remain outstanding.', question: 'Which authorized decisions are operating outside policy?' },
+  { icon: Target, title: 'Strategy & Transformation', body: 'Carry major strategic bets through structured deliberation, explicit ownership, and measurable outcome commitments.', question: 'What evidence would change our market entry decision?' },
+  { icon: Building2, title: 'Government & Public Institutions', body: 'Support public decisions with traceable evidence, documented authority, and records that stand up to institutional scrutiny.', question: 'Can we show who authorized this programme, and on what evidence?' },
+  { icon: Network, title: 'Programme Management', body: 'Keep programme decisions, dependencies, and outcome reviews connected to the people accountable for delivery.', question: 'Are our milestone decisions delivering the benefits we committed to?' },
 ];
 
 const SECURITY_FEATURES: { icon: LucideIcon; title: string; body: string }[] = [
-  { icon: Lock, title: 'Workspace Access Controls', body: 'Decisions live in private workspaces with role-based access. Only invited members can view, contribute to, or manage a decision.' },
-  { icon: FileText, title: 'Evidence Traceability', body: 'Every piece of evidence carries a unique identifier and provenance record, so you can trace any claim back to its source.' },
-  { icon: History, title: 'Historical Records', body: 'Decision trails and evidence revisions are preserved over time, creating a durable record of how decisions evolved that can be reviewed or exported.' },
+  { icon: Lock, title: 'Role-Based Access Control', body: 'Permissions are enforced by role across organizations and workspaces. Only invited members can view, contribute to, or manage a decision.' },
+  { icon: Shield, title: 'Organization & Workspace Permissions', body: 'Decisions live in private workspaces scoped to their organization, with owner and admin controls over governance settings.' },
+  { icon: CheckCircle, title: 'Structured Approvals', body: 'Multi-approver workflows keep decision authority with accountable people, and every approval is bound to the decision version it authorized.' },
+  { icon: FileText, title: 'Version-Bound Records', body: 'Decision records, evidence, and authorizations are bound to decision versions, so the record shows exactly what was approved, and when.' },
+  { icon: Eye, title: 'Evidence Fingerprinting', body: 'Every piece of evidence carries a unique identifier, provenance, and version fingerprint that make claims traceable to their source.' },
+  { icon: History, title: 'Traceable Governance Activity', body: 'Ownership assignments, policy changes, approvals, and reviews are preserved as a traceable record of governance activity.' },
   { icon: ShieldCheck, title: 'Privacy-Conscious Processing', body: 'Workspace data is processed via the OpenAI API, which does not use API request data to train or improve its models. Your decision content is not used for public model training.' },
 ];
 
 // ─── Pill component ──────────────────────────────────────────────────────────
+function UpcomingBadge({ small }: { small?: boolean }) {
+  return (
+    <span
+      className={small ? 'text-[9px] font-bold px-1.5 py-0.5 rounded' : 'text-[10px] font-bold px-2 py-1 rounded'}
+      style={{ background: C.amberBg, color: C.amber, whiteSpace: 'nowrap' as const }}
+    >
+      Upcoming
+    </span>
+  );
+}
+
 function Pill({ label, color, mono }: { label: string; color: string; mono?: boolean }) {
   return (
     <span
@@ -592,23 +613,22 @@ function TrailTab() {
 
 // ─── Hero ────────────────────────────────────────────────────────────────────
 
-function HeroSection({ onNavigate }: { onNavigate: (p: string) => void }) {
+function HeroSection() {
   return (
     <section style={{ background: WHITE }} className="py-16 sm:py-24">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid lg:grid-cols-[0.9fr_1.1fr] items-center gap-12 lg:gap-14">
           <div>
-            <span className="inline-flex items-center gap-2 text-xs font-bold tracking-[0.12em] uppercase px-3 py-2 rounded-full mb-7" style={{ color: BLUE, background: C.blueBg }}><ShieldCheck className="w-4 h-4" /> Decision governance platform</span>
+            <span className="inline-flex items-center gap-2 text-xs font-bold tracking-[0.12em] uppercase px-3 py-2 rounded-full mb-7" style={{ color: BLUE, background: C.blueBg }}><ShieldCheck className="w-4 h-4" /> Enterprise Decision Governance Infrastructure</span>
             <h1 className="text-4xl sm:text-5xl lg:text-[3.55rem] font-bold tracking-[-0.045em] leading-[1.12] mb-6" style={{ color: INK }}>
-              Every important decision.<span className="block mt-3 text-3xl sm:text-4xl lg:text-[2.5rem] leading-tight" style={{ color: BLUE }}>Evidence-backed. Accountable. Traceable.</span>
+              Govern decisions before they become liabilities.
             </h1>
-            <p className="text-base sm:text-lg leading-8 mb-8" style={{ color: SLATE }}>Poddle helps organizations examine high-stakes decisions, challenge assumptions, document approvals, and preserve a clear record of what was decided, why, and by whom.</p>
+            <p className="text-base sm:text-lg leading-8 mb-8" style={{ color: SLATE }}>Poddle AI is a unified platform for consequential decisions: intelligent deliberation, policy-driven authorization, auditable evidence, and outcome accountability.</p>
             <div className="flex flex-wrap gap-3 mb-8">
-              <a href="#product-in-action" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg text-white font-semibold text-sm hover:opacity-90" style={{ background: BLUE }}>See Poddle in action <ArrowRight className="w-4 h-4" /></a>
-              <button onClick={() => onNavigate('auth')} className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg font-semibold text-sm hover:bg-slate-50" style={{ border: `1px solid ${BORDER}`, color: INK }}>Start a decision review <ChevronRight className="w-4 h-4" /></button>
-              <a href="/contact-us" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg font-semibold text-sm hover:bg-slate-50" style={{ border: `1px solid ${BORDER}`, color: INK }}>Contact Us <ArrowRight className="w-4 h-4" /></a>
+              <a href="/contact-us" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg text-white font-semibold text-sm hover:opacity-90" style={{ background: BLUE }}>Request a Demo <ArrowRight className="w-4 h-4" /></a>
+              <a href="#product-in-action" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg font-semibold text-sm hover:bg-slate-50" style={{ border: `1px solid ${BORDER}`, color: INK }}>Explore Poddle AI <ChevronRight className="w-4 h-4" /></a>
             </div>
-            <div className="flex flex-wrap gap-4 text-xs" style={{ color: SLATE_MID }}>{['Evidence traceability', 'Human accountability', 'Decision history'].map(item => <span key={item} className="inline-flex items-center gap-1.5"><CheckCircle className="w-4 h-4" style={{ color: BLUE }} />{item}</span>)}</div>
+            <div className="flex flex-wrap gap-4 text-xs" style={{ color: SLATE_MID }}>{['Intelligent Deliberation', 'Policy-driven Governance', 'Human Authorization', 'Outcome Accountability'].map(item => <span key={item} className="inline-flex items-center gap-1.5"><CheckCircle className="w-4 h-4" style={{ color: BLUE }} />{item}</span>)}</div>
           </div>
           <div className="min-w-0"><ProductPreview /></div>
         </div>
@@ -729,8 +749,8 @@ function TrustedBySection() {
 function ProblemSection() {
   return <section className="py-20 sm:py-24" style={{ background: BG_ALT, borderTop: `1px solid ${BORDER_SOFT}` }}>
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid md:grid-cols-2 gap-10 items-center">
-      <div><p className="text-xs font-bold tracking-[0.16em] uppercase mb-4" style={{ color: BLUE }}>The problem</p><h2 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight" style={{ color: INK }}>Organizations remember what they decided.<span className="block">They often lose why.</span></h2></div>
-      <div><p className="text-base leading-8" style={{ color: SLATE }}>Evidence gets scattered across documents. Assumptions go unchallenged. Approvals live in conversations. Months or years later, reconstructing the reasoning behind important decisions becomes difficult.</p><p className="font-semibold mt-4" style={{ color: BLUE }}>Poddle makes decision reasoning part of the record.</p></div>
+      <div><p className="text-xs font-bold tracking-[0.16em] uppercase mb-4" style={{ color: BLUE }}>The problem</p><h2 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight" style={{ color: INK }}>Intelligence alone is not accountability.</h2></div>
+      <div><p className="text-base leading-8" style={{ color: SLATE }}>Organizations have more intelligence than ever — yet consequential decisions still fail the same tests. Who owns the decision? What evidence supports it? Which policies apply? Who authorized it? And did it deliver what it promised?</p><p className="font-semibold mt-4" style={{ color: BLUE }}>Poddle AI closes that gap — turning intelligence into governed, authorized, accountable decisions.</p></div>
     </div>
   </section>;
 }
@@ -756,7 +776,7 @@ function DecisionReplaySection() {
 
 // ─── Workflow stage previews ───────────────────────────────────────────────
 
-type StageKey = 0 | 1 | 2 | 3;
+type StageKey = 0 | 1 | 2 | 3 | 4 | 5;
 
 function PreviewFrame({ children, label }: { children: React.ReactNode; label: string }) {
   return (
@@ -928,11 +948,61 @@ function StagePreservePreview() {
   );
 }
 
+function StageMeasurePreview() {
+  const rows = [
+    { label: 'Revenue growth vs. baseline', status: 'On target', color: C.green },
+    { label: 'Operating cost reduction', status: 'Below target', color: C.amber },
+    { label: 'Customer retention benefit', status: 'Not yet measured', color: C.slate },
+  ];
+  return (
+    <div style={{ animation: 'tabFade 0.3s ease' }}>
+      <div className="p-3.5 rounded-lg mb-3" style={{ background: BG_ALT, border: `1px solid ${BORDER_SOFT}` }}>
+        <p className="text-[10px] font-bold uppercase mb-2" style={{ color: SLATE_LIGHT, letterSpacing: '0.08em' }}>Outcome Review · DEC-024</p>
+        <div className="space-y-2">
+          {rows.map((r) => (
+            <div key={r.label} className="flex items-center justify-between text-xs">
+              <span style={{ color: SLATE }}>{r.label}</span>
+              <Pill label={r.status} color={r.color} />
+            </div>
+          ))}
+        </div>
+      </div>
+      <p className="text-[11px] leading-relaxed" style={{ color: SLATE_MID }}>Committed outcomes are measured against baselines and success metrics — underperformance is distinguished from results that are simply not yet measured.</p>
+    </div>
+  );
+}
+
+function StageLearnPreview() {
+  const insights = [
+    { label: 'Bias Fingerprint', value: 'Optimism bias in growth assumptions' },
+    { label: 'Blind Spot Intelligence', value: 'Operational costs reviewed late' },
+    { label: 'Decision Velocity', value: 'Avg. 12 days authorization cycle' },
+    { label: 'Recurring Themes', value: 'Currency exposure in expansions' },
+  ];
+  return (
+    <div style={{ animation: 'tabFade 0.3s ease' }}>
+      <div className="p-3.5 rounded-lg" style={{ background: BG_ALT, border: `1px solid ${BORDER_SOFT}` }}>
+        <p className="text-[10px] font-bold uppercase mb-2" style={{ color: SLATE_LIGHT, letterSpacing: '0.08em' }}>Institutional Intelligence</p>
+        <div className="space-y-2.5">
+          {insights.map((it) => (
+            <div key={it.label}>
+              <p className="text-[11px] font-bold" style={{ color: INK }}>{it.label}</p>
+              <p className="text-[11px]" style={{ color: SLATE }}>{it.value}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const STAGE_PREVIEWS: Record<StageKey, { label: string; component: React.ReactNode }> = {
-  0: { label: 'Decision Creation · Ownership', component: <StageDefinePreview /> },
-  1: { label: 'Evidence Classification · Verification', component: <StageEvidencePreview /> },
-  2: { label: 'AI Analysis · Risks · Trade-offs', component: <StageAnalyzePreview /> },
+  0: { label: 'Deliberation · Evidence · Perspectives', component: <StageDefinePreview /> },
+  1: { label: 'Decision Policies · Requirements', component: <StageEvidencePreview /> },
+  2: { label: 'Human Authorization · Approvals', component: <StageAnalyzePreview /> },
   3: { label: 'Decision Trail · Revisions · Snapshots', component: <StagePreservePreview /> },
+  4: { label: 'Outcome Measurement · Benefits Realization', component: <StageMeasurePreview /> },
+  5: { label: 'Institutional Intelligence · Patterns', component: <StageLearnPreview /> },
 };
 
 // ─── Workflow section ────────────────────────────────────────────────────────
@@ -946,13 +1016,13 @@ function WorkflowSection({ onNavigate }: { onNavigate: (p: string) => void }) {
         <RevealSection>
           <div className="text-center mb-14">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] mb-3" style={{ color: BLUE }}>
-              How It Works
+              The Decision Lifecycle
             </p>
             <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-4" style={{ color: INK }}>
-              From evidence to accountable decisions.
+              From intelligence to institutional accountability.
             </h2>
             <p className="text-base max-w-xl mx-auto" style={{ color: SLATE }}>
-              Every decision follows a structured workflow that connects evidence, analysis, governance, and history.
+              Every consequential decision moves through six governed stages — from structured deliberation to lasting institutional learning.
             </p>
           </div>
         </RevealSection>
@@ -960,7 +1030,7 @@ function WorkflowSection({ onNavigate }: { onNavigate: (p: string) => void }) {
         <div className="grid lg:grid-cols-2 gap-8 lg:gap-12 items-start">
           {/* Left: workflow steps */}
           <div className="flex flex-col gap-3">
-            {PROCESS_STEPS.map((step, i) => {
+            {LIFECYCLE_STAGES.map((step, i) => {
   const idx = i as StageKey;
   const isActive = activeStage === idx;
   return (
@@ -982,7 +1052,7 @@ function WorkflowSection({ onNavigate }: { onNavigate: (p: string) => void }) {
             <span className="text-[10px] font-bold tracking-wider" style={{ color: SLATE_LIGHT }}>{step.num}</span>
             {isActive && <span className="w-1.5 h-1.5 rounded-full" style={{ background: BLUE }} />}
           </div>
-          <h3 className="text-base font-bold mb-1" style={{ color: INK }}>{step.title}</h3>
+          <h3 className="text-base font-bold mb-1 flex items-center gap-2" style={{ color: INK }}>{step.title}{step.upcoming && <UpcomingBadge small />}</h3>
           <p className="text-sm leading-relaxed" style={{ color: SLATE }}>{step.body}</p>
         </div>
       </button>
@@ -1006,7 +1076,7 @@ function WorkflowSection({ onNavigate }: { onNavigate: (p: string) => void }) {
               className="inline-flex items-center gap-2 px-6 py-3 rounded-lg text-white font-semibold text-sm transition-all duration-200 hover:-translate-y-0.5"
               style={{ background: BLUE, boxShadow: '0 4px 14px rgba(37,99,235,0.25)' }}
             >
-              Try the full workflow
+              Get Started
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -1025,19 +1095,19 @@ function CapabilitiesSection() {
         <RevealSection>
           <div className="text-center mb-14">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] mb-3" style={{ color: BLUE }}>
-              Platform
+              Strategic Pillars
             </p>
             <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-4" style={{ color: INK }}>
-              Evidence, analysis, accountability and history. One connected system.
+              Six pillars of enterprise decision governance.
             </h2>
             <p className="text-base max-w-xl mx-auto" style={{ color: SLATE }}>
-              Poddle AI connects evidence, intelligence, governance, and history into a single decision governance system.
+              Each pillar strengthens one link in the chain from intelligence to institutional accountability — personal insight and organizational governance working as one system.
             </p>
           </div>
         </RevealSection>
 
-        <div className="grid sm:grid-cols-2 gap-5">
-          {CAPABILITIES.map((cap, i) => {
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {PILLARS.map((cap, i) => {
             const accents = [
               { bg: C.blueBg, color: C.blue },
               { bg: C.greenBg, color: C.green },
@@ -1082,10 +1152,10 @@ function UseCasesSection() {
               Enterprise Use Cases
             </p>
             <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-4" style={{ color: INK }}>
-              For decisions where the stakes are real.
+              Built for organizations where decisions have consequences.
             </h2>
             <p className="text-base max-w-xl mx-auto" style={{ color: SLATE }}>
-              Poddle AI brings structure and accountability to the decisions that shape your organization's future.
+              Poddle AI brings governance, authorization, and accountability to the decisions that shape your organization's future.
             </p>
           </div>
         </RevealSection>
@@ -1112,6 +1182,138 @@ function UseCasesSection() {
   );
 }
 
+// ─── Upcoming governance ─────────────────────────────────────────────────────
+
+const UPCOMING_GOVERNANCE: { icon: LucideIcon; title: string; body: string }[] = [
+  {
+    icon: ShieldCheck,
+    title: 'Decision Assurance',
+    body: 'Continuous governance findings that show where authorized decisions diverge from policy — outstanding requirements, pending approvals, and confirmed exceptions in one operational view.',
+  },
+  {
+    icon: TrendingUp,
+    title: 'Decision Exposure Intelligence',
+    body: 'Financial and outcome exposure analytics that aggregate committed value by currency, authorization state, and measured results — so oversight teams see where decisions carry risk.',
+  },
+];
+
+function UpcomingGovernanceSection() {
+  return (
+    <section style={{ background: WHITE }} className="py-20 sm:py-28">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <RevealSection>
+          <div className="text-center mb-14">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] mb-3" style={{ color: BLUE }}>
+              Active Institutional Oversight
+            </p>
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-4" style={{ color: INK }}>
+              Move from passive records to active institutional oversight.
+            </h2>
+            <p className="text-base max-w-xl mx-auto" style={{ color: SLATE }}>
+              Governance today answers what was decided. The next step answers what needs attention now — surfacing governance gaps and institutional exposure as they emerge.
+            </p>
+          </div>
+        </RevealSection>
+
+        <div className="grid sm:grid-cols-2 gap-5">
+          {UPCOMING_GOVERNANCE.map((cap, i) => (
+            <RevealSection key={cap.title} delay={i * 80}>
+              <div className="h-full p-7 rounded-xl" style={{ background: BG_ALT, border: `1px solid ${BORDER}` }}>
+                <div className="flex items-center justify-between mb-5">
+                  <div className="w-11 h-11 rounded-lg flex items-center justify-center" style={{ background: C.blueBg }}>
+                    <cap.icon className="w-5 h-5" style={{ color: BLUE }} />
+                  </div>
+                  <UpcomingBadge />
+                </div>
+                <h3 className="text-lg font-bold mb-3" style={{ color: INK }}>{cap.title}</h3>
+                <p className="text-sm leading-relaxed" style={{ color: SLATE }}>{cap.body}</p>
+              </div>
+            </RevealSection>
+          ))}
+        </div>
+
+        <RevealSection delay={160}>
+          <p className="text-xs text-center mt-6" style={{ color: SLATE_MID }}>
+            Both capabilities are in active development and are not yet available in the platform. They will be released once validated.
+          </p>
+        </RevealSection>
+      </div>
+    </section>
+  );
+}
+
+// ─── Reporting ───────────────────────────────────────────────────────────────
+
+const REPORTING_DOCS: { icon: LucideIcon; title: string; body: string }[] = [
+  { icon: FileText, title: 'Executive Decision Brief', body: 'A synthesized brief that distills the deliberation, evidence, and risks behind a decision into an executive-ready summary.' },
+  { icon: ClipboardList, title: 'Board Brief', body: 'A governance-oriented export from the War Room that gives boards the record of what was debated, challenged, and decided.' },
+  { icon: FileText, title: 'Decision Record PDF', body: 'The formal decision record — question, context, evidence, ownership, and authorization — exported as a versioned PDF.' },
+  { icon: BarChart3, title: 'Organizational Governance Report', body: 'An organization-level report on governance activity, ownership, and decision patterns for oversight teams.' },
+  { icon: GitBranch, title: 'Decision Trail Documentation', body: 'The complete trail of evidence changes, challenges, analyses, and approvals that led to the decision.' },
+  { icon: MessageSquare, title: 'Deliberation Transcripts', body: 'The full transcript of the deliberation — including dissenting perspectives and how challenges were resolved.' },
+];
+
+function ReportingSection() {
+  return (
+    <section style={{ background: BG_ALT, borderTop: `1px solid ${BORDER}`, borderBottom: `1px solid ${BORDER}` }} className="py-20 sm:py-28">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <RevealSection>
+          <div className="text-center mb-14">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] mb-3" style={{ color: BLUE }}>
+              Executive Reporting
+            </p>
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-4" style={{ color: INK }}>
+              From complex deliberation to executive-ready documentation.
+            </h2>
+            <p className="text-base max-w-xl mx-auto" style={{ color: SLATE }}>
+              Every record in Poddle AI can be exported into the formats boards, executives, and oversight teams already read.
+            </p>
+          </div>
+        </RevealSection>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {REPORTING_DOCS.map((doc, i) => (
+            <RevealSection key={doc.title} delay={i * 60}>
+              <div className="h-full p-6 rounded-xl" style={{ background: WHITE, border: `1px solid ${BORDER}` }}>
+                <div className="w-10 h-10 rounded-lg flex items-center justify-center mb-4" style={{ background: C.blueBg }}>
+                  <doc.icon className="w-5 h-5" style={{ color: BLUE }} />
+                </div>
+                <h3 className="text-base font-bold mb-2" style={{ color: INK }}>{doc.title}</h3>
+                <p className="text-sm leading-relaxed" style={{ color: SLATE }}>{doc.body}</p>
+              </div>
+            </RevealSection>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ─── Enterprise AI accountability ────────────────────────────────────────────
+
+function AccountabilitySection() {
+  return (
+    <section style={{ background: INK }} className="py-20 sm:py-28">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+        <RevealSection>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] mb-4" style={{ color: '#60a5fa' }}>
+            Enterprise AI Accountability
+          </p>
+          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight leading-[1.15] mb-6" style={{ color: WHITE }}>
+            AI intelligence. Human authority.<br />Institutional accountability.
+          </h2>
+          <p className="text-base sm:text-lg leading-8 mb-6 max-w-2xl mx-auto" style={{ color: '#94a3b8' }}>
+            Poddle AI does not intercept or control external AI systems. Instead, it governs the decisions that AI and human intelligence produce together: AI agents deliberate and analyze, accountable people authorize, and the platform preserves the evidence, policies, and approvals behind every outcome.
+          </p>
+          <p className="text-sm sm:text-base leading-7 max-w-2xl mx-auto font-medium" style={{ color: '#e2e8f0' }}>
+            Our mission is to build the accountability layer for enterprise AI and organizational decision-making — so that the more intelligent organizations become, the more accountable their decisions are.
+          </p>
+        </RevealSection>
+      </div>
+    </section>
+  );
+}
+
 // ─── Security ────────────────────────────────────────────────────────────────
 
 function SecuritySection({ onNavigate }: { onNavigate: (p: string) => void }) {
@@ -1124,11 +1326,10 @@ function SecuritySection({ onNavigate }: { onNavigate: (p: string) => void }) {
               Security & Trust
             </p>
             <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-4" style={{ color: INK }}>
-              Built for decisions that matter.
+              Designed for institutional trust.
             </h2>
             <p className="text-base max-w-xl mx-auto" style={{ color: SLATE }}>
-              Access controls, evidence traceability, and historical records — designed for organizations
-              that need defensible decision-making.
+              Access controls, version-bound records, and traceable governance activity — designed for organizations that must stand behind their decisions.
             </p>
           </div>
         </RevealSection>
@@ -1171,27 +1372,27 @@ function FinalCTA({ onNavigate }: { onNavigate: (p: string) => void }) {
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
         <RevealSection>
           <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-5" style={{ color: INK }}>
-            Make your next consequential decision defensible.
+            Make every consequential decision accountable.
           </h2>
           <p className="text-base leading-relaxed mb-10 max-w-lg mx-auto" style={{ color: SLATE }}>
-            Bring evidence, reasoning, approvals, and decision history into one accountable workflow.
+            Govern decisions before they become liabilities — with intelligent deliberation, human authorization, and outcome accountability in one platform.
           </p>
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center mb-8">
-            <button
-              onClick={() => onNavigate('auth')}
+            <a
+              href="/contact-us"
               className="flex items-center justify-center gap-2 px-7 py-3.5 rounded-lg text-white font-semibold text-sm transition-all duration-200 hover:-translate-y-0.5"
               style={{ background: BLUE, boxShadow: '0 4px 14px rgba(37,99,235,0.25)' }}
             >
-              Try Poddle AI
+              Request a Demo
               <ArrowRight className="w-4 h-4" />
-            </button>
+            </a>
             <button
-              onClick={() => onNavigate('pricing')}
+              onClick={() => onNavigate('auth')}
               className="flex items-center justify-center gap-2 px-7 py-3.5 rounded-lg font-semibold text-sm transition-all duration-200 hover:bg-slate-50"
               style={{ color: INK, border: `1px solid ${BORDER}` }}
             >
-              Explore the Platform
+              Get Started
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
@@ -1216,13 +1417,13 @@ function Footer({ onNavigate }: { onNavigate: (p: string) => void }) {
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-8 mb-10">
           <div className="lg:col-span-1">
             <p className="text-sm leading-relaxed max-w-xs" style={{ color: '#94a3b8' }}>
-              AI-powered decision governance for organizations that need evidence-based, defensible decisions.
+              Enterprise Decision Governance Infrastructure — governing consequential decisions from deliberation to outcome accountability.
             </p>
           </div>
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider mb-4" style={{ color: '#64748b' }}>Platform</p>
             <div className="flex flex-col gap-2.5">
-              <a href="#capabilities" className="text-sm transition-colors hover:text-white" style={{ color: '#94a3b8' }}>Capabilities</a>
+              <a href="#product-in-action" className="text-sm transition-colors hover:text-white" style={{ color: '#94a3b8' }}>Platform</a>
               <a href="#workflow" className="text-sm transition-colors hover:text-white" style={{ color: '#94a3b8' }}>How It Works</a>
               <button onClick={() => onNavigate('pricing')} className="text-sm transition-colors hover:text-white text-left" style={{ color: '#94a3b8' }}>Pricing</button>
             </div>
@@ -1263,13 +1464,16 @@ function Footer({ onNavigate }: { onNavigate: (p: string) => void }) {
 export default function GuestHome({ onNavigate }: GuestHomeProps) {
   return (
     <div className="min-h-screen" style={{ background: WHITE }}>
-      <HeroSection onNavigate={onNavigate} />
+      <HeroSection />
       <TrustedBySection />
       <ProblemSection />
       <WorkflowSection onNavigate={onNavigate} />
       <CapabilitiesSection />
+      <UpcomingGovernanceSection />
       <DecisionReplaySection />
       <UseCasesSection />
+      <ReportingSection />
+      <AccountabilitySection />
       <SecuritySection onNavigate={onNavigate} />
       <FinalCTA onNavigate={onNavigate} />
       <Footer onNavigate={onNavigate} />

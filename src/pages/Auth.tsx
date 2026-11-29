@@ -181,7 +181,7 @@ export default function Auth() {
             </h1>
           </div>
           <p className="text-sm sm:text-base font-semibold" style={{ color: 'var(--app-text-secondary)' }}>
-            The Governance Layer for Company Decisions
+            Enterprise Decision Governance Infrastructure
           </p>
         </div>
 

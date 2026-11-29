@@ -78,7 +78,7 @@ const FAQS = [
 export default function About({ onNavigate }: AboutProps) {
   useEffect(() => {
     updatePageSEO('about', {
-      title: 'About Poddle AI — The Governance Layer for Company Decisions',
+      title: 'About Poddle AI | Enterprise Decision Governance Infrastructure',
       description: 'Poddle AI is a decision governance platform that helps teams pressure-test, approve, and permanently record high-stakes business decisions.',
       canonical: '/about',
     });

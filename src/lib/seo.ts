@@ -8,9 +8,9 @@ export interface SEOData {
 
 export const pageSEO: Record<string, SEOData> = {
   home: {
-    title: 'Poddle AI – The Governance Layer for Company Decisions',
-    description: 'The Governance Layer for Company Decisions',
-    keywords: 'decision governance, decision intelligence, adversarial AI agents, decision memory, assumption testing, forecasting, strategic analysis, cognitive bias detection',
+    title: 'Poddle AI | Enterprise Decision Governance Infrastructure',
+    description: 'Poddle AI is Enterprise Decision Governance Infrastructure: intelligent deliberation, policy-driven authorization, auditable evidence, and outcome accountability for consequential decisions.',
+    keywords: 'decision governance, enterprise decision governance, decision intelligence, policy-driven authorization, auditable evidence, outcome accountability, decision assurance, governance infrastructure',
   },
   profile: {
     title: 'Profile | Poddle',

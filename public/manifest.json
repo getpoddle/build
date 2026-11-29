@@ -1,7 +1,7 @@
 {
-  "name": "Poddle - Decision Review Copilot",
+  "name": "Poddle AI — Enterprise Decision Governance Infrastructure",
   "short_name": "Poddle",
-  "description": "The decision review copilot that stress-tests your thinking before you commit — adversarial AI agents, built for the moment before the decision is made.",
+  "description": "Enterprise Decision Governance Infrastructure: intelligent deliberation, policy-driven authorization, auditable evidence, and outcome accountability for consequential decisions.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
