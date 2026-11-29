@@ -3,6 +3,7 @@ import { AlertCircle, ClipboardCheck, ExternalLink, Loader2 } from 'lucide-react
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import DecisionApprovalPanel from '../components/DecisionApprovalPanel';
+import FeatureGuide from '../components/FeatureGuide';
 
 interface PendingApproval {
   workspace_id: string;
@@ -53,6 +54,7 @@ export default function MyApprovalsPage() {
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight" style={{ color: 'var(--app-text)' }}>My Approvals</h1>
         <p className="text-sm" style={{ color: 'var(--app-text-muted)' }}>Decisions waiting for your review.</p>
+        <div className="mt-2 max-w-2xl"><FeatureGuide guideId="approvals" /></div>
       </header>
 
       {loading && (
@@ -72,7 +74,9 @@ export default function MyApprovalsPage() {
         <div className="panel p-8 text-center space-y-2">
           <ClipboardCheck className="w-8 h-8 mx-auto" style={{ color: 'var(--app-text-muted)' }} />
           <p className="text-sm font-medium" style={{ color: 'var(--app-text)' }}>Nothing is waiting for your review.</p>
-          <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>When someone submits a decision to you, it will appear here.</p>
+          <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>
+            When a decision owner submits a decision and names you as an approver, it appears here with the full context: the decision record, its evidence, and the policy requirements that apply. Reviews are never timed out automatically — a decision stays with you until you approve, request changes or reject it.
+          </p>
         </div>
       )}
 

@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useQueryClient } from '@tanstack/react-query';
 import DecisionPoliciesSection, { type PolicyDirectoryMember } from '../components/DecisionPoliciesSection';
 import AuthorityGrantsSection from '../components/AuthorityGrantsSection';
+import FeatureGuide from '../components/FeatureGuide';
 
 interface OrganizationProps {
   onNavigate: (page: string, workspaceId?: string) => void;
@@ -499,6 +500,7 @@ export default function Organization({ onNavigate }: OrganizationProps) {
             <h1 className="display-heading text-2xl lg:text-3xl xl:text-4xl mb-1">
               Decision Overview
             </h1>
+            <div className="max-w-2xl"><FeatureGuide guideId="administration" /></div>
             {editingName && currentOrg ? (
               <div className="flex items-center gap-2">
                 <input

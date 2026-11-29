@@ -31,6 +31,16 @@ export interface AuthorityVerification {
   policy_version_number: number;
   decision_amount: number | null;
   decision_currency: string | null;
+  // Immutable grant snapshot: the exact authority conditions used when the
+  // decision was authorized. Later grant amendments never alter these.
+  authority_title: string;
+  authority_scope: AuthorityScope;
+  authority_categories: string[];
+  authority_financial_limit: number | null;
+  authority_financial_currency: string | null;
+  authority_valid_from: string | null;
+  authority_valid_until: string | null;
+  decision_version_id: string | null;
   outcome: 'verified' | 'failed';
   created_at: string;
 }

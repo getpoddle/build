@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 import { loadExposureDataset } from '../lib/assurance';
+import FeatureGuide from '../components/FeatureGuide';
 
 const muted = { color: 'var(--app-text-secondary)' };
 const panel = 'panel p-4 sm:p-6';
@@ -105,6 +106,7 @@ export default function DecisionExposurePage({ onNavigate }: { onNavigate: (page
           pending, authorized and rejected commitments are always reported separately. Missing values are shown as
           unavailable, never estimated.
         </p>
+        <div className="mt-2 max-w-2xl"><FeatureGuide guideId="decision-exposure" /></div>
       </header>
 
       <section className="space-y-3">
@@ -199,7 +201,9 @@ export default function DecisionExposurePage({ onNavigate }: { onNavigate: (page
           <div className="border rounded-xl p-8 text-center" style={{ borderColor: 'var(--app-border)' }}>
             <Inbox className="w-10 h-10 mx-auto mb-3" style={muted} />
             <p className="font-medium">No outcome commitments to assess</p>
-            <p className="text-sm mt-1" style={muted}>Authorized decisions in your monitored organizations have no committed metrics yet.</p>
+            <p className="text-sm mt-1" style={muted}>
+              Outcome commitments are defined on a decision record's Outcomes tab while it is a draft. Once decisions are authorized, their committed metrics and review dates appear here with each one's latest recorded assessment.
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto border rounded-xl" style={{ borderColor: 'var(--app-border)' }}>

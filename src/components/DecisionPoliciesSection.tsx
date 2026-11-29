@@ -285,9 +285,21 @@ export default function DecisionPoliciesSection({ organizationId, canManage, dir
       )}
 
       {!editor && !loading && policies.length === 0 && (
-        <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
-          No decision policies yet. With no policies, decisions follow the default approval workflow.
-        </p>
+        <div className="p-4 text-center" style={{ border: '1px dashed var(--app-border)' }}>
+          <p className="text-sm font-semibold mb-1" style={{ color: 'var(--app-text-primary)' }}>No decision policies yet</p>
+          <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
+            Define who must approve which decisions, and any prerequisites approvers must satisfy first. With no policies, decisions follow the default approval workflow: one independent owner or admin approval.
+          </p>
+          {canManage && (
+            <button
+              onClick={openCreate}
+              className="mt-3 text-xs font-bold px-3 py-1.5 text-white"
+              style={{ background: 'var(--signal, #2563eb)' }}
+            >
+              Create the first decision policy
+            </button>
+          )}
+        </div>
       )}
 
       {!editor && !loading && policies.length > 0 && (

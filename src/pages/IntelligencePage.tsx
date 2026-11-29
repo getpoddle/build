@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import FeatureGuide from '../components/FeatureGuide';
 import { useAuth } from '../contexts/AuthContext';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 import { useAssuranceDataset } from '../hooks/useAssurance';
@@ -129,6 +130,7 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
           <p className="text-xs uppercase tracking-widest" style={muted}>Decision intelligence</p>
           <h1 className="text-3xl font-bold mt-2">Intelligence</h1>
           <p className="mt-2" style={muted}>Personal decision patterns, organizational analysis, and outcome commitments — built only from recorded data.</p>
+          <div className="mt-2 max-w-2xl"><FeatureGuide guideId="decision-insights" /></div>
         </header>
 
         <div className="flex flex-wrap gap-2" aria-label="Intelligence sections">
@@ -240,7 +242,7 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
             {outcomes.isPending && <p style={muted}>Loading outcome commitments…</p>}
             {outcomes.isError && <div className="rounded-xl border p-5" style={surface}><p role="alert">Outcome commitments are unavailable. <button className="underline" onClick={() => void outcomes.refetch()}>Retry</button></p></div>}
             {outcomes.data && outcomes.data.length === 0 && (
-              <div className="rounded-xl border p-5" style={surface}><p className="text-sm" style={muted}>No outcome commitments recorded yet. Open a decision record and define an outcome plan in its Outcomes tab.</p></div>
+              <div className="rounded-xl border p-5" style={surface}><p className="text-sm" style={muted}>No outcome commitments recorded yet. Outcome commitments are defined on a decision record's Outcomes tab while the decision is still a draft: name the success metrics, set targets and schedule the post-implementation review. Authorized decisions then appear here with their review dates and measurement history.</p></div>
             )}
             {outcomes.data?.map(row => (
               <article key={row.workspace_id} className="rounded-xl border p-5 space-y-2" style={surface}>

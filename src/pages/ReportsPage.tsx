@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
+import FeatureGuide from '../components/FeatureGuide';
 
 const surface = { background: 'var(--app-surface)', borderColor: 'var(--app-border)', color: 'var(--app-text-primary)' };
 const muted = { color: 'var(--app-text-secondary)' };
@@ -100,6 +101,7 @@ export default function ReportsPage({ onNavigate }: { onNavigate: (page: string,
           <p className="text-xs uppercase tracking-widest" style={muted}>Exports and reports</p>
           <h1 className="text-3xl font-bold mt-2">Reports</h1>
           <p className="mt-2" style={muted}>Every supported report with its purpose and export format. Reports are generated in the place where the underlying data lives — nothing is stored or invented here.</p>
+          <div className="mt-2 max-w-2xl"><FeatureGuide guideId="reports" /></div>
         </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

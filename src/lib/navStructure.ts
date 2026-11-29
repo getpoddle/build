@@ -57,6 +57,7 @@ export const NAV_STRUCTURE: NavGroup[] = [
     : []),
   { id: 'reports', label: 'Reports', icon: 'file', pageId: 'reports' },
   { id: 'organization', label: 'Administration', icon: 'settings', pageId: 'organization' },
+  { id: 'how-poddle-works', label: 'How Poddle Works', icon: 'book' as const, pageId: 'how-poddle-works' },
 ];
 
 export interface NavTarget {
@@ -105,6 +106,8 @@ export function resolveNavTarget(
       return { page: 'decision-exposure', activeId: id };
     case 'reports':
       return { page: 'reports', activeId: 'reports' };
+    case 'how-poddle-works':
+      return { page: 'how-poddle-works', activeId: 'how-poddle-works' };
     case 'delegation-of-authority':
       return { page: 'organization', activeId: 'delegation-of-authority' };
     case 'my-approvals':

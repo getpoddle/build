@@ -33,6 +33,7 @@ const DecisionTrailPage = lazy(() => import('./pages/DecisionTrailPage'));
 const DecisionRecordPage = lazy(() => import('./pages/DecisionRecordPage'));
 const GovernanceDashboardPage = lazy(() => import('./pages/GovernanceDashboardPage'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const HowPoddleWorksPage = lazy(() => import('./pages/HowPoddleWorksPage'));
 const DecisionAssurancePage = lazy(() => import('./pages/DecisionAssurancePage'));
 const DecisionExposurePage = lazy(() => import('./pages/DecisionExposurePage'));
 const IntelligencePage = lazy(() => import('./pages/IntelligencePage'));
@@ -401,6 +402,12 @@ if (persistentPages.has(hash)) {
         return;
       }
 
+      if (hash === 'how-poddle-works') {
+        setCurrentPage('how-poddle-works');
+        sessionStorage.setItem('currentPage', 'how-poddle-works');
+        return;
+      }
+
       if (hash === 'decision-assurance') {
         setCurrentPage('decision-assurance');
         sessionStorage.setItem('currentPage', 'decision-assurance');
@@ -670,6 +677,7 @@ if (persistentPages.has(hash)) {
       governance: 'governance',
       intelligence: 'intelligence',
       reports: 'reports',
+      'how-poddle-works': 'how-poddle-works',
       'decision-assurance': 'decision-assurance',
       'decision-exposure': 'decision-exposure',
       organization: 'organization',
@@ -1005,6 +1013,7 @@ if (persistentPages.has(hash)) {
               {activePage === 'decision-trail' && <DecisionTrailPage key="decision-trail" onNavigate={handleNavigate} />}
               {activePage === 'governance' && <GovernanceDashboardPage key="governance" onNavigate={handleNavigate} />}
               {activePage === 'reports' && <ReportsPage key="reports" onNavigate={handleNavigate} />}
+              {activePage === 'how-poddle-works' && <HowPoddleWorksPage key="how-poddle-works" onNavigate={handleNavigate} />}
               {activePage === 'decision-assurance' && <DecisionAssurancePage key="decision-assurance" onNavigate={handleNavigate} />}
               {activePage === 'decision-exposure' && <DecisionExposurePage key="decision-exposure" onNavigate={handleNavigate} />}
               {activePage === 'intelligence' && <IntelligencePage key="intelligence" onNavigate={handleNavigate} initialTab={intelligenceInitialTab} />}

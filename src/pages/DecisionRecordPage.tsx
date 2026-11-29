@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 import { supabase } from '../lib/supabase';
 import { fetchGovernanceEvaluation, type GovernanceEvaluation } from '../lib/governancePolicy';
+import FeatureGuide from '../components/FeatureGuide';
 import { TimelineView } from './DecisionTrailPage';
 import { CheckCircle2, XCircle, Clock, ShieldCheck, FileText, Target } from 'lucide-react';
 
@@ -204,6 +205,64 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
             <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>{lifecycle.isPending ? 'Loading governance status…' : governanceStatus === 'draft' ? 'Submit for independent review or record owner sign-off if eligible.' : governanceStatus === 'under_review' ? 'Review actions depend on your assigned role.' : governanceStatus === 'rejected' ? 'Authorized owners may reopen this decision.' : 'Authorized owners may amend this decision and seek a new approval or sign-off.'}</p>
           </>
         )}
+      </section>
+      <section className="panel p-4 sm:p-6 mb-6 space-y-3" aria-label="Decision journey">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Decision journey</h2>
+          <FeatureGuide guideId="decision-record" />
+        </div>
+        {lifecycleError ? <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Journey stages unavailable.</p> : (
+          <ol className="space-y-2">
+            {(() => {
+              const s = governanceStatus ?? 'draft';
+              const cycle = lifecycle.data?.approval_cycle ?? 0;
+              const stage = (label: string, state: 'completed' | 'outstanding' | 'blocked' | 'pending' | 'not_applicable' | 'unavailable', detail: string) => ({ label, state, detail });
+              const stages = [
+                stage('Record the decision context', s === 'draft' && !record.data.description ? 'outstanding' : 'completed',
+                  s === 'draft' && !record.data.description ? 'Add the context and rationale before submitting.' : 'Context and rationale recorded.'),
+                stage('Attach evidence (when required by policy)', evalData && evalData.policies_apply && evalData.require_institutional_authority ? (evidenceSummary.data && evidenceSummary.data.total > 0 ? 'completed' : 'outstanding') : 'not_applicable',
+                  'Evidence claims registered on the Evidence tab.'),
+                stage('Satisfy policy prerequisites', evalData && evalData.policies_apply ? (evalData.blockers.length === 0 && evalData.requirements.every(r => r.satisfied) ? 'completed' : evalData.blockers.length > 0 ? 'blocked' : 'outstanding') : 'not_applicable',
+                  evalData && evalData.policies_apply ? (evalData.blockers.length > 0 ? 'Policy blockers must be resolved first.' : evalData.requirements.every(r => r.satisfied) ? 'All policy requirements satisfied.' : 'Some policy requirements are outstanding.') : 'No organization policy applies.'),
+                stage('Independent approval', s === 'approved' || s === 'owner_signed_off' ? 'completed' : s === 'under_review' ? 'pending' : s === 'rejected' ? 'blocked' : 'outstanding',
+                  s === 'approved' ? `Authorized by independent approval in cycle ${cycle}.` : s === 'owner_signed_off' ? 'Authorized by owner sign-off.' : s === 'under_review' ? `Awaiting approvers in cycle ${cycle}.` : s === 'rejected' ? 'Rejected; reopen to continue.' : 'Submit for approval to start this stage.'),
+                stage('Outcome commitments and reviews', s === 'approved' || s === 'owner_signed_off' ? ((outcomeSummary.data?.metric_count ?? 0) > 0 ? 'completed' : 'outstanding') : 'not_applicable',
+                  (outcomeSummary.data?.metric_count ?? 0) > 0 ? `${outcomeSummary.data?.metric_count} committed metric(s); latest measurement ${outcomeSummary.data?.latest_measurement_at ? new Date(outcomeSummary.data.latest_measurement_at).toLocaleDateString() : 'none'}.` : 'Define an outcome plan on the Outcomes tab.'),
+              ];
+              const STATE_STYLE: Record<string, { icon: string; color: string }> = {
+                completed: { icon: '✓', color: '#16a34a' },
+                outstanding: { icon: '○', color: '#d97706' },
+                blocked: { icon: '×', color: '#dc2626' },
+                pending: { icon: '…', color: '#2563eb' },
+                not_applicable: { icon: '—', color: 'var(--app-text-secondary)' },
+                unavailable: { icon: '?', color: 'var(--app-text-secondary)' },
+              };
+              return stages.map(st => {
+                const sty = STATE_STYLE[st.state];
+                return (
+                  <li key={st.label} className="flex items-start gap-2.5 text-sm">
+                    <span aria-hidden="true" className="font-bold flex-shrink-0" style={{ color: sty.color }}>{sty.icon}</span>
+                    <span>
+                      <span className="font-semibold" style={{ color: st.state === 'not_applicable' ? 'var(--app-text-secondary)' : 'var(--app-text-primary)' }}>{st.label}</span>
+                      {' '}
+                      <span style={{color:'var(--app-text-secondary)'}}>{st.detail}</span>
+                    </span>
+                  </li>
+                );
+              });
+            })()}
+          </ol>
+        )}
+        <p className="text-xs" style={{color:'var(--app-text-secondary)'}}>
+          {governanceStatus === 'draft'
+            ? 'Next: satisfy outstanding prerequisites, then submit for approval from the Approvals tab.'
+            : governanceStatus === 'under_review'
+            ? 'Next: approval actions live on the Approvals tab; the trail records every step.'
+            : governanceStatus === 'rejected'
+            ? 'Next: authorized owners can reopen this decision to amend and resubmit.'
+            : 'Next: review outcome commitments on the Outcomes tab as results come in.'}
+        </p>
+        <button className="text-sm font-medium underline" style={{ color: 'var(--signal)' }} onClick={() => setSelection({ id: workspaceId, tab: 'Approvals' })}>Open available approval actions</button>
       </section>
       <nav aria-label="Decision record sections" className="flex gap-1 overflow-x-auto border-b mb-6" style={{borderColor:'var(--app-border)'}}>
         {tabs.map(item => <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => setSelection({id:workspaceId,tab:item})} className="whitespace-nowrap px-4 py-3 text-sm font-semibold border-b-2" style={{borderColor:tab===item?'var(--signal)':'transparent',color:tab===item?'var(--signal)':'var(--app-text-secondary)'}}>{item}</button>)}

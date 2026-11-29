@@ -8,6 +8,7 @@ import {
   AUTHORITY_CATEGORY_OPTIONS,
   type AuthorityGrant,
 } from '../lib/authorityGrant';
+import FeatureGuide from './FeatureGuide';
 
 interface Props {
   organizationId: string;
@@ -61,6 +62,8 @@ export default function AuthorityGrantsSection({ organizationId, canManage, dire
   const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
   const [revokeReason, setRevokeReason] = useState('');
   const [historyGrant, setHistoryGrant] = useState<AuthorityGrant | null>(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'expiring' | 'expired' | 'revoked'>('all');
   const [history, setHistory] = useState<{ status: string; changed_at: string; actor: string | null; note: string | null } | null>(null);
 
   const load = useCallback(async () => {
@@ -133,12 +136,43 @@ export default function AuthorityGrantsSection({ organizationId, canManage, dire
     });
   }
 
+  const nowMs = Date.now();
+  const EXPIRING_MS = 30 * 24 * 60 * 60 * 1000;
+  const groupOf = (g: AuthorityGrant): 'active' | 'expiring' | 'expired' | 'revoked' => {
+    if (g.status === 'revoked') return 'revoked';
+    if (g.valid_until !== null && new Date(g.valid_until).getTime() < nowMs) return 'expired';
+    if (g.valid_until !== null && new Date(g.valid_until).getTime() - nowMs < EXPIRING_MS) return 'expiring';
+    return 'active';
+  };
+
+  const visibleGrants = grants.filter(g => {
+    if (statusFilter !== 'all' && groupOf(g) !== statusFilter) return false;
+    if (!search.trim()) return true;
+    const q = search.trim().toLowerCase();
+    const granteeLabel = directory.find(d => d.user_id === g.grantee_user_id)?.label ?? '';
+    return g.authority_title.toLowerCase().includes(q) || granteeLabel.toLowerCase().includes(q);
+  });
+
+  const GROUP_LABELS: Record<string, string> = {
+    active: 'Active', expiring: 'Expiring within 30 days', expired: 'Expired', revoked: 'Revoked',
+  };
+  const GROUP_ORDER = ['active', 'expiring', 'expired', 'revoked'] as const;
+  const grouped = GROUP_ORDER
+    .map(group => ({ group, items: visibleGrants.filter(g => groupOf(g) === group) }))
+    .filter(({ items }) => items.length > 0);
+
   const label = 'block text-xs font-semibold mb-1';
   const field = 'w-full text-sm px-3 py-2 rounded-lg';
   const inputStyle = { border: '1px solid var(--app-border)', background: 'var(--app-bg)', color: 'var(--app-text-primary)' };
 
   return (
     <div className="mb-6 p-4" style={{ border: '1px solid var(--app-border)', background: 'var(--app-bg)' }}>
+      <div className="mb-3">
+        <FeatureGuide guideId="delegation-of-authority" variant="full" />
+        <p className="text-xs mt-2" style={{ color: 'var(--app-text-secondary)' }}>
+          Authority grants become mandatory authorization requirements when an applicable decision policy requires institutional authority: approvers then cannot record an approval without a valid grant covering the decision.
+        </p>
+      </div>
       <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
         <h2 className="text-sm font-bold uppercase tracking-wide flex items-center gap-2" style={{ color: 'var(--app-text-secondary)' }}>
           <Landmark className="w-4 h-4" />
@@ -156,6 +190,32 @@ export default function AuthorityGrantsSection({ organizationId, canManage, dire
         )}
       </div>
 
+      {grants.length > 5 && (
+        <div className="flex flex-wrap gap-2 mb-3 items-center">
+          <input
+            className={field + ' max-w-xs'}
+            style={inputStyle}
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search by title or member"
+            aria-label="Search authority grants"
+          />
+          <select
+            className={field}
+            style={inputStyle}
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value as typeof statusFilter)}
+            aria-label="Filter by status"
+          >
+            <option value="all">All statuses</option>
+            <option value="active">Active</option>
+            <option value="expiring">Expiring within 30 days</option>
+            <option value="expired">Expired</option>
+            <option value="revoked">Revoked</option>
+          </select>
+        </div>
+      )}
+
       {loadError && <p className="text-xs mb-3" style={{ color: '#dc2626' }}>{loadError}</p>}
       {actionError && <p className="text-xs mb-3" style={{ color: '#dc2626' }}>{actionError}</p>}
 
@@ -167,14 +227,37 @@ export default function AuthorityGrantsSection({ organizationId, canManage, dire
       )}
 
       {!editor && !loading && grants.length === 0 && (
-        <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
-          No authority grants yet. Without authority grants, approvers only need the eligibility rules already configured on decision policies.
+        <div className="p-4 text-center" style={{ border: '1px dashed var(--app-border)' }}>
+          <p className="text-sm font-semibold mb-1" style={{ color: 'var(--app-text-primary)' }}>No authority grants yet</p>
+          <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
+            Define who is empowered to authorize decisions and the limits of their authority. Without grants, approvers only need the eligibility rules already configured on decision policies.
+          </p>
+          {canManage && (
+            <button
+              onClick={() => { setActionError(''); setEditor({ ...emptyEditor }); }}
+              className="mt-3 text-xs font-bold px-3 py-1.5 text-white"
+              style={{ background: 'var(--signal, #2563eb)' }}
+            >
+              Create the first authority grant
+            </button>
+          )}
+        </div>
+      )}
+
+      {!editor && !loading && grants.length > 0 && visibleGrants.length === 0 && (
+        <p className="text-xs py-3" style={{ color: 'var(--app-text-secondary)' }}>
+          No authority grants match the current search or status filter.
         </p>
       )}
 
-      {!editor && !loading && grants.length > 0 && (
-        <div className="space-y-2">
-          {grants.map(g => {
+      {!editor && !loading && grouped.map(({ group, items }) => (
+        <div key={group} className="space-y-2">
+          {(statusFilter === 'all' || grouped.length > 1) && (
+            <p className="text-xs font-bold uppercase tracking-wide pt-2" style={{ color: 'var(--app-text-secondary)' }}>
+              {GROUP_LABELS[group]} ({items.length})
+            </p>
+          )}
+          {items.map(g => {
             const state = authorityDisplayState(g);
             const style = STATE_STYLE[state];
             const granteeLabel = directory.find(d => d.user_id === g.grantee_user_id)?.label ?? 'Member';
@@ -266,7 +349,7 @@ export default function AuthorityGrantsSection({ organizationId, canManage, dire
             );
           })}
         </div>
-      )}
+      ))}
 
       {editor && (
         <div className="space-y-3">
@@ -322,6 +405,7 @@ export default function AuthorityGrantsSection({ organizationId, canManage, dire
               <div className="flex-1">
                 <label className={label}>Maximum amount per decision</label>
                 <input className={field} style={inputStyle} type="number" min="0" step="any" value={editor.limit} onChange={e => setEditor({ ...editor, limit: e.target.value })} />
+                <p className="text-xs mt-1" style={{ color: 'var(--app-text-secondary)' }}>Leave unchecked to authorize without a financial limit. Amounts are never converted between currencies.</p>
               </div>
               <div className="w-28">
                 <label className={label}>Currency</label>
@@ -337,6 +421,7 @@ export default function AuthorityGrantsSection({ organizationId, canManage, dire
             <div className="flex-1">
               <label className={label}>Expiry date (optional)</label>
               <input className={field} style={inputStyle} type="date" value={editor.validUntil} onChange={e => setEditor({ ...editor, validUntil: e.target.value })} />
+              <p className="text-xs mt-1" style={{ color: 'var(--app-text-secondary)' }}>After expiry the grant can no longer authorize new decisions; past authorizations are preserved.</p>
             </div>
           </div>
           <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>

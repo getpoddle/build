@@ -9,6 +9,7 @@ import { exportDecisionTrailToPDF } from '../lib/pdfExport';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
+import FeatureGuide from '../components/FeatureGuide';
 import DecisionEvidenceAttachments from '../components/DecisionEvidenceAttachments';
 import DecisionApprovalPanel from '../components/DecisionApprovalPanel';
 import { approverNameOrNull } from '../lib/approverIdentity';
@@ -2448,6 +2449,7 @@ export default function DecisionTrailPage({ onNavigate }: DecisionTrailPageProps
               <p className="text-sm mt-1" style={{ color: 'var(--app-text-secondary)' }}>
                 Every decision, traceable from question to outcome.
               </p>
+              <div className="mt-2 max-w-2xl"><FeatureGuide guideId="decision-trail" /></div>
             </div>
 
             {loading && (

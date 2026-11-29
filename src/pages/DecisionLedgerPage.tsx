@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import FeatureGuide from '../components/FeatureGuide';
 import { useAuth } from '../contexts/AuthContext';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 
@@ -61,7 +62,7 @@ export default function DecisionLedgerPage({ onNavigate }: { onNavigate: (page: 
   finally { setBusy(false); }
  }
  return <main className="min-h-screen p-4 sm:p-8 pb-28" style={{background:'var(--app-bg)',color:'var(--app-text-primary)'}}>
-  <div className="flex flex-wrap items-center justify-between gap-4 mb-6"><div><h1 className="text-2xl font-bold">Decision Ledger</h1><p style={{color:'var(--app-text-secondary)'}}>Your accessible decisions, regardless of where they originated.</p></div><button className="rounded-lg px-4 py-3 font-semibold" style={{background:'var(--signal)',color:'var(--app-bg)'}} onClick={()=>{setShow(!show);setMessage('');}} disabled={busy}>{show?'Close registration':'+ Register external decision'}</button></div>
+  <div className="flex flex-wrap items-center justify-between gap-4 mb-6"><div><h1 className="text-2xl font-bold">Decision Ledger</h1><p style={{color:'var(--app-text-secondary)'}}>Your accessible decisions, regardless of where they originated.</p><div className="mt-2 max-w-2xl"><FeatureGuide guideId="decision-ledger" /></div></div><button className="rounded-lg px-4 py-3 font-semibold" style={{background:'var(--signal)',color:'var(--app-bg)'}} onClick={()=>{setShow(!show);setMessage('');}} disabled={busy}>{show?'Close registration':'+ Register external decision'}</button></div>
   {show && <form onSubmit={register} className="space-y-3 rounded-xl border p-4 mb-6" style={fieldStyle}>
    <h2 className="font-semibold">Register external decision</h2><p className="text-sm">Creates a non-public workspace using your existing plan and trial limits. Source attribution is self-reported, not verified. The recommendation is recorded in the workspace description.</p>
    <label className="block">Decision scope<select className={field} style={fieldStyle} value={organizationId} disabled={busy} onChange={e=>setOrganizationId(e.target.value)}><option value="">Private decision</option>{(organizations.data || []).map(o=><option key={o.id} value={o.id}>{o.name} — Organization</option>)}</select></label>

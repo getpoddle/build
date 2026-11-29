@@ -10,6 +10,7 @@ import {
   type AssuranceStatus,
   type FindingCategory,
 } from '../lib/assurance';
+import FeatureGuide from '../components/FeatureGuide';
 const muted = { color: 'var(--app-text-secondary)' };
 const panel = 'panel p-4 sm:p-6';
 const control = 'w-full rounded-lg border px-3 py-2 text-sm';
@@ -81,6 +82,7 @@ export default function DecisionAssurancePage({ onNavigate }: { onNavigate: (pag
           calculated from recorded data and the Decision Policy Engine — none can be dismissed, and none are
           invented. Drafts and decisions awaiting approvers are reported as prerequisites, not violations.
         </p>
+        <div className="mt-2 max-w-2xl"><FeatureGuide guideId="decision-assurance" /></div>
       </header>
 
       <section className="grid grid-cols-2 lg:grid-cols-5 gap-3">

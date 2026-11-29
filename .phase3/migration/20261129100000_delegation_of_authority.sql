@@ -108,6 +108,18 @@ policy_id uuid NOT NULL,
 policy_version_number integer NOT NULL,
 decision_amount numeric,
 decision_currency text,
+-- Immutable grant snapshot (§3 of the brief): the exact authority conditions
+-- used when the decision was authorized. Later amendments to the grant can
+-- never retrospectively alter the meaning of a historical authorization.
+grant_version_id uuid,
+authority_title text NOT NULL DEFAULT '(unrecorded)',
+authority_scope text NOT NULL DEFAULT 'all',
+authority_categories text[] NOT NULL DEFAULT '{}',
+authority_financial_limit numeric,
+authority_financial_currency text,
+authority_valid_from timestamptz,
+authority_valid_until timestamptz,
+decision_version_id uuid,
 outcome text NOT NULL CHECK (outcome IN ('verified','failed')),
 verified_by uuid,
 created_at timestamptz NOT NULL DEFAULT now()
@@ -133,6 +145,14 @@ ON public.organization_authority_grants FOR INSERT
 TO authenticated
 WITH CHECK (
 public.get_organization_role(organization_id, auth.uid()) = 'owner'
+-- The grant recipient must already be a member of the same organization;
+-- authority can never be conferred on an outsider (brief §4).
+AND EXISTS (
+SELECT 1 FROM public.workspace_members wm
+JOIN public.workspaces w ON w.id = wm.workspace_id
+WHERE w.organization_id = organization_id
+AND wm.user_id = grantee_user_id
+)
 AND granted_by = auth.uid()
 );
 
@@ -181,7 +201,17 @@ financial_currency, valid_from, valid_until, updated_at)
 ON public.organization_authority_grants TO authenticated;
 
 -- 6. Helper: authority verification used by the evaluator and RPCs.
--- Returns jsonb: {valid boolean, reason_code text, message text, grant_id uuid}.
+-- Returns jsonb: {valid boolean, reason_code text, message text, grant_id uuid,
+-- plus the full immutable grant snapshot for the verification record}.
+--
+-- Corrected selection semantics (brief §2): EVERY candidate grant is evaluated
+-- against the COMPLETE set of decision requirements (scope, category, currency,
+-- ceiling) and the returned grant is a single grant that independently
+-- satisfies every applicable condition. A high-limit grant that fails category
+-- or scope can no longer mask a valid lower grant. Grants are still never
+-- combined: one grant must cover the whole decision on its own. Candidate
+-- order is deterministic (most independent authority first, then highest
+-- limit, soonest expiry, then id as a final tiebreaker).
 CREATE OR REPLACE FUNCTION public.verify_authority_grant(
 p_organization_id uuid,
 p_user_id uuid,
@@ -198,17 +228,19 @@ SET search_path = ''
 AS $function$
 DECLARE
 v_grant record;
-v_scope_ok boolean;
-v_category_ok boolean;
 v_amount numeric := p_amount;
-v_grant_currency text;
+v_norm_currency text := nullif(btrim(coalesce(p_currency, '')), '');
+v_candidate_count integer := 0;
+v_reason_code text := 'AUTHORITY_MISSING';
+v_reason_message text := 'No valid authority grant covers this decision for this approver.';
 BEGIN
 IF p_organization_id IS NULL OR p_user_id IS NULL THEN
 RETURN jsonb_build_object('valid', false, 'reason_code', 'AUTHORITY_INPUT_INVALID',
 'message', 'Authority verification requires an organization and a user.');
 END IF;
 
-SELECT * INTO v_grant
+FOR v_grant IN
+SELECT g.*
 FROM public.organization_authority_grants g
 WHERE g.organization_id = p_organization_id
 AND g.grantee_user_id = p_user_id
@@ -216,60 +248,85 @@ AND g.status = 'active'
 AND g.valid_from <= now()
 AND (g.valid_until IS NULL OR g.valid_until > now())
 ORDER BY
--- Highest single covering grant wins; grants never combine.
 CASE WHEN g.financial_limit IS NULL THEN 1 ELSE 0 END,
 g.financial_limit DESC NULLS LAST,
-g.valid_until ASC NULLS LAST
-LIMIT 1;
-
-IF NOT FOUND THEN
-RETURN jsonb_build_object('valid', false, 'reason_code', 'AUTHORITY_MISSING',
-'message', 'No valid authority grant covers this decision for this approver.');
-END IF;
+g.valid_until ASC NULLS LAST,
+g.id
+LOOP
+v_candidate_count := v_candidate_count + 1;
 
 -- Scope check
-v_scope_ok := v_grant.scope = 'all'
+IF NOT (
+v_grant.scope = 'all'
 OR (p_require_financial AND v_grant.scope = 'financial')
-OR (NOT p_require_financial AND v_grant.scope = 'non_financial');
-IF NOT v_scope_ok THEN
-RETURN jsonb_build_object('valid', false, 'reason_code', 'AUTHORITY_SCOPE_MISMATCH',
-'message', format('The authority grant "%s" covers %s decisions only.',
+OR (NOT p_require_financial AND v_grant.scope = 'non_financial')
+) THEN
+IF v_candidate_count = 1 THEN
+v_reason_code := 'AUTHORITY_SCOPE_MISMATCH';
+v_reason_message := format('The authority grant "%s" covers %s decisions only.',
 v_grant.authority_title,
-CASE v_grant.scope WHEN 'financial' THEN 'financial' WHEN 'non_financial' THEN 'non-financial' ELSE 'all' END));
+CASE v_grant.scope WHEN 'financial' THEN 'financial' WHEN 'non_financial' THEN 'non-financial' ELSE 'all' END);
+END IF;
+CONTINUE;
 END IF;
 
 -- Category check (empty array = all categories)
-v_category_ok := cardinality(v_grant.applicable_categories) = 0
-OR p_category = ANY (v_grant.applicable_categories);
-IF NOT v_category_ok THEN
-RETURN jsonb_build_object('valid', false, 'reason_code', 'AUTHORITY_CATEGORY_MISMATCH',
-'message', format('The authority grant "%s" does not cover the "%s" decision category.',
-v_grant.authority_title, coalesce(p_category, 'unspecified')));
+IF cardinality(v_grant.applicable_categories) > 0
+AND (p_category IS NULL OR p_category <> ALL (v_grant.applicable_categories)) THEN
+IF v_candidate_count = 1 THEN
+v_reason_code := 'AUTHORITY_CATEGORY_MISMATCH';
+v_reason_message := format('The authority grant "%s" does not cover the "%s" decision category.',
+v_grant.authority_title, coalesce(p_category, 'unspecified'));
+END IF;
+CONTINUE;
 END IF;
 
--- Financial ceiling: single grant must cover the amount on its own.
+-- Financial ceiling: the single grant must cover the amount on its own.
 IF v_grant.financial_limit IS NOT NULL THEN
-IF p_currency IS NULL OR upper(btrim(p_currency)) <> upper(btrim(v_grant.financial_currency)) THEN
-RETURN jsonb_build_object('valid', false, 'reason_code', 'AUTHORITY_CURRENCY_MISMATCH',
-'message', format('The authority grant "%s" has a limit in %s, but the decision currency differs. Currencies are never converted automatically.',
-v_grant.authority_title, v_grant.financial_currency));
+IF v_norm_currency IS NULL OR upper(btrim(v_norm_currency)) <> upper(btrim(v_grant.financial_currency)) THEN
+IF v_candidate_count = 1 THEN
+v_reason_code := 'AUTHORITY_CURRENCY_MISMATCH';
+v_reason_message := format('The authority grant "%s" has a limit in %s, but the decision currency differs. Currencies are never converted automatically.',
+v_grant.authority_title, v_grant.financial_currency);
+END IF;
+CONTINUE;
 END IF;
 IF v_amount IS NULL THEN
-RETURN jsonb_build_object('valid', false, 'reason_code', 'AUTHORITY_AMOUNT_MISSING',
-'message', format('The authority grant "%s" has a financial limit but the decision amount could not be determined.', v_grant.authority_title));
+IF v_candidate_count = 1 THEN
+v_reason_code := 'AUTHORITY_AMOUNT_MISSING';
+v_reason_message := format('The authority grant "%s" has a financial limit but the decision amount could not be determined. Record the financial commitment before authorization.', v_grant.authority_title);
+END IF;
+CONTINUE;
 END IF;
 IF v_amount > v_grant.financial_limit THEN
-RETURN jsonb_build_object('valid', false, 'reason_code', 'AUTHORITY_LIMIT_EXCEEDED',
-'message', format('The decision amount %s %s exceeds the authority limit of %s %s on grant "%s". Multiple grants cannot be combined.',
-v_amount, p_currency, v_grant.financial_limit, v_grant.financial_currency, v_grant.authority_title));
+IF v_candidate_count = 1 THEN
+v_reason_code := 'AUTHORITY_LIMIT_EXCEEDED';
+v_reason_message := format('The decision amount %s %s exceeds the authority limit of %s %s on grant "%s". Multiple grants cannot be combined.',
+v_amount, p_currency, v_grant.financial_limit, v_grant.financial_currency, v_grant.authority_title);
+END IF;
+CONTINUE;
 END IF;
 END IF;
 
+-- This single grant independently satisfies every applicable condition.
 RETURN jsonb_build_object('valid', true, 'reason_code', NULL, 'message', NULL,
 'grant_id', v_grant.id,
 'grant_title', v_grant.authority_title,
 'grant_limit', v_grant.financial_limit,
-'grant_currency', v_grant.financial_currency);
+'grant_currency', v_grant.financial_currency,
+'grant_scope', v_grant.scope,
+'grant_categories', to_jsonb(v_grant.applicable_categories),
+'grant_valid_from', v_grant.valid_from,
+'grant_valid_until', v_grant.valid_until);
+END LOOP;
+
+IF v_candidate_count = 0 THEN
+v_reason_code := 'AUTHORITY_MISSING';
+v_reason_message := 'No valid authority grant covers this decision for this approver.';
+END IF;
+
+RETURN jsonb_build_object('valid', false, 'reason_code', v_reason_code,
+'message', v_reason_message);
 END;
 $function$;
 

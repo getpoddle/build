@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 import { useAssuranceDataset } from '../hooks/useAssurance';
 import { FLAGS } from '../lib/featureFlags';
+import FeatureGuide from '../components/FeatureGuide';
 
 interface OverviewProps {
   onNavigate: (page: string, podId?: string, userId?: string, editMode?: boolean, initialTab?: string) => void;
@@ -127,6 +128,9 @@ export default function Overview({ onNavigate }: OverviewProps) {
           <h1 className="text-2xl font-bold tracking-tight" style={{ color: 'var(--app-text-primary)' }}>
             Good to see you{user ? '' : ''} — here is where your decisions stand.
           </h1>
+          <div className="mt-2 max-w-2xl">
+            <FeatureGuide guideId="overview" />
+          </div>
           <p className="text-sm mt-1" style={{ color: 'var(--app-text-secondary)' }}>
             Decisions requiring attention, pending approvals and recent activity across your authorized workspaces.
           </p>
@@ -219,7 +223,7 @@ export default function Overview({ onNavigate }: OverviewProps) {
             )}
           </div>
           {needsAttention.length === 0 ? (
-            <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>No decisions are waiting for approval right now.</p>
+            <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>No decisions are waiting for approval right now. When a decision is submitted for review, it appears here and in My approvals.</p>
           ) : (
             <ul className="space-y-2">
               {needsAttention.slice(0, 5).map(r => (

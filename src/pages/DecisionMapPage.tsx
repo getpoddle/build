@@ -1,5 +1,6 @@
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 import DecisionMapBoard from '../components/DecisionMap';
+import FeatureGuide from '../components/FeatureGuide';
 
 interface DecisionMapPageProps {
   onNavigate: (page: string, workspaceId?: string) => void;
@@ -20,6 +21,7 @@ export default function DecisionMapPage({ onNavigate }: DecisionMapPageProps) {
           <h1 className="display-heading text-2xl lg:text-3xl xl:text-4xl mb-1">
             Decision Map
           </h1>
+          <div className="max-w-2xl"><FeatureGuide guideId="decision-map" /></div>
         </div>
 
         {loading && (

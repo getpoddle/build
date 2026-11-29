@@ -147,11 +147,19 @@ USING ERRCODE='22023';
 END IF;
 INSERT INTO public.decision_authority_verifications
 (workspace_id, approval_cycle, approver_user_id, grant_id, policy_id, policy_version_number,
-decision_amount, decision_currency, outcome, verified_by)
+decision_amount, decision_currency,
+authority_title, authority_scope, authority_categories,
+authority_financial_limit, authority_financial_currency,
+authority_valid_from, authority_valid_until, decision_version_id, outcome, verified_by)
 SELECT p_workspace_id, v_cycle, v_auth_uuid,
 (v_auth_check->>'grant_id')::uuid, (ap->>'policy_id')::uuid, (ap->>'version_number')::int,
 (v_policy_result->>'financial_total')::numeric, v_policy_result->>'financial_currency',
-'verified', v_uid
+coalesce(v_auth_check->>'grant_title', '(unrecorded)'),
+coalesce(v_auth_check->>'grant_scope', 'all'),
+coalesce(v_auth_check->'grant_categories', '[]'::jsonb),
+(v_auth_check->>'grant_limit')::numeric, v_auth_check->>'grant_currency',
+(v_auth_check->>'grant_valid_from')::timestamptz, (v_auth_check->>'grant_valid_until')::timestamptz,
+v_version, 'verified', v_uid
 FROM pg_catalog.jsonb_array_elements(v_policy_result->'applied_policies') ap;
 END LOOP;
 END IF;
@@ -279,11 +287,19 @@ RAISE EXCEPTION 'Institutional authority verification failed: %', v_auth_check->
 END IF;
 INSERT INTO public.decision_authority_verifications
 (workspace_id, approval_cycle, approver_user_id, grant_id, policy_id, policy_version_number,
-decision_amount, decision_currency, outcome, verified_by)
+decision_amount, decision_currency,
+authority_title, authority_scope, authority_categories,
+authority_financial_limit, authority_financial_currency,
+authority_valid_from, authority_valid_until, decision_version_id, outcome, verified_by)
 SELECT p_workspace_id, v_lc.approval_cycle, v_uid,
 (v_auth_check->>'grant_id')::uuid, (ap->>'policy_id')::uuid, (ap->>'version_number')::int,
 (v_policy_result->>'financial_total')::numeric, v_policy_result->>'financial_currency',
-'verified', v_uid
+coalesce(v_auth_check->>'grant_title', '(unrecorded)'),
+coalesce(v_auth_check->>'grant_scope', 'all'),
+coalesce(v_auth_check->'grant_categories', '[]'::jsonb),
+(v_auth_check->>'grant_limit')::numeric, v_auth_check->>'grant_currency',
+(v_auth_check->>'grant_valid_from')::timestamptz, (v_auth_check->>'grant_valid_until')::timestamptz,
+v_lc.current_version_id, 'verified', v_uid
 FROM pg_catalog.jsonb_array_elements(v_policy_result->'applied_policies') ap;
 END IF;
 END IF;
@@ -574,11 +590,19 @@ LIMIT 1
 IF v_req_authority THEN
 INSERT INTO public.decision_authority_verifications
 (workspace_id, approval_cycle, approver_user_id, grant_id, policy_id, policy_version_number,
-decision_amount, decision_currency, outcome, verified_by)
+decision_amount, decision_currency,
+authority_title, authority_scope, authority_categories,
+authority_financial_limit, authority_financial_currency,
+authority_valid_from, authority_valid_until, decision_version_id, outcome, verified_by)
 SELECT p_workspace_id, v_new_cycle, p_approver_user_id,
 (v_auth_check->>'grant_id')::uuid, (ap->>'policy_id')::uuid, (ap->>'version_number')::int,
 (v_policy_result->>'financial_total')::numeric, v_policy_result->>'financial_currency',
-'verified', v_uid
+coalesce(v_auth_check->>'grant_title', '(unrecorded)'),
+coalesce(v_auth_check->>'grant_scope', 'all'),
+coalesce(v_auth_check->'grant_categories', '[]'::jsonb),
+(v_auth_check->>'grant_limit')::numeric, v_auth_check->>'grant_currency',
+(v_auth_check->>'grant_valid_from')::timestamptz, (v_auth_check->>'grant_valid_until')::timestamptz,
+v_version_id, 'verified', v_uid
 FROM pg_catalog.jsonb_array_elements(v_policy_result->'applied_policies') ap;
 END IF;
 END IF;
@@ -672,11 +696,19 @@ RAISE EXCEPTION 'Institutional authority verification failed: %', v_auth_check->
 END IF;
 INSERT INTO public.decision_authority_verifications
 (workspace_id, approval_cycle, approver_user_id, grant_id, policy_id, policy_version_number,
-decision_amount, decision_currency, outcome, verified_by)
+decision_amount, decision_currency,
+authority_title, authority_scope, authority_categories,
+authority_financial_limit, authority_financial_currency,
+authority_valid_from, authority_valid_until, decision_version_id, outcome, verified_by)
 SELECT p_workspace_id, v_lc.approval_cycle, v_uid,
 (v_auth_check->>'grant_id')::uuid, (ap->>'policy_id')::uuid, (ap->>'version_number')::int,
 (v_policy_result->>'financial_total')::numeric, v_policy_result->>'financial_currency',
-'verified', v_uid
+coalesce(v_auth_check->>'grant_title', '(unrecorded)'),
+coalesce(v_auth_check->>'grant_scope', 'all'),
+coalesce(v_auth_check->'grant_categories', '[]'::jsonb),
+(v_auth_check->>'grant_limit')::numeric, v_auth_check->>'grant_currency',
+(v_auth_check->>'grant_valid_from')::timestamptz, (v_auth_check->>'grant_valid_until')::timestamptz,
+v_lc.current_version_id, 'verified', v_uid
 FROM pg_catalog.jsonb_array_elements(v_policy_result->'applied_policies') ap;
 END IF;
 END IF;
