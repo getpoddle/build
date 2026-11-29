@@ -273,10 +273,13 @@ RETURN jsonb_build_object('valid', true, 'reason_code', NULL, 'message', NULL,
 END;
 $function$;
 
+-- Internal helper only: it returns grant titles, limits and currencies, so it
+-- must not be callable by clients (cross-tenant probing). The approval RPCs
+-- invoke it as SECURITY DEFINER (function owner), which needs no client grant.
 REVOKE EXECUTE ON FUNCTION public.verify_authority_grant(uuid, uuid, text, numeric, text, boolean)
-FROM PUBLIC, anon;
+FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.verify_authority_grant(uuid, uuid, text, numeric, text, boolean)
-TO authenticated, service_role;
+TO service_role;
 
 -- 7. Server-side revocation RPC.
 -- The revoking actor is ALWAYS auth.uid(); clients cannot supply identity.
