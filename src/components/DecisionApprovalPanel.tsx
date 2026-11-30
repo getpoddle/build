@@ -523,7 +523,7 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
               </button>
             </div>
           )}
-          {approvers.length > 1 && (
+          {approvers.length >= 2 && (
             <div className="space-y-2 p-3 rounded-lg" style={{border:'1px solid var(--app-border)'}}>
               <label className="flex items-center gap-2 text-sm font-semibold">
                 <input type="checkbox" checked={multiEnabled} onChange={e=>setMultiEnabled(e.target.checked)} />
@@ -586,15 +586,26 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
               </>}
             </div>
           )}
-          {approvers.length > 0 && !multiEnabled && (
-            <button
-              onClick={() => runAction('submit', { approver: selectedApprover, note })}
-              disabled={busy || !selectedApprover || (isResubmission && !note.trim())}
-              className="btn-primary flex items-center gap-1.5"
-            >
-              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              {isResubmission ? 'Resubmit for Approval' : 'Submit for Approval'}
-            </button>
+          {approvers.length > 0 && !(approvers.length >= 2 && multiEnabled) && (
+            <>
+              <button
+                onClick={() => {
+                  if (!selectedApprover && approvers.length === 1) setSelectedApprover(approvers[0].user_id);
+                  runAction('submit', { approver: selectedApprover || approvers[0]?.user_id || null, note });
+                }}
+                disabled={busy || !selectedApprover || (isResubmission && !note.trim())}
+                className="btn-primary flex items-center gap-1.5"
+              >
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                {isResubmission ? 'Resubmit for Approval' : 'Submit for Approval'}
+              </button>
+              {!selectedApprover && <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>Select an approver above to enable submission.</p>}
+            </>
+          )}
+          {approvers.length === 0 && !soloOwnerEligible && (
+            <p className="text-sm" role="status" style={{ color: 'var(--app-text-secondary)' }}>
+              Submission is unavailable because no eligible approver exists yet. Ask a workspace owner or admin to join this workspace or promote an existing member — then return here to submit.
+            </p>
           )}
         </div>
       )}
