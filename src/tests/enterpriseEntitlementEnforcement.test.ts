@@ -140,8 +140,12 @@ describe('Edge functions — entitlement gates', () => {
     expect(CREATE_WS).toContain('console.error("enterprise_check_workspace_slot error:"');
   });
 
-  it('AI chat consumes an enterprise session and gates War Room capability', () => {
-    expect(AI_CHAT).toContain('"enterprise_consume_ai_session"');
+  it('AI chat reserves an enterprise session atomically and gates War Room capability', () => {
+    // Phase 2B.1: reservation before spend, finalized or reconciled after.
+    expect(AI_CHAT).toContain('"enterprise_reserve_ai_session"');
+    expect(AI_CHAT).toContain('"enterprise_finalize_ai_consumption"');
+    expect(AI_CHAT).toContain('"enterprise_reconcile_ai_consumption"');
+    expect(AI_CHAT).not.toContain('"enterprise_consume_ai_session"');
     expect(AI_CHAT).toContain('AI_ALLOWANCE_REACHED');
     expect(AI_CHAT).toContain('"enterprise_has_capability"');
     expect(AI_CHAT).toContain('CAPABILITY_NOT_LICENSED');

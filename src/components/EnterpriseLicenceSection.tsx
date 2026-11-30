@@ -26,6 +26,23 @@ interface EntitlementSummary {
   violations?: Array<{ limit?: string; used?: number; limit_value?: number }>;
 }
 
+interface AiUsageSummary {
+  error?: string;
+  period_start?: string;
+  ai_session_limit?: number | null;
+  ai_sessions_used?: number | null;
+  by_operation?: Record<string, number>;
+  outcomes?: Record<string, number>;
+}
+
+const AI_OPERATION_LABELS: Record<string, string> = {
+  war_room_chat: 'War Room sessions',
+  war_room_synthesis: 'Synthesis reports',
+  voice_transcription: 'Voice transcriptions',
+  live_deliberation: 'Live deliberation steps',
+  quick_analysis: 'Quick analyses',
+};
+
 const LICENCE_TYPE_LABELS: Record<string, string> = {
   paid_pilot: 'Paid pilot licence',
   full: 'Full enterprise licence',
@@ -58,6 +75,7 @@ function formatDate(d: string | null | undefined): string {
 
 export default function EnterpriseLicenceSection({ organizationId }: { organizationId: string }) {
   const [entitlement, setEntitlement] = useState<EntitlementSummary | null>(null);
+  const [aiUsage, setAiUsage] = useState<AiUsageSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
@@ -65,11 +83,14 @@ export default function EnterpriseLicenceSection({ organizationId }: { organizat
     setLoading(true);
     setLoadError(false);
     try {
-      const { data, error } = await supabase.rpc('get_organization_entitlement_summary', {
-        p_organization_id: organizationId,
-      });
-      if (error) throw error;
-      setEntitlement((Array.isArray(data) ? data[0] : data) as EntitlementSummary | null);
+      const [entRes, aiRes] = await Promise.all([
+        supabase.rpc('get_organization_entitlement_summary', { p_organization_id: organizationId }),
+        supabase.rpc('get_organization_ai_usage_summary', { p_organization_id: organizationId }),
+      ]);
+      if (entRes.error) throw entRes.error;
+      setEntitlement((Array.isArray(entRes.data) ? entRes.data[0] : entRes.data) as EntitlementSummary | null);
+      // Non-critical: an error here just hides the per-operation breakdown.
+      if (!aiRes.error) setAiUsage((Array.isArray(aiRes.data) ? aiRes.data[0] : aiRes.data) as AiUsageSummary | null);
     } catch {
       setLoadError(true);
     } finally {
@@ -172,6 +193,17 @@ export default function EnterpriseLicenceSection({ organizationId }: { organizat
           {usage.reserved_seats} seat{usage.reserved_seats === 1 ? '' : 's'} reserved by pending invitations.
         </p>
       ) : null}
+
+      {aiUsage && !aiUsage.error && aiUsage.by_operation && Object.keys(aiUsage.by_operation).length > 0 && (
+        <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--app-border)' }}>
+          <p className="text-[11px] font-semibold uppercase tracking-wide mb-1.5" style={{ color: 'var(--app-text-secondary)' }}>
+            This month's AI activity
+          </p>
+          <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
+            {Object.entries(aiUsage.by_operation).map(([op, n]) => `${AI_OPERATION_LABELS[op] ?? op}: ${n}`).join(' · ')}
+          </p>
+        </div>
+      )}
 
       {violations.length > 0 && (
         <div className="mt-3 p-3 flex items-start gap-2" style={{ background: 'rgba(239,68,68,0.05)', border: '1px solid rgba(239,68,68,0.25)' }}>

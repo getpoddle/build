@@ -307,7 +307,7 @@ BEGIN
   IF p_organization_id IS NULL THEN
     RETURN jsonb_build_object('status', 'none', 'source', 'no_organization');
   END IF;
-  SELECT get_organization_role(p_organization_id, v_uid) INTO v_role;
+  SELECT public.get_organization_role(p_organization_id, v_uid) INTO v_role;
   IF NOT (
     v_role IN ('owner','admin')
     OR EXISTS (SELECT 1 FROM public.admins WHERE admins.id = v_uid)

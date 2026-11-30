@@ -194,6 +194,49 @@ function usagePercent(used: number | undefined, limit: number | null | undefined
   return Math.round((used / limit) * 100);
 }
 
+interface AiConsumptionAdmin {
+  period_start?: string;
+  by_operation?: Record<string, { calls?: number; finalized?: number; reserved?: number; released?: number; failed_pre_cost?: number; failed_post_cost?: number; input_tokens?: number; output_tokens?: number; estimated_cost_usd?: number }>;
+  by_model?: Record<string, { calls?: number; input_tokens?: number; output_tokens?: number; estimated_cost_usd?: number }>;
+  by_workspace?: Record<string, { calls?: number; estimated_cost_usd?: number }>;
+  by_organization?: Array<{ organization_id?: string; calls?: number; input_tokens?: number; output_tokens?: number; estimated_cost_usd?: number }>;
+  outcomes?: Record<string, number>;
+  infrastructure_failures?: number;
+  estimated_total_cost_usd?: number;
+}
+
+const AI_OPERATION_LABELS: Record<string, string> = {
+  war_room_chat: 'War Room chat',
+  war_room_synthesis: 'War Room synthesis',
+  voice_transcription: 'Voice transcription',
+  live_deliberation: 'Live deliberation',
+  quick_analysis: 'Quick analysis',
+};
+
+const AI_OUTCOME_LABELS: Record<string, string> = {
+  reserved: 'In flight',
+  finalized: 'Completed',
+  released: 'Released (never ran)',
+  failed_pre_cost: 'Failed before provider',
+  failed_post_cost: 'Failed after provider',
+};
+
+function formatUsd(n: number | undefined | null): string {
+  if (n === undefined || n === null) return '—';
+  const v = Number(n);
+  if (Number.isNaN(v)) return '—';
+  return v < 0.01 && v > 0 ? v.toFixed(4) : v.toFixed(2);
+}
+
+function formatTokens(n: number | undefined | null): string {
+  if (n === undefined || n === null) return '0';
+  const v = Number(n);
+  if (Number.isNaN(v)) return '0';
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`;
+  return String(v);
+}
+
 function label<T extends string>(opts: { value: T; label: string }[], v: T | string | null | undefined): string {
   return opts.find(o => o.value === v)?.label ?? String(v ?? '—');
 }
@@ -221,6 +264,7 @@ export default function EnterpriseCommercial() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [tab, setTab] = useState<'accounts' | 'contracts' | 'licences' | 'entitlements' | 'audit'>('accounts');
   const [entitlements, setEntitlements] = useState<EntitlementRow[]>([]);
+  const [aiConsumption, setAiConsumption] = useState<AiConsumptionAdmin | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
@@ -248,7 +292,7 @@ export default function EnterpriseCommercial() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [accRes, conRes, licRes, audRes, enqRes, orgRes, admRes, entRes] = await Promise.all([
+      const [accRes, conRes, licRes, audRes, enqRes, orgRes, admRes, entRes, aiRes] = await Promise.all([
         supabase.from('enterprise_accounts').select('*').order('created_at', { ascending: false }),
         supabase.from('enterprise_contracts').select('*').order('created_at', { ascending: false }),
         supabase.from('enterprise_licences').select('*').order('created_at', { ascending: false }),
@@ -257,6 +301,7 @@ export default function EnterpriseCommercial() {
         supabase.rpc('list_organizations_admin'),
         supabase.from('admins').select('id, email').order('email'),
         supabase.rpc('list_enterprise_entitlements_admin'),
+        supabase.rpc('get_enterprise_ai_consumption_admin'),
       ]);
       if (accRes.error) throw accRes.error;
       if (conRes.error) throw conRes.error;
@@ -268,6 +313,7 @@ export default function EnterpriseCommercial() {
       setLicences((licRes.data ?? []) as EnterpriseLicence[]);
       setAudit((audRes.data ?? []) as AuditEntry[]);
       setEntitlements((entRes.data ?? []) as EntitlementRow[]);
+      if (!aiRes.error) setAiConsumption((aiRes.data ?? null) as AiConsumptionAdmin | null);
       if (!enqRes.error) setEnquiries((enqRes.data ?? []) as EnquiryRef[]);
       if (!orgRes.error) setOrgs((orgRes.data ?? []) as OrgOption[]);
       if (!admRes.error) setAdmins((admRes.data ?? []) as AdminOption[]);
@@ -507,6 +553,80 @@ export default function EnterpriseCommercial() {
   const licencesFor = (accountId: string) => licences.filter(l => l.account_id === accountId);
 
   // ── Sub-renderers ──
+
+  function renderAiConsumption() {
+    if (!aiConsumption) return null;
+    const ops = Object.entries(aiConsumption.by_operation ?? {});
+    const models = Object.entries(aiConsumption.by_model ?? {});
+    const outcomes = Object.entries(aiConsumption.outcomes ?? {});
+    return (
+      <div className="mt-6 rounded-xl border border-slate-200 bg-white p-4">
+        <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+          <p className="text-sm font-bold text-slate-900">AI consumption — {aiConsumption.period_start ?? 'current period'}</p>
+          <p className="text-xs text-slate-500">
+            Estimated provider cost: <span className="font-bold text-slate-700">${formatUsd(aiConsumption.estimated_total_cost_usd)}</span>
+            <span className="text-slate-400"> (internal only — never shown to customers)</span>
+          </p>
+        </div>
+
+        {aiConsumption.infrastructure_failures !== undefined && aiConsumption.infrastructure_failures > 0 && (
+          <div className="mb-3 rounded-lg p-3" style={{ background: 'rgba(239,68,68,0.05)', border: '1px solid rgba(239,68,68,0.25)' }}>
+            <p className="text-xs font-bold uppercase tracking-wide text-red-700 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5" /> Infrastructure failure events this period: {aiConsumption.infrastructure_failures}
+            </p>
+            <p className="text-xs text-red-600 mt-0.5">Affected users received a retryable message; no unbounded provider spend occurred.</p>
+          </div>
+        )}
+
+        {ops.length === 0 && models.length === 0 ? (
+          <p className="text-sm text-slate-500">No AI consumption recorded yet for this period.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-slate-400 uppercase tracking-wide">
+                  <th className="py-1.5 pr-4 font-semibold">Operation</th>
+                  <th className="py-1.5 pr-4 font-semibold">Calls</th>
+                  <th className="py-1.5 pr-4 font-semibold">Completed</th>
+                  <th className="py-1.5 pr-4 font-semibold">Released</th>
+                  <th className="py-1.5 pr-4 font-semibold">Failed pre-cost</th>
+                  <th className="py-1.5 pr-4 font-semibold">Failed post-cost</th>
+                  <th className="py-1.5 pr-4 font-semibold">Tokens (in / out)</th>
+                  <th className="py-1.5 pr-4 font-semibold">Est. cost</th>
+                </tr>
+              </thead>
+              <tbody className="text-slate-700">
+                {ops.map(([op, d]) => (
+                  <tr key={op} className="border-t border-slate-100">
+                    <td className="py-1.5 pr-4 font-semibold">{AI_OPERATION_LABELS[op] ?? op}</td>
+                    <td className="py-1.5 pr-4">{d.calls ?? 0}</td>
+                    <td className="py-1.5 pr-4">{d.finalized ?? 0}</td>
+                    <td className="py-1.5 pr-4">{d.released ?? 0}</td>
+                    <td className="py-1.5 pr-4">{d.failed_pre_cost ?? 0}</td>
+                    <td className="py-1.5 pr-4">{d.failed_post_cost ?? 0}</td>
+                    <td className="py-1.5 pr-4">{formatTokens(d.input_tokens)} / {formatTokens(d.output_tokens)}</td>
+                    <td className="py-1.5 pr-4">${formatUsd(d.estimated_cost_usd)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {models.length > 0 && (
+          <p className="text-xs text-slate-500 mt-3">
+            Models this period: {models.map(([m, d]) => `${m} (${d.calls ?? 0} calls, ${formatTokens(d.input_tokens)}/${formatTokens(d.output_tokens)} tokens, ${formatUsd(d.estimated_cost_usd)})`).join(' · ')}
+          </p>
+        )}
+
+        {outcomes.length > 0 && (
+          <p className="text-xs text-slate-500 mt-1.5">
+            Outcomes: {outcomes.map(([o, n]) => `${AI_OUTCOME_LABELS[o] ?? o}: ${n}`).join(' · ')}
+          </p>
+        )}
+      </div>
+    );
+  }
 
   function renderContractEditor(acc: EnterpriseAccount) {
     if (!contractDraft || contractDraft.account_id !== acc.id) return null;
@@ -1134,7 +1254,8 @@ export default function EnterpriseCommercial() {
             </div>
           )
         ) : tab === 'entitlements' ? (
-          entitlements.length === 0 ? (
+          <>
+          {entitlements.length === 0 ? (
             <p className="text-sm text-slate-500 text-center py-8">No licensed organizations yet. Provision and activate a licence to see entitlements here.</p>
           ) : (
             <div className="space-y-3">
@@ -1234,7 +1355,9 @@ export default function EnterpriseCommercial() {
               })}
               <p className="text-xs text-slate-400">Licence changes are made on the Licences tab and are recorded in the commercial audit trail.</p>
             </div>
-          )
+          )}
+          {renderAiConsumption()}
+          </>
         ) : (
           audit.length === 0 ? (
             <p className="text-sm text-slate-500 text-center py-8">No commercial activity recorded yet.</p>

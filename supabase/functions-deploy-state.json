@@ -39,7 +39,7 @@
     },
     "create-workspace": {
       "hasChanged": false,
-      "hash": "212f453c74321e3674e6099dda8ce7c9056661d2aeed496963ef5d4555807662"
+      "hash": "f03c08e929d6ae0162239f3f1147963a82fbdb3eafb47171fd18f5d3681b9699"
     },
     "extract-document": {
       "hasChanged": false,
@@ -155,15 +155,15 @@
     },
     "transcribe-audio": {
       "hasChanged": false,
-      "hash": "f3187075f02942f1df316d2e2f4959cc0630cab673d7a41a9d338acae44e5e51"
+      "hash": "eb5c0ae68a523ca85411187591e670344c54add3c955162393cdd0dcb0ab7ba1"
     },
     "workspace-ai-chat": {
       "hasChanged": false,
-      "hash": "840bbabc75b4e97c1bd3dda054e8e48a304edf5875550a7985b2515f88a6b1e696b46cfa4a4a81c0f3cf996acdb3cd82afc018e4c62d8a82f0dfefd57c9ece49"
+      "hash": "f4ee6c6b5ea9f0eb24664eb887258b32fdf0f9bacdca127af8be5ea5486d60f296b46cfa4a4a81c0f3cf996acdb3cd82afc018e4c62d8a82f0dfefd57c9ece49"
     },
     "workspace-synthesize": {
       "hasChanged": false,
-      "hash": "c7cc88876377fd8e312c84a84942706eb1b463e41710d131143e17bfc57a5a2296b46cfa4a4a81c0f3cf996acdb3cd82afc018e4c62d8a82f0dfefd57c9ece49"
+      "hash": "3577216d74cd565762b235fd3b841d23157b3a94ddd1b144bd19d8e00801c32a96b46cfa4a4a81c0f3cf996acdb3cd82afc018e4c62d8a82f0dfefd57c9ece49"
     },
     "workspace-usage": {
       "hasChanged": false,

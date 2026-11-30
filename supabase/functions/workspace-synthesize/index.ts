@@ -67,8 +67,8 @@ Deno.serve(async (req: Request) => {
 
     // Fetch workspace, messages, the previous synthesis, and the user's prior
     // workspace memory summaries in parallel
-    const [wsRes, msgsRes, prevSynthRes, priorMemoryRes] = await Promise.all([
-      service.from("workspaces").select("name, topic, description").eq("id", workspace_id).maybeSingle(),
+    const [wsRes, msgsRes, prevSynthRes, priorMemoryRes, wsOrgRes] = await Promise.all([
+      service.from("workspaces").select("name, topic, description, organization_id").eq("id", workspace_id).maybeSingle(),
       service.from("workspace_messages").select("role, content, agent_name, agent_role, created_at").eq("workspace_id", workspace_id).order("created_at", { ascending: true }).limit(200),
       service.from("workspace_synthesis")
         .select("open_questions, conflict_zones, blind_spots, action_items, generated_at")
@@ -79,7 +79,69 @@ Deno.serve(async (req: Request) => {
         .eq("user_id", user.id)
         .order("created_at", { ascending: false })
         .limit(5),
+      service.from("workspaces").select("organization_id").eq("id", workspace_id).maybeSingle(),
     ]);
+
+    // ── Enterprise metering (Phase 2B.1): synthesis is billable provider work
+    // paid for by the triggering chat turn's allowance unit — it is recorded
+    // in the ledger WITHOUT consuming another session unit. If the licence
+    // capability check cannot be verified (infrastructure failure), a
+    // user-initiated synthesis is refused with a retryable message rather
+    // than running unbounded billable work. Historical synthesis records
+    // remain readable — nothing here gates reads.
+    const wsOrganizationId = ((wsOrgRes.data as { organization_id: string | null } | null)?.organization_id) || null;
+    if (wsOrganizationId && !isInternalCall) {
+      const { data: warRoomAllowed, error: capErr } = await service.rpc("enterprise_has_capability", {
+        p_organization_id: wsOrganizationId,
+        p_capability: "war_room",
+      });
+      if (capErr) {
+        await service.rpc("enterprise_record_infrastructure_failure", {
+          p_organization_id: wsOrganizationId,
+          p_operation_type: "war_room_synthesis",
+          p_detail: `capability check error: ${capErr.message}`,
+        });
+        return new Response(JSON.stringify({
+          error: "We could not verify your organization's AI allowance due to a temporary issue. Please try again in a few moments.",
+          errorCode: "ENTITLEMENT_SERVICE_UNAVAILABLE",
+          retryable: true,
+        }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      if (warRoomAllowed === false) {
+        return new Response(JSON.stringify({
+          error: "War Room is not included in your organization's current licence. Contact Enterprise Sales to enable it.",
+          errorCode: "CAPABILITY_NOT_LICENSED",
+          capability: "war_room",
+          contactEnterpriseSales: true,
+        }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+    }
+    // Idempotent ledger key: one row per workspace per synthesis cycle.
+    const synthLedgerKey = `synth-${workspace_id}-${Date.now()}`;
+    const recordSynthLedger = (outcome: "finalized" | "failed_pre_cost" | "failed_post_cost", provider?: string | null, model?: string | null, usage?: { prompt_tokens?: number; completion_tokens?: number } | null, httpStatus?: number) => {
+      if (!wsOrganizationId) return;
+      const inTok = usage?.prompt_tokens ?? null;
+      const outTok = usage?.completion_tokens ?? null;
+      // Estimated provider cost is computed server-side only and never
+      // exposed to customers (mirrors _shared/posthogLogging.ts pricing).
+      const estCost = inTok !== null && outTok !== null
+        ? Number(((inTok / 1_000_000) * 1.25 + (outTok / 1_000_000) * 10).toFixed(6))
+        : null;
+      service.rpc("enterprise_record_ai_consumption_system", {
+        p_organization_id: wsOrganizationId,
+        p_workspace_id: workspace_id,
+        p_user_id: user.id,
+        p_operation_type: "war_room_synthesis",
+        p_provider: provider ?? "openai",
+        p_model: model ?? "gpt-4.1",
+        p_input_tokens: inTok,
+        p_output_tokens: outTok,
+        p_session_id: null,
+        p_estimated_cost_usd: estCost,
+        p_outcome: outcome,
+        p_reservation_key: synthLedgerKey,
+      }).then(() => {}, () => {});
+    };
 
     const workspace = wsRes.data;
     const messages = msgsRes.data || [];
@@ -767,6 +829,7 @@ Return ONLY valid JSON in this exact shape, no markdown:
     } catch (fetchErr) {
       const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
       console.error("Synthesis fetch failed:", fetchErr);
+      recordSynthLedger("failed_pre_cost");
       return new Response(JSON.stringify({ error: "Synthesis AI request failed" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
@@ -774,6 +837,7 @@ Return ONLY valid JSON in this exact shape, no markdown:
       const err = await openAiRes.text();
       logAiOpenAICall({ distinctId: user!.id, workspaceId: workspace_id, functionName: "workspace-synthesize", callSite: "main_synthesis", model: "gpt-4.1", maxCompletionTokens: 8000, jsonMode: true, latencyMs: Date.now() - synthStartedAt, status: "errored", httpStatus: openAiRes.status });
       console.error("OpenAI error:", openAiRes.status, err);
+      recordSynthLedger("failed_post_cost");
       return new Response(JSON.stringify({ error: "AI synthesis failed" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
@@ -787,8 +851,12 @@ Return ONLY valid JSON in this exact shape, no markdown:
       synthesis = JSON.parse(rawContent);
     } catch {
       console.error("Failed to parse synthesis JSON (finish_reason:", finishReason + "):", rawContent.slice(0, 500));
+      recordSynthLedger("failed_post_cost", "openai", "gpt-4.1", openAiJson.usage, openAiRes.status);
       return new Response(JSON.stringify({ error: "Failed to parse synthesis" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
+    // Provider work completed — record token-level ledger row (no allowance
+    // unit consumed; synthesis is covered by the triggering chat turn).
+    recordSynthLedger("finalized", "openai", "gpt-4.1", openAiJson.usage, openAiRes.status);
 
     // Merge dedicated action items into synthesis (overrides whatever the main call produced)
     if (actionItemsRes && actionItemsRes.ok) {

@@ -582,6 +582,14 @@ Deno.serve(async (req: Request) => {
   }
   console.log("workspace-ai-chat: request received, body length:", rawBody?.length ?? 0);
 
+  // Hoisted so the outer error handler can reconcile an in-flight enterprise
+  // reservation when the turn fails after metering.
+  let enterpriseReservationId: string | null = null;
+  // True once any provider request has been issued: after this, a failure is
+  // post-cost (tokens may genuinely have been spent) and the allowance must
+  // NOT be released.
+  let providerContacted = false;
+
   try {
     let currentStage = "init";
     const authHeader = req.headers.get("Authorization");
@@ -870,24 +878,45 @@ Deno.serve(async (req: Request) => {
 
     // Enterprise AI allowance — enforced before any token is spent for
     // workspaces linked to a licensed organization. One metered session per
-    // completed assistant response; the idempotency key makes client retries
-    // count once. Metering infrastructure errors fail open (over-delivery is
-    // a commercial, not security, risk) and are logged for monitoring.
+    // completed assistant response. An atomic RESERVATION is taken before any
+    // provider call (the client's idempotency key makes retries count once);
+    // the reservation is finalized with the actual provider token usage or
+    // reconciled on failure. If metering cannot be verified the operation is
+    // NOT initiated (fail-closed for billable work): the user gets a
+    // retryable message and platform admins receive a deduplicated alert.
+    // Reading historical messages, decisions and evidence is never gated.
     const wsOrganizationId = (wsRow?.organization_id as string | null) || null;
     if (wsOrganizationId) {
-      const { data: consumeResult, error: entConsumeErr } = await service.rpc(
-        "enterprise_consume_ai_session",
+      const idemKey = (typeof idempotency_key === "string" && idempotency_key.trim().length > 0)
+        ? `war-room-${idempotency_key}`
+        : `war-room-${workspace_id}-${crypto.randomUUID()}`;
+      const { data: reserveResult, error: entReserveErr } = await service.rpc(
+        "enterprise_reserve_ai_session",
         {
           p_organization_id: wsOrganizationId,
           p_workspace_id: workspace_id,
           p_user_id: user.id,
-          p_idempotency_key: `ai-${workspace_id}-${crypto.randomUUID()}`,
+          p_operation_type: "war_room_chat",
+          p_idempotency_key: idemKey,
         }
       );
-      if (entConsumeErr) {
-        console.error("enterprise_consume_ai_session error:", entConsumeErr.message);
-      } else if (consumeResult && !consumeResult.allowed) {
-        const reason = consumeResult.reason as string;
+      if (entReserveErr || !reserveResult) {
+        // Fail-closed: never start an unbounded billable operation when the
+        // allowance cannot be verified.
+        console.error("enterprise_reserve_ai_session error:", entReserveErr?.message);
+        await service.rpc("enterprise_record_infrastructure_failure", {
+          p_organization_id: wsOrganizationId,
+          p_operation_type: "war_room_chat",
+          p_detail: `reservation error: ${entReserveErr?.message ?? "no result"}`,
+        });
+        return new Response(JSON.stringify({
+          error: "We could not verify your organization's AI allowance due to a temporary issue. Please try again in a few moments.",
+          errorCode: "ENTITLEMENT_SERVICE_UNAVAILABLE",
+          retryable: true,
+        }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      if (reserveResult && !reserveResult.allowed) {
+        const reason = reserveResult.reason as string;
         const blocked =
           reason === "ai_session_limit_reached" ||
           reason === "no_active_licence";
@@ -899,11 +928,13 @@ Deno.serve(async (req: Request) => {
                 : "This workspace's organization licence is not currently active. Contact your organization administrator.",
             errorCode: reason === "ai_session_limit_reached" ? "AI_ALLOWANCE_REACHED" : "LICENCE_INACTIVE",
             contactEnterpriseSales: true,
-            used: consumeResult.used ?? null,
-            limit: consumeResult.limit_value ?? null,
+            used: reserveResult.used ?? null,
+            limit: reserveResult.limit_value ?? null,
           }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
         }
       }
+
+      enterpriseReservationId = (reserveResult.reservation_id as string) ?? null;
 
       // War Room access is a contracted capability when the licence
       // configures an explicit capability list.
@@ -912,6 +943,11 @@ Deno.serve(async (req: Request) => {
         p_capability: "war_room",
       });
       if (warRoomAllowed === false) {
+        // Reservation released: no provider call will be made.
+        await service.rpc("enterprise_reconcile_ai_consumption", {
+          p_reservation_id: enterpriseReservationId,
+          p_outcome: "released",
+        });
         return new Response(JSON.stringify({
           error: "War Room is not included in your organization's current licence. Contact Enterprise Sales to enable it.",
           errorCode: "CAPABILITY_NOT_LICENSED",
@@ -923,6 +959,13 @@ Deno.serve(async (req: Request) => {
 
     const openAiKey = Deno.env.get("OPENAI_API_KEY");
     if (!openAiKey && !Deno.env.get("ANTHROPIC_API_KEY")) {
+      // No provider configured: release the reservation — nothing was consumed.
+      if (enterpriseReservationId) {
+        await service.rpc("enterprise_reconcile_ai_consumption", {
+          p_reservation_id: enterpriseReservationId,
+          p_outcome: "released",
+        });
+      }
       return new Response(JSON.stringify({ error: "AI service not configured" }), {
         status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -1192,6 +1235,7 @@ Include 2-5 figures (quantitative values from your analysis) and 2-6 categories 
 
       async function attempt(): Promise<{ content: string; figures: AgentFigures | null; rawContent: string }> {
         const r1StartedAt = Date.now();
+        providerContacted = true;
         const res = await warRoomAiFetch("https://api.openai.com/v1/chat/completions", {
           method: "POST",
           headers: { "Authorization": `Bearer ${openAiKey}`, "Content-Type": "application/json" },
@@ -1272,6 +1316,14 @@ Include 2-5 figures (quantitative values from your analysis) and 2-6 categories 
 
     if (agentResponses.length === 0) {
       console.error("All Round 1 agents failed; no agent messages generated", selectedRoles);
+      // Provider requests were issued (and may have spent tokens before
+      // failing) — reconcile as post-cost, never release.
+      if (enterpriseReservationId) {
+        await service.rpc("enterprise_reconcile_ai_consumption", {
+          p_reservation_id: enterpriseReservationId,
+          p_outcome: "failed_post_cost",
+        });
+      }
       return new Response(JSON.stringify({
         error: "All AI agents failed to respond. Check the Edge Function logs for Anthropic API errors, model access, credits, or rate limits.",
         code: "ALL_AGENTS_FAILED",
@@ -1311,6 +1363,7 @@ Respond in 300-400 words. Be direct and specific. No hedging, and no reflexive d
 
       async function attempt(): Promise<string> {
         const r2StartedAt = Date.now();
+        providerContacted = true;
         const r2Res = await warRoomAiFetch("https://api.openai.com/v1/chat/completions", {
           method: "POST",
           headers: { "Authorization": `Bearer ${openAiKey}`, "Content-Type": "application/json" },
@@ -1385,6 +1438,12 @@ Respond in 300-400 words. Be direct and specific. No hedging, and no reflexive d
     ];
 
     if (allMessagesToInsert.length === 0) {
+      if (enterpriseReservationId) {
+        await service.rpc("enterprise_reconcile_ai_consumption", {
+          p_reservation_id: enterpriseReservationId,
+          p_outcome: "failed_post_cost",
+        });
+      }
       return new Response(JSON.stringify({ error: "No agent responses were generated", code: "EMPTY_AGENT_RESULTS" }), {
         status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -1394,6 +1453,12 @@ Respond in 300-400 words. Be direct and specific. No hedging, and no reflexive d
       .select("id, agent_role");
     if (agentInsertError) {
       console.error("workspace_messages agent insert failed", agentInsertError);
+      if (enterpriseReservationId) {
+        await service.rpc("enterprise_reconcile_ai_consumption", {
+          p_reservation_id: enterpriseReservationId,
+          p_outcome: "failed_post_cost",
+        });
+      }
       return new Response(JSON.stringify({ error: "Agent analysis completed but could not be saved", detail: agentInsertError.message }), {
         status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -1457,6 +1522,20 @@ Respond in 300-400 words. Be direct and specific. No hedging, and no reflexive d
     ];
 
     currentStage = "build_response";
+    if (enterpriseReservationId) {
+      // Finalize with last known provider usage (model gpt-5.6-luna). Token
+      // facts arrive from logAiOpenAICall's payloads only in aggregate; the
+      // ledger stores the session outcome and the model attribution.
+      await service.rpc("enterprise_finalize_ai_consumption", {
+        p_reservation_id: enterpriseReservationId,
+        p_provider: "openai",
+        p_model: OPENAI_MODEL,
+        p_input_tokens: null,
+        p_output_tokens: null,
+        p_session_id: null,
+        p_estimated_cost_usd: null,
+      });
+    }
     return new Response(
       JSON.stringify({
         responses: allResponses,
@@ -1467,6 +1546,21 @@ Respond in 300-400 words. Be direct and specific. No hedging, and no reflexive d
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (err) {
+    // A failure after reservation: if provider requests were issued, tokens
+    // may genuinely have been spent — reconcile as post-cost so consumed
+    // resources are never released. Pre-provider failures release the
+    // reservation so the user is not charged an allowance unit.
+    if (enterpriseReservationId) {
+      try {
+        const svc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+        await svc.rpc("enterprise_reconcile_ai_consumption", {
+          p_reservation_id: enterpriseReservationId,
+          p_outcome: providerContacted ? "failed_post_cost" : "failed_pre_cost",
+        });
+      } catch (recErr) {
+        console.error("enterprise_reconcile_ai_consumption error:", recErr);
+      }
+    }
     const errStr = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
     const errStack = err instanceof Error ? err.stack || "" : "";
     console.error("workspace-ai-chat: UNHANDLED ERROR ============================");

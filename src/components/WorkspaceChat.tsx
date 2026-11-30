@@ -970,6 +970,8 @@ export default function WorkspaceChat({ workspaceId, workspaceName, workspaceTop
       formData.append('audio', file);
       // Send the browser's locale so Whisper can use it as a language hint
       formData.append('language', navigator.language.split('-')[0]);
+      // Sent for enterprise AI consumption attribution (War Room voice input)
+      formData.append('workspace_id', workspaceId);
 
       const res = await fetch(`${supabaseUrl}/functions/v1/transcribe-audio`, {
         method: 'POST',
