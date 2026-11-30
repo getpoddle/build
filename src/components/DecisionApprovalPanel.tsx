@@ -6,7 +6,9 @@ import DecisionFinancialCommitments from './DecisionFinancialCommitments';
 import { roleLabel, uniqueDisplayNames } from '../lib/approverDisplay';
 import { approverNameOrNull, type ApproverProfile } from '../lib/approverIdentity';
 import { approverCountLabel, toggleApproverSelection } from '../lib/approverSelection';
+import { approverEligibility, canSubmitDecision, ineligibilityLabel, type EligibilityInputs } from '../lib/approverEligibility';
 import { fetchGovernanceEvaluation, type GovernanceEvaluation } from '../lib/governancePolicy';
+import { FLAGS } from '../lib/featureFlags';
 
 type LifecycleStatus = 'draft' | 'under_review' | 'approved' | 'rejected';
 
@@ -96,7 +98,12 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
       domainMatch?.backup_owner_user_id === currentUserId
     );
 
-    setCanSubmit(myRole === 'owner' || myRole === 'admin' || isDecisionOwner);
+    setCanSubmit(canSubmitDecision({
+      role: myRole,
+      isDecisionOwner,
+      authorityGrantsEnabled: FLAGS.authorityGrants,
+      hasAuthorityGrant: false,
+    } as EligibilityInputs));
 
     const nextDirectory: Record<string, DirectoryEntry> = {};
     for (const m of members) {
@@ -140,12 +147,37 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
 
   const approvers = useMemo(() => {
     const eligible = Object.entries(directory)
-      .filter(([userId, entry]) => (entry.role === 'owner' || entry.role === 'admin') && userId !== currentUserId)
+      .filter(([userId, entry]) => approverEligibility(entry, {
+        currentUserId,
+        userId,
+        requiredAuthorities: policyApplies && governance ? governance.designated_authorities : [],
+        authorityGrantsEnabled: FLAGS.authorityGrants,
+      }).eligible)
       .map(([userId, entry]) => ({ user_id: userId, ...entry }))
       .sort((a, b) => a.name.localeCompare(b.name));
     const labels = uniqueDisplayNames(eligible.map(a => ({ userId: a.user_id, name: a.name })));
     return eligible.map(a => ({ ...a, label: labels.get(a.user_id) ?? a.name }));
-  }, [directory, currentUserId]);
+  }, [directory, currentUserId, governance]);
+
+  // Members who exist in the directory but fail the server-side approver rules,
+  // each with the exact reason. Shown read-only beneath the eligible list.
+  const ineligibleApprovers = useMemo(() => {
+    const requiredAuthorities = policyApplies && governance ? governance.designated_authorities : [];
+    return Object.entries(directory)
+      .map(([userId, entry]) => ({ userId, ...entry, check: approverEligibility(entry, {
+        currentUserId,
+        userId,
+        requiredAuthorities,
+        authorityGrantsEnabled: FLAGS.authorityGrants,
+      }) }))
+      .filter(x => !x.check.eligible && !x.check.reasons.includes('self'))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [directory, currentUserId, governance]);
+
+  const policyRequiredApprovers = useMemo(() => {
+    const requiredAuthorities = policyApplies && governance ? governance.designated_authorities : [];
+    return approvers.filter(a => requiredAuthorities.includes(a.user_id));
+  }, [approvers, governance]);
 
   useEffect(() => {
     if (loading || !requestedStage || !stageRequest) return;
@@ -444,7 +476,7 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
                           className="w-full text-left px-3 py-2 flex flex-col gap-0.5 transition-colors"
                           style={{ background: isSelected ? 'var(--app-surface-hover, rgba(148, 163, 184, 0.15))' : 'transparent', color: 'var(--app-text)' }}
                         >
-                          <span className="text-sm font-medium">{a.label}</span>
+                          <span className="text-sm font-medium">{a.label}{policyRequiredApprovers.some(p => p.user_id === a.user_id) && <span className="ml-1.5 text-[11px] font-semibold" style={{ color: '#d97706' }}>Policy-required</span>}</span>
                           <span className="text-[11px]" style={{ color: 'var(--app-text-secondary)' }}>
                             {roleLabel(a.role)}
                           </span>
@@ -453,6 +485,20 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
                     );
                   })}
                 </ul>
+                {ineligibleApprovers.length > 0 && (
+                  <details className="text-xs rounded-lg" style={{ border: '1px solid var(--app-border)' }}>
+                    <summary className="px-3 py-2 cursor-pointer" style={{ color: 'var(--app-text-secondary)' }}>
+                      {ineligibleApprovers.length} workspace member{ineligibleApprovers.length === 1 ? '' : 's'} cannot be selected as approver
+                    </summary>
+                    <ul className="px-3 pb-2 space-y-1">
+                      {ineligibleApprovers.map(x => (
+                        <li key={x.userId} style={{ color: 'var(--app-text-secondary)' }}>
+                          <span className="font-medium" style={{ color: 'var(--app-text)' }}>{x.name}</span> — {x.check.reasons.map(ineligibilityLabel).join('; ')}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
                 {selected && (
                   <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
                     Selected approver: <span className="font-semibold" style={{ color: 'var(--app-text)' }}>{selected.label}</span>
@@ -523,7 +569,7 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
                             {checked && <Check className="w-3 h-3" strokeWidth={3} />}
                           </span>
                           <span className="flex flex-col gap-0.5 min-w-0">
-                            <span className="text-sm font-medium">{a.label}</span>
+                            <span className="text-sm font-medium">{a.label}{policyRequiredApprovers.some(p => p.user_id === a.user_id) && <span className="ml-1.5 text-[11px] font-semibold" style={{ color: '#d97706' }}>Policy-required</span>}</span>
                             <span className="text-[11px]" style={{ color: 'var(--app-text-secondary)' }}>{roleLabel(a.role)}</span>
                           </span>
                         </button>

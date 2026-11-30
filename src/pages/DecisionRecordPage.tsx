@@ -8,6 +8,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 import { supabase } from '../lib/supabase';
+import { canSubmitDecision } from '../lib/approverEligibility';
+import { FLAGS } from '../lib/featureFlags';
 import { fetchGovernanceEvaluation, type GovernanceEvaluation } from '../lib/governancePolicy';
 import FeatureGuide from '../components/FeatureGuide';
 import { TimelineView } from './DecisionTrailPage';
@@ -101,6 +103,38 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
   const governanceStatus = lifecycle.data?.ownerSignedOff ? 'owner_signed_off' : lifecycle.data?.status;
   const authTab = () => setSelection({ id: workspaceId, tab: 'Authorization' });
 
+  // Mirrors the submitter check in decision_lifecycle_action: workspace role,
+  // designated owner override, or registered domain owner/backup for the
+  // decision's category. Kept in step with the shared eligibility helper.
+  const submitEligibility = useQuery({
+    queryKey: ['user', user?.id, 'decision-record-submit-eligibility', workspaceId],
+    enabled: !!user && !!workspace && !loading && !error,
+    queryFn: async () => {
+      const [memberRes, wsRes, ownersRes] = await Promise.all([
+        supabase.from('workspace_members').select('role').eq('workspace_id', workspaceId!).eq('user_id', user!.id).maybeSingle(),
+        supabase.from('workspaces').select('owner_id, decision_category, decision_owner_override_user_id').eq('id', workspaceId!).maybeSingle(),
+        supabase.from('domain_owners').select('category_key, owner_user_id, backup_owner_user_id').eq('workspace_id', workspaceId!),
+      ]);
+      const firstError = [memberRes, wsRes, ownersRes].find(r => r.error)?.error;
+      if (firstError) throw firstError;
+      const ws = wsRes.data;
+      const domainMatch = (ownersRes.data ?? []).find(d => d.category_key === ws?.decision_category);
+      const isDecisionOwner = !!ws && (
+        ws.owner_id === user!.id ||
+        ws.decision_owner_override_user_id === user!.id ||
+        domainMatch?.owner_user_id === user!.id ||
+        domainMatch?.backup_owner_user_id === user!.id
+      );
+      return canSubmitDecision({
+        role: (memberRes.data?.role as string | null) ?? null,
+        isDecisionOwner,
+        authorityGrantsEnabled: FLAGS.authorityGrants,
+        hasAuthorityGrant: false,
+      });
+    },
+  });
+  const canSubmitHere = submitEligibility.data === true;
+
   // Governance prerequisite summary for the Overview tab (same evaluation the
   // Governance tab renders in full).
   const governanceEval = useQuery({
@@ -173,7 +207,7 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
         <div className="flex flex-wrap gap-2">
           <button className="btn-secondary" onClick={() => onNavigate('workspace-hub', workspace.id)}>Open in War Room</button>
           {(workspace.role === 'owner' || workspace.role === 'admin') && <button className="btn-secondary" onClick={() => onNavigate('workspace-settings', workspace.id)}>Ownership & settings</button>}
-          {!lifecycle.isPending && !lifecycle.isError && lifecycle.data?.status === 'draft' && (workspace.role === 'owner' || workspace.role === 'admin') && (
+          {!lifecycle.isPending && !lifecycle.isError && lifecycle.data?.status === 'draft' && canSubmitHere && (
             <button className="btn-primary flex items-center gap-1.5" onClick={() => { setStageChoice(old => ({ ...old, click: old.click + 1 })); setSelection({ id: workspaceId, tab: 'Authorization' }); }}>
               <Send className="w-4 h-4" />
               Submit for Approval
