@@ -26,7 +26,7 @@ export async function logFileAccess(params: {
   correlationId?: string | null;
 }): Promise<void> {
   try {
-    const { error } = await supabase.rpc('log_file_access', {
+    const { error } = await supabase.rpc('log_file_access_client_telemetry', {
       p_bucket: params.bucket,
       p_action: params.action,
       p_authorization_outcome: params.authorizationOutcome,

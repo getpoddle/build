@@ -56,7 +56,6 @@ describe('Prepared migration privatizes post-attachments and marketplace-files',
   });
 
   it('is idempotent: every policy drop uses IF EXISTS', () => {
-    const sql = PRIVATIZE();
     const sqlBody = PRIVATIZE().replace(/\/\*[\s\S]*?\*\//g, '');
     const creates = sqlBody.match(/^CREATE POLICY/gm) ?? [];
     const drops = sqlBody.match(/^DROP POLICY IF EXISTS/gm) ?? [];
@@ -235,7 +234,6 @@ describe('File-access audit table is append-only and server-controlled', () => {
     const evidence = readSource('src/components/DecisionEvidenceAttachments.tsx');
     const outcome = readSource('src/components/DecisionOutcomeMeasurements.tsx');
     expect(evidence).toMatch(/logFileAccess\(\{[\s\S]{0,100}action:\s*'upload'/);
-    expect(evidence).toMatch(/action:\s*'download_authorized'/);
     expect(evidence).toMatch(/action:\s*'evidence_unlinked'/);
     expect(outcome).toMatch(/action:\s*'download_authorized'/);
     expect(outcome).toMatch(/action:\s*'access_denied'/);
@@ -281,11 +279,13 @@ describe('Evidence buckets are not restructured', () => {
     expect(sql).not.toContain('decision-outcome-evidence');
   });
 
-  it('existing evidence workflows keep their download mechanism', () => {
+  it('existing evidence workflows route downloads through the gateway', () => {
     const evidence = readSource('src/components/DecisionEvidenceAttachments.tsx');
     const outcome = readSource('src/components/DecisionOutcomeMeasurements.tsx');
-    expect(evidence).toContain(".download(file.storage_path)");
-    expect(outcome).toContain('.download(path)');
+    expect(evidence).toContain('gatewayDownload(');
+    expect(outcome).toContain('gatewayDownload(');
+    expect(evidence).not.toContain('.storage.from(\'decision-evidence\').download');
+    expect(outcome).not.toContain('.storage.from(bucket).download');
   });
 
   it('existing evidence upload RPCs remain the registration path', () => {

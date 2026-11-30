@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { logFileAccess } from '../lib/fileAccessAudit';
+import { gatewayDownload } from '../lib/fileGateway';
 
 type EvidenceFile = { id: string; original_name: string; mime_type: string; size_bytes: number; storage_path: string; uploaded_at: string };
 const ALLOWED = ['application/pdf','text/csv','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','image/png','image/jpeg'];
@@ -107,16 +108,15 @@ export default function DecisionEvidenceAttachments({ workspaceId, claimId, onEv
 
   async function openFile(file: EvidenceFile) {
     setError(null);
-    const { data, error: downloadError } = await supabase.storage.from('decision-evidence').download(file.storage_path);
-    if (downloadError || !data) {
-      await logFileAccess({ bucket: 'decision-evidence', action: 'access_denied', authorizationOutcome: 'denied', workspaceId, resourceId: file.id, details: { error: 'download_failed' } });
-      setError(downloadError?.message ?? 'Unable to open evidence.');
-      return;
+    try {
+      const blob = await gatewayDownload('decision-evidence', file.storage_path, workspaceId, file.id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = file.original_name; document.body.appendChild(a); a.click(); a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      await logFileAccess({ bucket: 'decision-evidence', action: 'access_denied', authorizationOutcome: 'denied', workspaceId, resourceId: file.id, details: { error: 'gateway_download_failed' } });
+      setError(e instanceof Error ? e.message : 'Unable to open evidence.');
     }
-    await logFileAccess({ bucket: 'decision-evidence', action: 'download_authorized', authorizationOutcome: 'allowed', workspaceId, resourceId: file.id, details: { file_name: file.original_name } });
-    const url = URL.createObjectURL(data);
-    const a = document.createElement('a'); a.href = url; a.download = file.original_name; document.body.appendChild(a); a.click(); a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   return <section className="space-y-2 rounded-lg border p-3" style={{ borderColor: 'var(--app-border)' }}>

@@ -168,6 +168,10 @@
     "workspace-usage": {
       "hasChanged": false,
       "hash": "8e2514ffff8f13c3e1f574c5d413389806ccf6a2bdc289ca306f1baf9dc307b496b46cfa4a4a81c0f3cf996acdb3cd82afc018e4c62d8a82f0dfefd57c9ece49"
+    },
+    "file-access-gateway": {
+      "hasChanged": false,
+      "hash": "3a6dc7f020f97366147db8604bef3158f17bd1f2517e85a5a5d94de2c0ce2aea"
     }
   }
 }

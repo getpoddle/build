@@ -91,6 +91,9 @@ verify_jwt = true
 [functions.extract-document]
 verify_jwt = true
 
+[functions.file-access-gateway]
+verify_jwt = true
+
 [functions.first-sign-in]
 verify_jwt = true
 
