@@ -11,6 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import FeatureGuide from '../components/FeatureGuide';
 import DecisionEvidenceAttachments from '../components/DecisionEvidenceAttachments';
+import ClaimAttachmentList from '../components/ClaimAttachmentList';
 import { approverNameOrNull } from '../lib/approverIdentity';
 import { roleLabel } from '../lib/approverDisplay';
 import { useQuery } from '@tanstack/react-query';
@@ -1017,6 +1018,7 @@ function ClaimsPanel({
                             <p style={{ color: 'var(--app-text-secondary)', wordBreak: 'break-all' }}>{claim.source_reference}</p>
                           </div>
                         )}
+                        <ClaimAttachmentList workspaceId={workspaceId} claimId={claim.id} />
                         {claim.supporting_notes && (
                           <div>
                             <p className="text-[10px] font-bold uppercase mb-0.5" style={{ color: 'var(--app-text-muted)', letterSpacing: '0.08em' }}>Notes</p>
