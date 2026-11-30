@@ -7,10 +7,17 @@ npm test          # one-shot (CI-friendly)
 npm run test:watch  # re-runs on file change
 ```
 
+Every change must also pass the full pre-deployment gate before it can be
+reported as deployment-ready — see `docs/PRE_DEPLOYMENT_VERIFICATION.md` and
+run `bash scripts/predeploy-verify.sh`. The gate includes a clean `npm ci`
+install, typecheck, the full suite (with skipped/todo counts reported), and
+the production build.
+
 ## What's covered
 
 | File | What's tested |
 |---|---|
+| `approvalPanelRender.test.tsx` | The real `DecisionApprovalPanel` rendered in jsdom against a mocked Supabase client: the TDZ and hook-order crash regressions, zero/one/many eligible approvers, sole-approver auto-select, submit → Under Review, approve → Approved, reject with required note, DB-failure error states, legacy records without lifecycle rows, and `ApprovalPanelErrorBoundary` recovery. See `docs/PRE_DEPLOYMENT_VERIFICATION.md` for why component rendering tests exist. |
 | `stripe.test.ts` | `verifyStripeSignature` — accepts valid HMAC, rejects tampered body / wrong secret / malformed header |
 | `stripe.test.ts` | `planFromProductId` — every known product ID maps to the correct plan + seat count; unknown IDs return `null` without throwing |
 | `quota.test.ts` | `shouldBlockQuota` — allow/block decisions under normal conditions and the **fail-closed fix**: a DB error now blocks the request regardless of the recorded count (the old code was fail-open) |

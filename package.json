@@ -12,6 +12,7 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
+    "predeploy": "bash scripts/predeploy-verify.sh",
     "cap:init": "npx cap init Poddle com.poddle.app --web-dir dist"
   },
   "dependencies": {
