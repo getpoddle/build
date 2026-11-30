@@ -2,6 +2,7 @@ import DecisionOutcomeMeasurements from '../components/DecisionOutcomeMeasuremen
 import { useState } from 'react';
 import DecisionOutcomesPanel from '../components/DecisionOutcomesPanel';
 import DecisionApprovalPanel from '../components/DecisionApprovalPanel';
+import ApprovalPanelErrorBoundary from '../components/ApprovalPanelErrorBoundary';
 import DecisionGovernanceTab from '../components/DecisionGovernanceTab';
 import DecisionVersionHistory from '../components/DecisionVersionHistory';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -408,7 +409,9 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
           <h2 className="font-semibold">Who needs to approve this decision?</h2>
           <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>The decision owner submits; the selected approvers decide independently. Decision ownership and approval responsibility are separate — being an approver never grants administrative rights.</p>
         </section>
-        <DecisionApprovalPanel key={workspace.id} workspaceId={workspace.id} currentUserId={user.id} requestedStage={stageChoice.id === workspaceId ? stageChoice.stage : undefined} stageRequest={stageChoice.click} onChanged={() => { void lifecycle.refetch(); }} onOpenSection={t => setSelection({ id: workspaceId, tab: t === 'Governance' ? 'Review' : 'Preparation' })} />
+        <ApprovalPanelErrorBoundary resetKey={`${workspace.id}-${stageChoice.click}`}>
+          <DecisionApprovalPanel key={workspace.id} workspaceId={workspace.id} currentUserId={user.id} requestedStage={stageChoice.id === workspaceId ? stageChoice.stage : undefined} stageRequest={stageChoice.click} onChanged={() => { void lifecycle.refetch(); }} onOpenSection={t => setSelection({ id: workspaceId, tab: t === 'Governance' ? 'Review' : 'Preparation' })} />
+        </ApprovalPanelErrorBoundary>
       </div>}
 
       {tab === 'Results' && user && <div className="space-y-4 mb-6">

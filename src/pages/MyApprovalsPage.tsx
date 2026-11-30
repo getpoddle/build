@@ -3,6 +3,7 @@ import { AlertCircle, ExternalLink, Loader2, Inbox, Send, Building2, CheckCircle
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import DecisionApprovalPanel from '../components/DecisionApprovalPanel';
+import ApprovalPanelErrorBoundary from '../components/ApprovalPanelErrorBoundary';
 import FeatureGuide from '../components/FeatureGuide';
 
 interface LifecycleRow {
@@ -188,7 +189,7 @@ export default function MyApprovalsPage() {
         </a>
       </div>
       {mode === 'active'
-        ? <DecisionApprovalPanel workspaceId={item.workspace_id} currentUserId={user.id} onChanged={() => { void load(); }} />
+        ? <ApprovalPanelErrorBoundary resetKey={`${item.workspace_id}-${item.approval_cycle}`}><DecisionApprovalPanel workspaceId={item.workspace_id} currentUserId={user.id} onChanged={() => { void load(); }} /></ApprovalPanelErrorBoundary>
         : <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>Outcome: {item.outcome?.replace('_', ' ') || 'recorded'} · approval cycle {item.approval_cycle}. Full history is on the decision's Authorization tab and Decision Trail.</p>}
     </article>
   );

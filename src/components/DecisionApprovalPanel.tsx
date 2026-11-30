@@ -70,7 +70,6 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
   const [stageHint, setStageHint] = useState('');
   const [mode, setMode] = useState<'idle' | 'reject' | 'changes' | 'amend'>('idle');
   const [governance, setGovernance] = useState<GovernanceEvaluation | null>(null);
-
   const load = useCallback(async () => {
     setError('');
     const [lcRes, memberRes, wsRes, ownersRes, versionRes] = await Promise.all([
@@ -144,6 +143,8 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
   }, [workspaceId, currentUserId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const policyApplies = !!governance?.policies_apply;
 
   const approvers = useMemo(() => {
     const eligible = Object.entries(directory)
@@ -270,14 +271,6 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
     void load();
   }
 
-  if (loading) {
-    return (
-      <div className="flex items-center gap-2 py-2">
-        <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--app-text-muted)' }} />
-      </div>
-    );
-  }
-
   const status = lifecycle?.status ?? 'draft';
   const style = status === 'approved' && ownerSignoff ? {label: 'Owner Signed-off', color: '#1d4ed8', background: '#dbeafe'} : STATUS_STYLE[status];
   const activeMulti = status === 'under_review' && lifecycle?.approver_user_id === null && multiRows.some(r => r.approval_cycle === lifecycle?.approval_cycle);
@@ -291,7 +284,6 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
     ? approvers.filter(a => a.label.toLowerCase().includes(query))
     : approvers;
   const selected = approvers.find(a => a.user_id === selectedApprover) ?? null;
-  const policyApplies = !!governance?.policies_apply;
   const policyBlockers = policyApplies && governance ? governance.blockers : [];
   const requiredApprovers = policyApplies ? governance?.min_independent_approvers ?? 0 : 0;
   const requiredAuthorities = policyApplies ? governance?.designated_authorities ?? [] : [];
@@ -301,11 +293,28 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
     ? `${selectedMulti.length} of ${Math.max(requiredApprovers, 2)} approvers selected${requiredAuthorities.length > 0 ? ` · ${requiredAuthorities.filter(id => selectedMulti.includes(id)).length} of ${requiredAuthorities.length} required authorities included` : ''}`
     : approverCountLabel(selectedMulti.length, approvers.length);
   const multiMinRequired = Math.max(2, requiredApprovers);
+
+  // With exactly one eligible approver, select them up front: the Submit button
+  // requires a selection, and a click handler cannot fire while it is disabled.
+  useEffect(() => {
+    if (!loading && approvers.length === 1 && selectedApprover !== approvers[0].user_id) {
+      setSelectedApprover(approvers[0].user_id);
+    }
+  }, [loading, approvers, selectedApprover]);
+
   const noteConfig = mode === 'reject'
     ? { label: 'Reason for rejection (required)', action: 'reject' as const, button: 'Confirm rejection' }
     : mode === 'amend'
       ? { label: 'What is changing (required)', action: 'amend' as const, button: 'Reopen for amendment' }
       : { label: 'What needs to change (required)', action: 'request_changes' as const, button: 'Return to Draft' };
+
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 py-2">
+        <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--app-text-muted)' }} />
+      </div>
+    );
+  }
 
   return (
     <section className="panel p-4 mb-4 space-y-3">
@@ -645,10 +654,11 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
 
       {(((isAssignedApprover || myMultiPending) && mode !== 'idle' && mode !== 'amend') || mode === 'amend') && (
         <div className="space-y-2">
-          <label className="block text-xs font-semibold" style={{ color: 'var(--app-text-secondary)' }}>
+          <label htmlFor="approval-action-note" className="block text-xs font-semibold" style={{ color: 'var(--app-text-secondary)' }}>
             {noteConfig.label}
           </label>
           <textarea
+            id="approval-action-note"
             value={note}
             onChange={e => setNote(e.target.value)}
             rows={3}
