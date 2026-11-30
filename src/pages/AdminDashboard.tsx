@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Sentry } from '../lib/sentry';
-import { Shield, Users, CheckCircle, XCircle, Search, LogOut, Key, Eye, TrendingUp, Ban, AlertTriangle, Clock, UserCheck, Trash2, Download, Globe, RefreshCw, ChevronDown, BookOpen, Database, Building2 } from 'lucide-react';
+import { Shield, Users, CheckCircle, XCircle, Search, LogOut, Key, Eye, TrendingUp, Ban, AlertTriangle, Clock, UserCheck, Trash2, Download, Globe, RefreshCw, ChevronDown, BookOpen, Database, Building2, FileText } from 'lucide-react';
 import { getAvatarUrl } from '../lib/avatarUtils';
 import DomainManagement from '../components/admin/DomainManagement';
 import BlogAdmin from '../components/admin/BlogAdmin';
 import EnterpriseEnquiries from '../components/admin/EnterpriseEnquiries';
+import EnterpriseCommercial from '../components/admin/EnterpriseCommercial';
 
-type AdminView = 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset' | 'enquiries';
+type AdminView = 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset' | 'enquiries' | 'commercial';
 
 interface UpgradeRequest {
   id: string;
@@ -518,6 +519,17 @@ export default function AdminDashboard() {
                   Enquiries
                 </button>
                 <button
+                  onClick={() => setAdminView('commercial')}
+                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
+                    adminView === 'commercial'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <FileText className="w-4 h-4" />
+                  Commercial
+                </button>
+                <button
                   onClick={() => { setAdminView('dataset'); loadDataset(); }}
                   className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
                     adminView === 'dataset'
@@ -570,6 +582,10 @@ export default function AdminDashboard() {
 
         {adminView === 'enquiries' && (
           <EnterpriseEnquiries />
+        )}
+
+        {adminView === 'commercial' && (
+          <EnterpriseCommercial />
         )}
 
         {adminView === 'workspaces' && (

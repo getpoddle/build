@@ -1,0 +1,944 @@
+import { useState, useEffect, useCallback } from 'react';
+import { supabase } from '../../lib/supabase';
+import { Building2, RefreshCw, Save, CheckCircle, AlertTriangle, Plus, FileText, KeyRound, History, Ban, PlayCircle, XCircle } from 'lucide-react';
+
+// ─── Types ──────────────────────────────────────────────────────────────────
+
+interface EnquiryRef {
+  id: string;
+  company_name: string;
+  full_name: string;
+  work_email: string;
+  status: string;
+}
+
+interface OrgOption { id: string; name: string; slug: string }
+interface AdminOption { id: string; email: string }
+
+interface EnterpriseAccount {
+  id: string;
+  legal_company_name: string;
+  billing_address: string | null;
+  country: string | null;
+  primary_contact_name: string | null;
+  primary_contact_email: string | null;
+  technical_contact_name: string | null;
+  technical_contact_email: string | null;
+  account_owner: string | null;
+  stripe_customer_id: string | null;
+  organization_id: string | null;
+  source_enquiry_id: string | null;
+  status: 'prospect' | 'onboarding' | 'active' | 'paused' | 'churned';
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface EnterpriseContract {
+  id: string;
+  account_id: string;
+  contract_value: string | null;
+  currency: string;
+  start_date: string | null;
+  end_date: string | null;
+  billing_frequency: 'monthly' | 'quarterly' | 'annual' | 'one_time';
+  payment_terms_days: number;
+  implementation_fee: string | null;
+  pilot_fee: string | null;
+  renewal_terms: string | null;
+  grace_period_days: number;
+  status: 'draft' | 'pending_signature' | 'executed' | 'active' | 'expired' | 'terminated';
+  notes: string | null;
+}
+
+interface EnterpriseLicence {
+  id: string;
+  contract_id: string | null;
+  account_id: string;
+  organization_id: string | null;
+  licence_type: 'paid_pilot' | 'full' | 'expansion' | 'demonstration';
+  authorized_users: number | null;
+  max_workspaces: number | null;
+  max_departments: number | null;
+  ai_session_limit: number | null;
+  governance_capabilities: Record<string, unknown>;
+  support_level: 'standard' | 'priority' | 'premium' | 'dedicated';
+  access_start: string | null;
+  access_end: string | null;
+  status: 'pending_activation' | 'active' | 'suspended' | 'expired' | 'terminated';
+  notes: string | null;
+  activated_at: string | null;
+}
+
+interface AuditEntry {
+  id: string;
+  entity_type: string;
+  entity_id: string | null;
+  action: string;
+  details: Record<string, unknown>;
+  created_at: string;
+  admin_id: string | null;
+}
+
+const ACCOUNT_STATUSES: { value: EnterpriseAccount['status']; label: string }[] = [
+  { value: 'prospect', label: 'Prospect' },
+  { value: 'onboarding', label: 'Onboarding' },
+  { value: 'active', label: 'Active' },
+  { value: 'paused', label: 'Paused' },
+  { value: 'churned', label: 'Churned' },
+];
+
+const CONTRACT_STATUSES: { value: EnterpriseContract['status']; label: string }[] = [
+  { value: 'draft', label: 'Draft' },
+  { value: 'pending_signature', label: 'Pending signature' },
+  { value: 'executed', label: 'Executed' },
+  { value: 'active', label: 'Active' },
+  { value: 'expired', label: 'Expired' },
+  { value: 'terminated', label: 'Terminated' },
+];
+
+const LICENCE_TYPES: { value: EnterpriseLicence['licence_type']; label: string }[] = [
+  { value: 'paid_pilot', label: 'Paid pilot licence' },
+  { value: 'full', label: 'Full enterprise licence' },
+  { value: 'expansion', label: 'Expansion licence' },
+  { value: 'demonstration', label: 'Demonstration environment' },
+];
+
+const SUPPORT_LEVELS: { value: EnterpriseLicence['support_level']; label: string }[] = [
+  { value: 'standard', label: 'Standard' },
+  { value: 'priority', label: 'Priority' },
+  { value: 'premium', label: 'Premium' },
+  { value: 'dedicated', label: 'Dedicated' },
+];
+
+const LICENCE_STATUS_LABELS: Record<EnterpriseLicence['status'], string> = {
+  pending_activation: 'Pending activation',
+  active: 'Active',
+  suspended: 'Suspended',
+  expired: 'Expired',
+  terminated: 'Terminated',
+};
+
+const LICENCE_STATUS_STYLES: Record<EnterpriseLicence['status'], { color: string; bg: string }> = {
+  pending_activation: { color: '#b45309', bg: 'rgba(245,158,11,0.12)' },
+  active: { color: '#15803d', bg: 'rgba(22,163,74,0.10)' },
+  suspended: { color: '#92400e', bg: 'rgba(148,163,184,0.15)' },
+  expired: { color: '#64748b', bg: 'rgba(100,116,139,0.10)' },
+  terminated: { color: '#dc2626', bg: 'rgba(239,68,68,0.08)' },
+};
+
+const AUDIT_ACTIONS: Record<string, string> = {
+  account_insert: 'Account created',
+  account_update: 'Account updated',
+  contract_insert: 'Contract created',
+  contract_update: 'Contract updated',
+  licence_insert: 'Licence created',
+  licence_update: 'Licence updated',
+  licence_provisioned: 'Licence provisioned (pending activation)',
+  licence_activate: 'Licence activated',
+  licence_suspend: 'Licence suspended',
+  licence_reactivate: 'Licence reactivated',
+  licence_renew: 'Licence renewed',
+  licence_expand: 'Licence expanded',
+  licence_terminate: 'Licence terminated',
+};
+
+const inputCls = 'w-full px-3 py-2 text-sm border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500';
+
+function label<T extends string>(opts: { value: T; label: string }[], v: T | string | null | undefined): string {
+  return opts.find(o => o.value === v)?.label ?? String(v ?? '—');
+}
+
+function formatMoney(v: string | number | null, currency: string): string {
+  if (v === null || v === '') return '—';
+  const n = Number(v);
+  if (Number.isNaN(n)) return String(v);
+  return new Intl.NumberFormat('en-GB', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
+}
+
+// ─── Component ──────────────────────────────────────────────────────────────
+
+export default function EnterpriseCommercial() {
+  const [accounts, setAccounts] = useState<EnterpriseAccount[]>([]);
+  const [contracts, setContracts] = useState<EnterpriseContract[]>([]);
+  const [licences, setLicences] = useState<EnterpriseLicence[]>([]);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [enquiries, setEnquiries] = useState<EnquiryRef[]>([]);
+  const [orgs, setOrgs] = useState<OrgOption[]>([]);
+  const [admins, setAdmins] = useState<AdminOption[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [tab, setTab] = useState<'accounts' | 'contracts' | 'licences' | 'audit'>('accounts');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [savedKey, setSavedKey] = useState<string | null>(null);
+
+  // Account drafts
+  const [accountDrafts, setAccountDrafts] = useState<Record<string, Partial<EnterpriseAccount>>>({});
+  // Contract editor state (per account)
+  const [contractDraft, setContractDraft] = useState<Partial<EnterpriseContract> | null>(null);
+  const [editingContractId, setEditingContractId] = useState<string | null>(null);
+  // Licence provisioning state (per account)
+  const [licenceForm, setLicenceForm] = useState<{
+    account_id: string; licence_type: EnterpriseLicence['licence_type']; contract_id: string; organization_id: string;
+    authorized_users: string; max_workspaces: string; max_departments: string; ai_session_limit: string;
+    support_level: EnterpriseLicence['support_level']; access_start: string; access_end: string; notes: string;
+  } | null>(null);
+  // Expansion dialog
+  const [expandForm, setExpandForm] = useState<{ id: string; authorized_users: string; max_workspaces: string; max_departments: string; ai_session_limit: string } | null>(null);
+  const [renewForm, setRenewForm] = useState<{ id: string; months: string } | null>(null);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [accRes, conRes, licRes, audRes, enqRes, orgRes, admRes] = await Promise.all([
+        supabase.from('enterprise_accounts').select('*').order('created_at', { ascending: false }),
+        supabase.from('enterprise_contracts').select('*').order('created_at', { ascending: false }),
+        supabase.from('enterprise_licences').select('*').order('created_at', { ascending: false }),
+        supabase.from('enterprise_commercial_audit').select('*').order('created_at', { ascending: false }).limit(100),
+        supabase.from('enterprise_enquiries').select('id, company_name, full_name, work_email, status').order('created_at', { ascending: false }),
+        supabase.rpc('list_organizations_admin'),
+        supabase.from('admins').select('id, email').order('email'),
+      ]);
+      if (accRes.error) throw accRes.error;
+      if (conRes.error) throw conRes.error;
+      if (licRes.error) throw licRes.error;
+      if (audRes.error) throw audRes.error;
+      setAccounts((accRes.data ?? []) as EnterpriseAccount[]);
+      setContracts((conRes.data ?? []) as EnterpriseContract[]);
+      setLicences((licRes.data ?? []) as EnterpriseLicence[]);
+      setAudit((audRes.data ?? []) as AuditEntry[]);
+      if (!enqRes.error) setEnquiries((enqRes.data ?? []) as EnquiryRef[]);
+      if (!orgRes.error) setOrgs((orgRes.data ?? []) as OrgOption[]);
+      if (!admRes.error) setAdmins((admRes.data ?? []) as AdminOption[]);
+    } catch {
+      setLoadError('Could not load enterprise commercial data. Please refresh to try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { loadAll(); }, [loadAll]);
+
+  const convertedEnquiryIds = new Set(accounts.map(a => a.source_enquiry_id).filter(Boolean));
+  const convertibleEnquiries = enquiries.filter(e =>
+    ['qualified', 'proposal_sent', 'negotiation', 'closed_won'].includes(e.status) && !convertedEnquiryIds.has(e.id)
+  );
+
+  function ownerEmail(adminId: string | null): string {
+    return admins.find(a => a.id === adminId)?.email ?? '—';
+  }
+
+  function orgName(orgId: string | null): string {
+    return orgs.find(o => o.id === orgId)?.name ?? '—';
+  }
+
+  async function saveAccount(acc: EnterpriseAccount) {
+    const draft = accountDrafts[acc.id] ?? {};
+    setBusy(`account:${acc.id}`);
+    setActionError(null);
+    try {
+      const { error } = await supabase
+        .from('enterprise_accounts')
+        .update({ ...draft, updated_at: new Date().toISOString() })
+        .eq('id', acc.id);
+      if (error) throw error;
+      setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, ...draft } : a));
+      setAccountDrafts(prev => { const n = { ...prev }; delete n[acc.id]; return n; });
+      setSavedKey(`account:${acc.id}`);
+      setTimeout(() => setSavedKey(null), 2000);
+    } catch {
+      setActionError('Could not save account changes. Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function createAccountFromEnquiry(enquiryId: string) {
+    const enq = enquiries.find(e => e.id === enquiryId);
+    if (!enq) return;
+    setBusy(`enquiry:${enquiryId}`);
+    setActionError(null);
+    try {
+      const { data, error } = await supabase
+        .from('enterprise_accounts')
+        .insert({
+          legal_company_name: enq.company_name,
+          primary_contact_name: enq.full_name,
+          primary_contact_email: enq.work_email,
+          country: null,
+          source_enquiry_id: enquiryId,
+          status: 'onboarding',
+        })
+        .select('id')
+        .single();
+      if (error) throw error;
+      await loadAll();
+      setExpandedId(data?.id ?? null);
+      setTab('accounts');
+    } catch {
+      setActionError('Could not create the account. Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveContract() {
+    if (!contractDraft || !contractDraft.account_id) return;
+    setBusy('contract');
+    setActionError(null);
+    try {
+      const payload = {
+        account_id: contractDraft.account_id,
+        contract_value: contractDraft.contract_value || null,
+        currency: contractDraft.currency || 'GBP',
+        start_date: contractDraft.start_date || null,
+        end_date: contractDraft.end_date || null,
+        billing_frequency: contractDraft.billing_frequency || 'annual',
+        payment_terms_days: Number(contractDraft.payment_terms_days ?? 30) || 0,
+        implementation_fee: contractDraft.implementation_fee || null,
+        pilot_fee: contractDraft.pilot_fee || null,
+        renewal_terms: contractDraft.renewal_terms || null,
+        grace_period_days: Number(contractDraft.grace_period_days ?? 0) || 0,
+        status: contractDraft.status || 'draft',
+        notes: contractDraft.notes || null,
+      };
+      if (editingContractId) {
+        const { error } = await supabase.from('enterprise_contracts').update({ ...payload, updated_at: new Date().toISOString() }).eq('id', editingContractId);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from('enterprise_contracts').insert(payload);
+        if (error) throw error;
+      }
+      setContractDraft(null);
+      setEditingContractId(null);
+      await loadAll();
+      setSavedKey('contract');
+      setTimeout(() => setSavedKey(null), 2000);
+    } catch {
+      setActionError('Could not save the contract. Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function provisionLicence() {
+    if (!licenceForm) return;
+    setBusy('licence');
+    setActionError(null);
+    try {
+      const { error } = await supabase.rpc('provision_enterprise_licence', {
+        p_account_id: licenceForm.account_id,
+        p_licence_type: licenceForm.licence_type,
+        p_contract_id: licenceForm.contract_id || null,
+        p_organization_id: licenceForm.organization_id || null,
+        p_authorized_users: licenceForm.authorized_users ? Number(licenceForm.authorized_users) : null,
+        p_max_workspaces: licenceForm.max_workspaces ? Number(licenceForm.max_workspaces) : null,
+        p_max_departments: licenceForm.max_departments ? Number(licenceForm.max_departments) : null,
+        p_ai_session_limit: licenceForm.ai_session_limit ? Number(licenceForm.ai_session_limit) : null,
+        p_governance_capabilities: {},
+        p_support_level: licenceForm.support_level,
+        p_access_start: licenceForm.access_start || null,
+        p_access_end: licenceForm.access_end || null,
+        p_notes: licenceForm.notes || null,
+      });
+      if (error) throw error;
+      setLicenceForm(null);
+      await loadAll();
+      setSavedKey('licence');
+      setTimeout(() => setSavedKey(null), 2000);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : '';
+      setActionError(msg.includes('Not authorized')
+        ? 'You are not authorized to provision licences.'
+        : 'Could not provision the licence. Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function licenceAction(licenceId: string, action: 'activate' | 'suspend' | 'reactivate' | 'renew' | 'expand' | 'terminate', extra?: { months?: number; newUsers?: number; newWorkspaces?: number; newDepartments?: number; newAiLimit?: number }) {
+    setBusy(`licence:${licenceId}`);
+    setActionError(null);
+    try {
+      const { error } = await supabase.rpc('enterprise_licence_action', {
+        p_licence_id: licenceId,
+        p_action: action,
+        p_months: extra?.months ?? null,
+        p_new_authorized_users: extra?.newUsers ?? null,
+        p_new_max_workspaces: extra?.newWorkspaces ?? null,
+        p_new_max_departments: extra?.newDepartments ?? null,
+        p_new_ai_session_limit: extra?.newAiLimit ?? null,
+      });
+      if (error) throw error;
+      setExpandForm(null);
+      setRenewForm(null);
+      await loadAll();
+      setSavedKey(`licence:${licenceId}`);
+      setTimeout(() => setSavedKey(null), 2000);
+    } catch {
+      setActionError('Could not apply the licence action. Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const contractsFor = (accountId: string) => contracts.filter(c => c.account_id === accountId);
+  const licencesFor = (accountId: string) => licences.filter(l => l.account_id === accountId);
+
+  // ── Sub-renderers ──
+
+  function renderContractEditor(acc: EnterpriseAccount) {
+    if (!contractDraft || contractDraft.account_id !== acc.id) return null;
+    return (
+      <div className="mt-3 p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
+        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+          {editingContractId ? 'Edit contract' : 'New contract'}
+        </p>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Contract value</label>
+            <input type="number" min="0" step="0.01" value={contractDraft.contract_value ?? ''} onChange={e => setContractDraft({ ...contractDraft, contract_value: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Currency</label>
+            <select value={contractDraft.currency ?? 'GBP'} onChange={e => setContractDraft({ ...contractDraft, currency: e.target.value })} className={inputCls}>
+              {['GBP', 'USD', 'EUR'].map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Start date</label>
+            <input type="date" value={contractDraft.start_date ?? ''} onChange={e => setContractDraft({ ...contractDraft, start_date: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">End date</label>
+            <input type="date" value={contractDraft.end_date ?? ''} onChange={e => setContractDraft({ ...contractDraft, end_date: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Billing frequency</label>
+            <select value={contractDraft.billing_frequency ?? 'annual'} onChange={e => setContractDraft({ ...contractDraft, billing_frequency: e.target.value as EnterpriseContract['billing_frequency'] })} className={inputCls}>
+              <option value="monthly">Monthly</option>
+              <option value="quarterly">Quarterly</option>
+              <option value="annual">Annual</option>
+              <option value="one_time">One time</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Payment terms (days)</label>
+            <input type="number" min="0" value={contractDraft.payment_terms_days ?? 30} onChange={e => setContractDraft({ ...contractDraft, payment_terms_days: Number(e.target.value) })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Implementation fee</label>
+            <input type="number" min="0" step="0.01" value={contractDraft.implementation_fee ?? ''} onChange={e => setContractDraft({ ...contractDraft, implementation_fee: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Pilot fee</label>
+            <input type="number" min="0" step="0.01" value={contractDraft.pilot_fee ?? ''} onChange={e => setContractDraft({ ...contractDraft, pilot_fee: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Grace period (days)</label>
+            <input type="number" min="0" value={contractDraft.grace_period_days ?? 0} onChange={e => setContractDraft({ ...contractDraft, grace_period_days: Number(e.target.value) })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Status</label>
+            <select value={contractDraft.status ?? 'draft'} onChange={e => setContractDraft({ ...contractDraft, status: e.target.value as EnterpriseContract['status'] })} className={inputCls}>
+              {CONTRACT_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Renewal terms</label>
+            <textarea rows={2} maxLength={2000} value={contractDraft.renewal_terms ?? ''} onChange={e => setContractDraft({ ...contractDraft, renewal_terms: e.target.value })} className={`${inputCls} resize-none`} placeholder="e.g. auto-renew for 12 months unless terminated with 90 days notice" />
+          </div>
+        </div>
+        <button onClick={saveContract} disabled={busy === 'contract'} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#1e3a5f,#2563eb)' }}>
+        {busy === 'contract' ? <div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> : savedKey === 'contract' ? <CheckCircle className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+          Save contract
+        </button>
+      </div>
+    );
+  }
+
+  function renderLicenceForm(acc: EnterpriseAccount) {
+    if (!licenceForm || licenceForm.account_id !== acc.id) return null;
+    const accountContracts = contractsFor(acc.id);
+    return (
+      <div className="mt-3 p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
+        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Provision licence</p>
+        <p className="text-xs text-amber-700 flex items-start gap-1.5">
+          <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+          The licence is created in a pending state and does not grant access until you explicitly activate it.
+        </p>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Licence type</label>
+            <select value={licenceForm.licence_type} onChange={e => setLicenceForm({ ...licenceForm, licence_type: e.target.value as EnterpriseLicence['licence_type'] })} className={inputCls}>
+              {LICENCE_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Support level</label>
+            <select value={licenceForm.support_level} onChange={e => setLicenceForm({ ...licenceForm, support_level: e.target.value as EnterpriseLicence['support_level'] })} className={inputCls}>
+              {SUPPORT_LEVELS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Linked contract</label>
+            <select value={licenceForm.contract_id} onChange={e => setLicenceForm({ ...licenceForm, contract_id: e.target.value })} className={inputCls}>
+              <option value="">None</option>
+              {accountContracts.map(c => <option key={c.id} value={c.id}>{formatMoney(c.contract_value, c.currency)} · {label(CONTRACT_STATUSES, c.status)}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Mapped organization</label>
+            <select value={licenceForm.organization_id} onChange={e => setLicenceForm({ ...licenceForm, organization_id: e.target.value })} className={inputCls}>
+              <option value="">Not mapped yet</option>
+              {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Authorized users</label>
+            <input type="number" min="1" value={licenceForm.authorized_users} onChange={e => setLicenceForm({ ...licenceForm, authorized_users: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Max workspaces</label>
+            <input type="number" min="1" value={licenceForm.max_workspaces} onChange={e => setLicenceForm({ ...licenceForm, max_workspaces: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Max departments / business units</label>
+            <input type="number" min="1" value={licenceForm.max_departments} onChange={e => setLicenceForm({ ...licenceForm, max_departments: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">AI session limit per period</label>
+            <input type="number" min="0" value={licenceForm.ai_session_limit} onChange={e => setLicenceForm({ ...licenceForm, ai_session_limit: e.target.value })} className={inputCls} placeholder="Empty = contractual default" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Access start</label>
+            <input type="date" value={licenceForm.access_start} onChange={e => setLicenceForm({ ...licenceForm, access_start: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Access end</label>
+            <input type="date" value={licenceForm.access_end} onChange={e => setLicenceForm({ ...licenceForm, access_end: e.target.value })} className={inputCls} />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Notes</label>
+            <textarea rows={2} maxLength={2000} value={licenceForm.notes} onChange={e => setLicenceForm({ ...licenceForm, notes: e.target.value })} className={`${inputCls} resize-none`} />
+          </div>
+        </div>
+        <button onClick={provisionLicence} disabled={busy === 'licence'} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#1e3a5f,#2563eb)' }}>
+          {busy === 'licence' ? <div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}
+          Provision licence
+        </button>
+      </div>
+    );
+  }
+
+  function renderExpandForm(lic: EnterpriseLicence) {
+    if (!expandForm || expandForm.id !== lic.id) return null;
+    return (
+      <div className="mt-3 p-3 rounded-lg border border-slate-200 bg-white space-y-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Expand entitlements</p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {([
+            ['authorized_users', 'Users'], ['max_workspaces', 'Workspaces'],
+            ['max_departments', 'Departments'], ['ai_session_limit', 'AI sessions'],
+          ] as const).map(([field, lbl]) => (
+            <div key={field}>
+              <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1">{lbl}</label>
+              <input type="number" min="1" value={expandForm[field]} onChange={e => setExpandForm({ ...expandForm, [field]: e.target.value })} className={`${inputCls} text-xs`} />
+            </div>
+          ))}
+        </div>
+        <button
+          onClick={() => licenceAction(lic.id, 'expand', {
+            newUsers: expandForm.authorized_users ? Number(expandForm.authorized_users) : undefined,
+            newWorkspaces: expandForm.max_workspaces ? Number(expandForm.max_workspaces) : undefined,
+            newDepartments: expandForm.max_departments ? Number(expandForm.max_departments) : undefined,
+            newAiLimit: expandForm.ai_session_limit ? Number(expandForm.ai_session_limit) : undefined,
+          })}
+          disabled={busy === `licence:${lic.id}`}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50"
+        >
+          <Save className="w-3 h-3" /> Apply expansion
+        </button>
+      </div>
+    );
+  }
+
+  function renderRenewForm(lic: EnterpriseLicence) {
+    if (!renewForm || renewForm.id !== lic.id) return null;
+    return (
+      <div className="mt-3 p-3 rounded-lg border border-slate-200 bg-white space-y-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Renew licence</p>
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1">Renewal period (months)</label>
+          <input type="number" min="1" max="60" value={renewForm.months} onChange={e => setRenewForm({ ...renewForm, months: e.target.value })} className={`${inputCls} text-xs`} />
+        </div>
+        <button
+          onClick={() => licenceAction(lic.id, 'renew', { months: Number(renewForm.months) || 0 })}
+          disabled={busy === `licence:${lic.id}`}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50"
+        >
+          <PlayCircle className="w-3 h-3" /> Renew
+        </button>
+      </div>
+    );
+  }
+
+  function renderLicenceRow(lic: EnterpriseLicence) {
+    const style = LICENCE_STATUS_STYLES[lic.status];
+    const canActivate = lic.status === 'pending_activation';
+    const canSuspend = lic.status === 'active';
+    const canReactivate = lic.status === 'suspended' || lic.status === 'expired';
+    const canExpand = ['active', 'suspended', 'pending_activation'].includes(lic.status);
+    const canRenew = ['active', 'expired', 'suspended'].includes(lic.status);
+    return (
+      <div key={lic.id} className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-bold text-slate-900">{label(LICENCE_TYPES, lic.licence_type)}</span>
+              <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ color: style.color, background: style.bg }}>
+                {LICENCE_STATUS_LABELS[lic.status]}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              {lic.authorized_users ?? '—'} users · {lic.max_workspaces ?? '—'} workspaces · {lic.max_departments ?? '—'} departments · AI: {lic.ai_session_limit ?? 'contractual'} · support {label(SUPPORT_LEVELS, lic.support_level)}
+            </p>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Access: {lic.access_start ?? '—'} → {lic.access_end ?? 'no end'} · org: {lic.organization_id ? orgName(lic.organization_id) : 'not mapped'}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {canActivate && (
+              <button onClick={() => licenceAction(lic.id, 'activate')} disabled={busy === `licence:${lic.id}`} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-white bg-green-600 hover:bg-green-700 disabled:opacity-50">
+                <KeyRound className="w-3 h-3" /> Activate
+              </button>
+            )}
+            {canSuspend && (
+              <button onClick={() => licenceAction(lic.id, 'suspend')} disabled={busy === `licence:${lic.id}`} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-700 border border-slate-300 hover:bg-slate-50 disabled:opacity-50">
+                <Ban className="w-3 h-3" /> Suspend
+              </button>
+            )}
+            {canReactivate && (
+              <button onClick={() => licenceAction(lic.id, 'reactivate')} disabled={busy === `licence:${lic.id}`} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50">
+                <PlayCircle className="w-3 h-3" /> Reactivate
+              </button>
+            )}
+            {canExpand && (
+              <button onClick={() => setExpandForm(expandForm?.id === lic.id ? null : { id: lic.id, authorized_users: String(lic.authorized_users ?? ''), max_workspaces: String(lic.max_workspaces ?? ''), max_departments: String(lic.max_departments ?? ''), ai_session_limit: String(lic.ai_session_limit ?? '') })} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-blue-700 border border-blue-200 hover:bg-blue-50">
+                <Plus className="w-3 h-3" /> Expand
+              </button>
+            )}
+            {canRenew && (
+              <button onClick={() => setRenewForm(renewForm?.id === lic.id ? null : { id: lic.id, months: '12' })} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-700 border border-slate-300 hover:bg-slate-50">
+                <History className="w-3 h-3" /> Renew
+              </button>
+            )}
+            {lic.status !== 'terminated' && (
+              <button onClick={() => { if (window.confirm('Terminate this licence? Customer access under this licence ends.')) licenceAction(lic.id, 'terminate'); }} disabled={busy === `licence:${lic.id}`} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-600 border border-red-200 hover:bg-red-50 disabled:opacity-50">
+                <XCircle className="w-3 h-3" /> Terminate
+              </button>
+            )}
+          </div>
+        </div>
+        {renderExpandForm(lic)}
+        {renderRenewForm(lic)}
+      </div>
+    );
+  }
+
+  function renderAccount(acc: EnterpriseAccount) {
+    const draft = accountDrafts[acc.id] ?? {};
+    const merged = { ...acc, ...draft };
+    const isExpanded = expandedId === acc.id;
+    const accContracts = contractsFor(acc.id);
+    const accLicences = licencesFor(acc.id);
+    return (
+      <div key={acc.id} className="rounded-xl p-4 border border-slate-200 bg-white">
+        <button onClick={() => setExpandedId(isExpanded ? null : acc.id)} className="text-left w-full">
+          <div className="flex items-center gap-2 flex-wrap mb-1">
+            <span className="font-bold text-slate-900 text-sm">{acc.legal_company_name}</span>
+            <span className="text-xs font-bold px-2 py-0.5 rounded-full capitalize" style={{ background: 'rgba(37,99,235,0.08)', color: '#2563eb' }}>
+              {acc.status}
+            </span>
+            {accLicences.some(l => l.status === 'active') && (
+              <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(22,163,74,0.10)', color: '#15803d' }}>Licenced</span>
+            )}
+          </div>
+          <p className="text-xs text-slate-600">
+            {acc.primary_contact_name ?? '—'} · {acc.primary_contact_email ?? '—'} · {acc.country ?? '—'}
+          </p>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Owner {ownerEmail(acc.account_owner)} · org: {acc.organization_id ? orgName(acc.organization_id) : 'not mapped'}
+            {acc.stripe_customer_id ? ` · Stripe ${acc.stripe_customer_id}` : ' · no Stripe reference yet'}
+          </p>
+        </button>
+
+        {isExpanded && (
+          <div className="mt-4 pt-4 border-t border-slate-100 space-y-5">
+            {/* Account editor */}
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Legal company name</label>
+                <input value={merged.legal_company_name} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], legal_company_name: e.target.value } }))} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Account status</label>
+                <select value={merged.status} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], status: e.target.value as EnterpriseAccount['status'] } }))} className={inputCls}>
+                  {ACCOUNT_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Primary commercial contact</label>
+                <input value={merged.primary_contact_name ?? ''} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], primary_contact_name: e.target.value } }))} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Primary contact email</label>
+                <input type="email" value={merged.primary_contact_email ?? ''} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], primary_contact_email: e.target.value } }))} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Technical contact</label>
+                <input value={merged.technical_contact_name ?? ''} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], technical_contact_name: e.target.value } }))} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Technical contact email</label>
+                <input type="email" value={merged.technical_contact_email ?? ''} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], technical_contact_email: e.target.value } }))} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Billing address</label>
+                <textarea rows={2} value={merged.billing_address ?? ''} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], billing_address: e.target.value } }))} className={`${inputCls} resize-none`} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Country</label>
+                <input value={merged.country ?? ''} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], country: e.target.value } }))} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Account owner (sales)</label>
+                <select value={merged.account_owner ?? ''} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], account_owner: e.target.value || null } }))} className={inputCls}>
+                  <option value="">Unassigned</option>
+                  {admins.map(a => <option key={a.id} value={a.id}>{a.email}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Stripe customer reference (Phase 3)</label>
+                <input value={merged.stripe_customer_id ?? ''} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], stripe_customer_id: e.target.value || null } }))} placeholder="cus_..." className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Mapped organization</label>
+                <select value={merged.organization_id ?? ''} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], organization_id: e.target.value || null } }))} className={inputCls}>
+                  <option value="">Not mapped</option>
+                  {orgs.map(o => <option key={o.id} value={o.id}>{o.name} ({o.slug})</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Internal notes</label>
+                <textarea rows={2} maxLength={5000} value={merged.notes ?? ''} onChange={e => setAccountDrafts(p => ({ ...p, [acc.id]: { ...p[acc.id], notes: e.target.value } }))} className={`${inputCls} resize-none`} />
+              </div>
+            </div>
+            <button onClick={() => saveAccount(acc)} disabled={busy === `account:${acc.id}`} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#1e3a5f,#2563eb)' }}>
+              {busy === `account:${acc.id}` ? <div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> : savedKey === `account:${acc.id}` ? <CheckCircle className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+              {savedKey === `account:${acc.id}` ? 'Saved' : 'Save account'}
+            </button>
+
+            {/* Contracts */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-1.5"><FileText className="w-3.5 h-3.5" /> Contracts ({accContracts.length})</p>
+                <button
+                  onClick={() => { setEditingContractId(null); setContractDraft({ account_id: acc.id, status: 'draft', currency: 'GBP', billing_frequency: 'annual', payment_terms_days: 30, grace_period_days: 0 }); }}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-700"
+                >
+                  <Plus className="w-3.5 h-3.5" /> New contract
+                </button>
+              </div>
+              {renderContractEditor(acc)}
+              {accContracts.length === 0 && !contractDraft && <p className="text-xs text-slate-400">No contracts yet.</p>}
+              <div className="space-y-2">
+                {accContracts.map(c => (
+                  <div key={c.id} className="rounded-lg border border-slate-200 p-3 flex items-start justify-between gap-3 flex-wrap">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">{formatMoney(c.contract_value, c.currency)} <span className="text-xs font-normal text-slate-500">· {label(CONTRACT_STATUSES, c.status)}</span></p>
+                      <p className="text-xs text-slate-500">
+                        {c.start_date ?? '—'} → {c.end_date ?? '—'} · {label([{ value: 'monthly', label: 'Monthly' }, { value: 'quarterly', label: 'Quarterly' }, { value: 'annual', label: 'Annual' }, { value: 'one_time', label: 'One time' }], c.billing_frequency)} · {c.payment_terms_days}-day terms · grace {c.grace_period_days}d
+                        {c.implementation_fee ? ` · impl. ${formatMoney(c.implementation_fee, c.currency)}` : ''}{c.pilot_fee ? ` · pilot ${formatMoney(c.pilot_fee, c.currency)}` : ''}
+                      </p>
+                      {c.renewal_terms && <p className="text-xs text-slate-400 mt-0.5">Renewal: {c.renewal_terms}</p>}
+                    </div>
+                    <button
+                      onClick={() => { setEditingContractId(c.id); setContractDraft({ ...c, contract_value: c.contract_value ?? '', implementation_fee: c.implementation_fee ?? '', pilot_fee: c.pilot_fee ?? '', renewal_terms: c.renewal_terms ?? '', notes: c.notes ?? '' }); }}
+                      className="text-xs font-bold text-blue-600 hover:text-blue-700"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Licences */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-1.5"><KeyRound className="w-3.5 h-3.5" /> Licences ({accLicences.length})</p>
+                <button
+                  onClick={() => setLicenceForm({ account_id: acc.id, licence_type: 'full', contract_id: '', organization_id: acc.organization_id ?? '', authorized_users: '', max_workspaces: '', max_departments: '', ai_session_limit: '', support_level: 'standard', access_start: '', access_end: '', notes: '' })}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-700"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Provision licence
+                </button>
+              </div>
+              {renderLicenceForm(acc)}
+              {accLicences.length === 0 && !licenceForm && <p className="text-xs text-slate-400">No licences yet.</p>}
+              <div className="space-y-2">
+                {accLicences.map(renderLicenceRow)}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── Main render ──
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-xl border border-slate-200 p-5">
+        <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ background: 'rgba(37,99,235,0.08)' }}>
+              <Building2 className="w-5 h-5 text-blue-600" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Enterprise Commercial</h3>
+              <p className="text-sm text-slate-500">Accounts, contracts and licences — platform admins only</p>
+            </div>
+          </div>
+          <button onClick={loadAll} className="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors" title="Refresh">
+            <RefreshCw className="w-4 h-4" />
+          </button>
+        </div>
+
+        {actionError && (
+          <div className="flex items-center gap-2 px-4 py-2.5 rounded-lg mb-4 text-sm" style={{ background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.25)' }}>
+            <AlertTriangle className="w-4 h-4 text-red-500 flex-shrink-0" />
+            <span className="text-red-700">{actionError}</span>
+          </div>
+        )}
+        {savedKey === 'contract' && <p className="text-xs text-green-700 mb-3">Contract saved.</p>}
+        {savedKey === 'licence' && <p className="text-xs text-green-700 mb-3">Licence provisioned — it is pending activation.</p>}
+
+        {/* Convert enquiries */}
+        {convertibleEnquiries.length > 0 && tab === 'accounts' && (
+          <div className="rounded-lg p-4 mb-5" style={{ background: 'rgba(22,163,74,0.04)', border: '1px solid rgba(22,163,74,0.25)' }}>
+            <p className="text-xs font-bold uppercase tracking-wide text-green-800 mb-2">Convert qualified enquiries into accounts</p>
+            <div className="space-y-2">
+              {convertibleEnquiries.map(e => (
+                <div key={e.id} className="flex items-center justify-between gap-3 flex-wrap text-sm">
+                  <span className="text-slate-700">{e.company_name} · {e.full_name} · <span className="capitalize text-slate-500">{e.status.replace('_', ' ')}</span></span>
+                  <button onClick={() => createAccountFromEnquiry(e.id)} disabled={busy === `enquiry:${e.id}`} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-600 hover:bg-green-700 disabled:opacity-50">
+                    {busy === `enquiry:${e.id}` ? <div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> : <Plus className="w-3 h-3" />}
+                    Create account
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Tabs */}
+        <div className="flex items-center gap-1 mb-4 border-b border-slate-200">
+          {([
+            ['accounts', 'Accounts'],
+            ['contracts', 'Contracts'],
+            ['licences', 'Licences'],
+            ['audit', 'Audit trail'],
+          ] as const).map(([v, l]) => (
+            <button
+              key={v}
+              onClick={() => setTab(v)}
+              className={`px-3 py-2 text-sm font-medium border-b-2 transition-colors ${tab === v ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div className="flex items-center justify-center py-12">
+            <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : loadError ? (
+          <p className="text-sm text-red-600 text-center py-8">{loadError}</p>
+        ) : tab === 'accounts' ? (
+          accounts.length === 0 ? (
+            <p className="text-sm text-slate-500 text-center py-8">No enterprise accounts yet. Convert a qualified enquiry above.</p>
+          ) : (
+            <div className="space-y-3">{accounts.map(renderAccount)}</div>
+          )
+        ) : tab === 'contracts' ? (
+          contracts.length === 0 ? (
+            <p className="text-sm text-slate-500 text-center py-8">No contracts yet. Create one from an account.</p>
+          ) : (
+            <div className="space-y-2">
+              {contracts.map(c => {
+                const acc = accounts.find(a => a.id === c.account_id);
+                return (
+                  <div key={c.id} className="rounded-lg border border-slate-200 p-3">
+                    <p className="text-sm font-bold text-slate-900">{acc?.legal_company_name ?? 'Unknown account'} — {formatMoney(c.contract_value, c.currency)}</p>
+                    <p className="text-xs text-slate-500">{c.start_date ?? '—'} → {c.end_date ?? '—'} · {label(CONTRACT_STATUSES, c.status)}</p>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : tab === 'licences' ? (
+          licences.length === 0 ? (
+            <p className="text-sm text-slate-500 text-center py-8">No licences yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {licences.map(l => {
+                const acc = accounts.find(a => a.id === l.account_id);
+                const style = LICENCE_STATUS_STYLES[l.status];
+                return (
+                  <div key={l.id} className="rounded-lg border border-slate-200 p-3 flex items-start justify-between gap-3 flex-wrap">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">
+                        {acc?.legal_company_name ?? 'Unknown account'} — {label(LICENCE_TYPES, l.licence_type)}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {LICENCE_STATUS_LABELS[l.status]} · {l.authorized_users ?? '—'} users · access {l.access_start ?? '—'} → {l.access_end ?? 'no end'}
+                      </p>
+                    </div>
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ color: style.color, background: style.bg }}>
+                      {LICENCE_STATUS_LABELS[l.status]}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : (
+          audit.length === 0 ? (
+            <p className="text-sm text-slate-500 text-center py-8">No commercial activity recorded yet.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {audit.map(a => (
+                <div key={a.id} className="flex items-center gap-3 text-xs py-1.5 border-b border-slate-50">
+                  <span className="text-slate-400 w-36 flex-shrink-0">{new Date(a.created_at).toLocaleString()}</span>
+                  <span className="font-bold text-slate-700">{AUDIT_ACTIONS[a.action] ?? a.action}</span>
+                  <span className="text-slate-500">{ownerEmail(a.admin_id)}</span>
+                  {a.details?.new_status ? <span className="text-slate-400">→ {String(a.details.new_status).replace('_', ' ')}</span> : null}
+                </div>
+              ))}
+            </div>
+          )
+        )}
+
+        {tab === 'accounts' && accounts.length > 0 && <p className="text-xs text-slate-400 mt-4">{accounts.length} account{accounts.length === 1 ? '' : 's'} · {contracts.length} contract{contracts.length === 1 ? '' : 's'} · {licences.length} licence{licences.length === 1 ? '' : 's'}</p>}
+      </div>
+    </div>
+  );
+}
