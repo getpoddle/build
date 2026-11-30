@@ -642,7 +642,15 @@ export default function WorkspaceChat({ workspaceId, workspaceName, workspaceTop
       const json = await res.json();
 
       if (!res.ok) {
-        if (res.status === 429 || json.quota_exceeded) {
+        if (json.contactEnterpriseSales) {
+          // Enterprise licence limits return a professional message with an
+          // optional Calendly link — never routed to public pricing.
+          setSendError(
+            json.errorCode === 'CAPABILITY_NOT_LICENSED'
+              ? `${json.error || 'This capability is not part of your organization licence.'} Contact your organization administrator or Enterprise Sales.`
+              : json.error || "Your organization's licence limit has been reached. Contact Enterprise Sales."
+          );
+        } else if (res.status === 429 || json.quota_exceeded) {
           if (json.plan === 'free' || json.included === 0) {
             setSendError("You've reached the free War Room session limit for this billing period. Contact Enterprise Sales for unlimited sessions.");
           } else {

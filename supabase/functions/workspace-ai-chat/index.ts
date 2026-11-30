@@ -752,7 +752,7 @@ Deno.serve(async (req: Request) => {
     // but ignore the `allowed` flag.
     const { data: wsRow } = await service
       .from("workspaces")
-      .select("plan, stripe_subscription_id")
+      .select("plan, stripe_subscription_id, organization_id")
       .eq("id", workspace_id)
       .maybeSingle();
     const wsPlan = (wsRow?.plan as string) || "free";
@@ -865,6 +865,59 @@ Deno.serve(async (req: Request) => {
             status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" },
           });
         }
+      }
+    }
+
+    // Enterprise AI allowance — enforced before any token is spent for
+    // workspaces linked to a licensed organization. One metered session per
+    // completed assistant response; the idempotency key makes client retries
+    // count once. Metering infrastructure errors fail open (over-delivery is
+    // a commercial, not security, risk) and are logged for monitoring.
+    const wsOrganizationId = (wsRow?.organization_id as string | null) || null;
+    if (wsOrganizationId) {
+      const { data: consumeResult, error: entConsumeErr } = await service.rpc(
+        "enterprise_consume_ai_session",
+        {
+          p_organization_id: wsOrganizationId,
+          p_workspace_id: workspace_id,
+          p_user_id: user.id,
+          p_idempotency_key: `ai-${workspace_id}-${crypto.randomUUID()}`,
+        }
+      );
+      if (entConsumeErr) {
+        console.error("enterprise_consume_ai_session error:", entConsumeErr.message);
+      } else if (consumeResult && !consumeResult.allowed) {
+        const reason = consumeResult.reason as string;
+        const blocked =
+          reason === "ai_session_limit_reached" ||
+          reason === "no_active_licence";
+        if (blocked) {
+          return new Response(JSON.stringify({
+            error:
+              reason === "ai_session_limit_reached"
+                ? "Your organization has used all AI sessions included in its current licence allowance. Contact Enterprise Sales to review your allowance."
+                : "This workspace's organization licence is not currently active. Contact your organization administrator.",
+            errorCode: reason === "ai_session_limit_reached" ? "AI_ALLOWANCE_REACHED" : "LICENCE_INACTIVE",
+            contactEnterpriseSales: true,
+            used: consumeResult.used ?? null,
+            limit: consumeResult.limit_value ?? null,
+          }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+      }
+
+      // War Room access is a contracted capability when the licence
+      // configures an explicit capability list.
+      const { data: warRoomAllowed } = await service.rpc("enterprise_has_capability", {
+        p_organization_id: wsOrganizationId,
+        p_capability: "war_room",
+      });
+      if (warRoomAllowed === false) {
+        return new Response(JSON.stringify({
+          error: "War Room is not included in your organization's current licence. Contact Enterprise Sales to enable it.",
+          errorCode: "CAPABILITY_NOT_LICENSED",
+          capability: "war_room",
+          contactEnterpriseSales: true,
+        }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
     }
 

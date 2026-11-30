@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSubscriptionTier, useTrialInfo } from '../hooks/useWorkspaceAccess';
 import { useQueryClient } from '@tanstack/react-query';
 import UpgradePrompt from './UpgradePrompt';
+import { CALENDLY_DEMO_URL } from '../lib/demoBooking';
 
 async function callCreateWorkspace(accessToken: string, payload: Record<string, unknown>) {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -52,6 +53,7 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
   const [plan] = useState<'team' | 'business'>('team');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  const [enterpriseLimit, setEnterpriseLimit] = useState<string | null>(null);
 
   const loading = tierLoading || trialLoading;
   const canCreate = isPro || !trialLimitReached;
@@ -78,6 +80,13 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
 
       if (json.errorCode === 'TRIAL_EXHAUSTED' || json.errorCode === 'TRIAL_LIMIT_REACHED' || json.errorCode === 'MONTHLY_LIMIT_REACHED') {
         setShowUpgrade(true);
+        return;
+      }
+
+      // Enterprise licence limits come back with a professional message and
+      // a Contact Enterprise Sales flag — never routed to public pricing.
+      if (json.contactEnterpriseSales && json.error) {
+        setEnterpriseLimit(json.error);
         return;
       }
 
@@ -172,6 +181,14 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
 
         {/* Form */}
         <div className="px-8 py-6 space-y-5 overflow-y-auto">
+          {enterpriseLimit && (
+            <div className="p-4 rounded-xl text-sm" style={{ background: 'rgba(245,158,11,0.07)', border: '1px solid rgba(245,158,11,0.2)' }}>
+              <p className="text-amber-800 font-medium">{enterpriseLimit}</p>
+              <a href={CALENDLY_DEMO_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 mt-2 text-xs font-bold text-white px-3 py-2 rounded-lg transition-all hover:opacity-90" style={{ background: 'linear-gradient(135deg,#1e3a5f,#2563eb)' }}>
+                Contact Enterprise Sales
+              </a>
+            </div>
+          )}
           {error && (
             <div className="p-3 rounded-xl text-sm text-red-700 font-medium" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)' }}>
               {error}

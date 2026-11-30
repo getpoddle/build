@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
-import { Building2, RefreshCw, Save, CheckCircle, AlertTriangle, Plus, FileText, KeyRound, History, Ban, PlayCircle, XCircle } from 'lucide-react';
+import { Building2, RefreshCw, Save, CheckCircle, AlertTriangle, Plus, FileText, KeyRound, History, Ban, PlayCircle, XCircle, Gauge } from 'lucide-react';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -127,6 +127,19 @@ const LICENCE_STATUS_STYLES: Record<EnterpriseLicence['status'], { color: string
   terminated: { color: '#dc2626', bg: 'rgba(239,68,68,0.08)' },
 };
 
+const ENTITLEMENT_STATUS_LABELS: Record<string, { label: string; color: string; bg: string }> = {
+  active: { label: 'Active', color: '#15803d', bg: 'rgba(22,163,74,0.10)' },
+  grace: { label: 'Grace period', color: '#b45309', bg: 'rgba(245,158,11,0.12)' },
+  none: { label: 'No entitlement', color: '#64748b', bg: 'rgba(100,116,139,0.10)' },
+};
+
+const USAGE_LIMIT_LABELS: Record<string, string> = {
+  authorized_users: 'Licensed users',
+  max_workspaces: 'Workspaces',
+  max_departments: 'Departments',
+  ai_session_limit: 'AI sessions (monthly)',
+};
+
 const AUDIT_ACTIONS: Record<string, string> = {
   account_insert: 'Account created',
   account_update: 'Account updated',
@@ -144,6 +157,42 @@ const AUDIT_ACTIONS: Record<string, string> = {
 };
 
 const inputCls = 'w-full px-3 py-2 text-sm border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500';
+
+interface EntitlementRow {
+  ex_organization_id: string;
+  ex_organization_name: string | null;
+  ex_account_name: string | null;
+  ex_entitlement: EntitlementJson;
+}
+
+interface EntitlementJson {
+  status?: string;
+  in_grace?: boolean;
+  source?: string;
+  licence_type?: string | null;
+  support_level?: string | null;
+  authorized_users?: number | null;
+  max_workspaces?: number | null;
+  max_departments?: number | null;
+  ai_session_limit?: number | null;
+  capabilities?: string[] | null;
+  access_start?: string | null;
+  access_end?: string | null;
+  grace_period_days?: number | null;
+  usage?: {
+    period_start?: string;
+    current_users?: number;
+    reserved_seats?: number;
+    current_workspaces?: number;
+    ai_sessions_used?: number;
+  };
+  violations?: Array<{ limit?: string; used?: number; limit_value?: number }>;
+}
+
+function usagePercent(used: number | undefined, limit: number | null | undefined): number | null {
+  if (limit === null || limit === undefined || limit <= 0 || used === undefined) return null;
+  return Math.round((used / limit) * 100);
+}
 
 function label<T extends string>(opts: { value: T; label: string }[], v: T | string | null | undefined): string {
   return opts.find(o => o.value === v)?.label ?? String(v ?? '—');
@@ -170,7 +219,8 @@ export default function EnterpriseCommercial() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'accounts' | 'contracts' | 'licences' | 'audit'>('accounts');
+  const [tab, setTab] = useState<'accounts' | 'contracts' | 'licences' | 'entitlements' | 'audit'>('accounts');
+  const [entitlements, setEntitlements] = useState<EntitlementRow[]>([]);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
@@ -198,7 +248,7 @@ export default function EnterpriseCommercial() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [accRes, conRes, licRes, audRes, enqRes, orgRes, admRes] = await Promise.all([
+      const [accRes, conRes, licRes, audRes, enqRes, orgRes, admRes, entRes] = await Promise.all([
         supabase.from('enterprise_accounts').select('*').order('created_at', { ascending: false }),
         supabase.from('enterprise_contracts').select('*').order('created_at', { ascending: false }),
         supabase.from('enterprise_licences').select('*').order('created_at', { ascending: false }),
@@ -206,15 +256,18 @@ export default function EnterpriseCommercial() {
         supabase.from('enterprise_enquiries').select('id, company_name, full_name, work_email, status').order('created_at', { ascending: false }),
         supabase.rpc('list_organizations_admin'),
         supabase.from('admins').select('id, email').order('email'),
+        supabase.rpc('list_enterprise_entitlements_admin'),
       ]);
       if (accRes.error) throw accRes.error;
       if (conRes.error) throw conRes.error;
       if (licRes.error) throw licRes.error;
       if (audRes.error) throw audRes.error;
+      if (entRes.error) throw entRes.error;
       setAccounts((accRes.data ?? []) as EnterpriseAccount[]);
       setContracts((conRes.data ?? []) as EnterpriseContract[]);
       setLicences((licRes.data ?? []) as EnterpriseLicence[]);
       setAudit((audRes.data ?? []) as AuditEntry[]);
+      setEntitlements((entRes.data ?? []) as EntitlementRow[]);
       if (!enqRes.error) setEnquiries((enqRes.data ?? []) as EnquiryRef[]);
       if (!orgRes.error) setOrgs((orgRes.data ?? []) as OrgOption[]);
       if (!admRes.error) setAdmins((admRes.data ?? []) as AdminOption[]);
@@ -1013,6 +1066,7 @@ export default function EnterpriseCommercial() {
             ['accounts', 'Accounts'],
             ['contracts', 'Contracts'],
             ['licences', 'Licences'],
+            ['entitlements', 'Entitlements & Usage'],
             ['audit', 'Audit trail'],
           ] as const).map(([v, l]) => (
             <button
@@ -1077,6 +1131,108 @@ export default function EnterpriseCommercial() {
                   </div>
                 );
               })}
+            </div>
+          )
+        ) : tab === 'entitlements' ? (
+          entitlements.length === 0 ? (
+            <p className="text-sm text-slate-500 text-center py-8">No licensed organizations yet. Provision and activate a licence to see entitlements here.</p>
+          ) : (
+            <div className="space-y-3">
+              {entitlements.map(row => {
+                const ent = row.ex_entitlement ?? {};
+                const status = ent.status ?? 'none';
+                const style = ENTITLEMENT_STATUS_LABELS[status] ?? ENTITLEMENT_STATUS_LABELS.none;
+                const usage = ent.usage ?? {};
+                const violations = ent.violations ?? [];
+                const limits: Array<[string, number | null | undefined, number | undefined]> = [
+                  ['authorized_users', ent.authorized_users, (usage.current_users ?? 0) + (usage.reserved_seats ?? 0)],
+                  ['max_workspaces', ent.max_workspaces, usage.current_workspaces],
+                  ['max_departments', ent.max_departments, undefined],
+                  ['ai_session_limit', ent.ai_session_limit, usage.ai_sessions_used],
+                ];
+                return (
+                  <div key={row.ex_organization_id} className="rounded-xl border border-slate-200 bg-white p-4">
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-slate-900">{row.ex_organization_name ?? 'Unknown organization'}</span>
+                          <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ color: style.color, background: style.bg }}>
+                            {style.label}
+                          </span>
+                          {ent.in_grace && status === 'grace' && (
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-full text-amber-700" style={{ background: 'rgba(245,158,11,0.12)' }}>
+                              {ent.grace_period_days ?? 0} day grace
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500 mt-1">
+                          Account: {row.ex_account_name ?? '—'} · Source: {ent.licence_type ? label(LICENCE_TYPES, ent.licence_type) : 'no active licence'} · Support: {ent.support_level ? label(SUPPORT_LEVELS, ent.support_level) : '—'}
+                        </p>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          Access: {ent.access_start ?? '—'} → {ent.access_end ?? 'no end'} · Usage period: {usage.period_start ?? '—'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
+                      {limits.map(([key, limit, used]) => {
+                        const pct = usagePercent(used, limit);
+                        const over = pct !== null && pct >= 100;
+                        return (
+                          <div key={key} className="rounded-lg border border-slate-100 bg-slate-50 p-2.5">
+                            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">{USAGE_LIMIT_LABELS[key]}</p>
+                            {limit === null || limit === undefined ? (
+                              <p className="text-sm font-bold text-slate-700 mt-0.5">{used !== undefined ? `${used} used` : '—'} <span className="text-xs font-normal text-slate-400">· no limit</span></p>
+                            ) : (
+                              <>
+                                <p className={`text-sm font-bold mt-0.5 ${over ? 'text-red-600' : 'text-slate-700'}`}>
+                                  {used ?? 0} / {limit}
+                                </p>
+                                <div className="w-full h-1.5 rounded-full bg-slate-200 mt-1.5 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full transition-all"
+                                    style={{
+                                      width: `${Math.min(pct ?? 0, 100)}%`,
+                                      background: over ? '#dc2626' : (pct ?? 0) >= 70 ? '#d97706' : '#16a34a',
+                                    }}
+                                  />
+                                </div>
+                                <p className={`text-[11px] mt-1 font-semibold ${over ? 'text-red-600' : 'text-slate-400'}`}>
+                                  {pct ?? 0}% used{over ? ' · over limit' : ''}
+                                </p>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {usage.reserved_seats ? (
+                      <p className="text-xs text-slate-500 mt-2">{usage.reserved_seats} seat{usage.reserved_seats === 1 ? '' : 's'} reserved by pending invitations (included in the licensed-user count).</p>
+                    ) : null}
+
+                    {ent.capabilities && ent.capabilities.length > 0 && (
+                      <p className="text-xs text-slate-500 mt-2">Licensed capabilities: <span className="font-semibold text-slate-600">{ent.capabilities.map(c => String(c).replace(/_/g, ' ')).join(', ')}</span></p>
+                    )}
+
+                    {violations.length > 0 && (
+                      <div className="mt-3 rounded-lg p-3" style={{ background: 'rgba(239,68,68,0.05)', border: '1px solid rgba(239,68,68,0.25)' }}>
+                        <p className="text-xs font-bold uppercase tracking-wide text-red-700 flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5" /> Contractual limits exceeded
+                        </p>
+                        <ul className="mt-1.5 space-y-1">
+                          {violations.map((v, i) => (
+                            <li key={i} className="text-xs text-red-700">
+                              {USAGE_LIMIT_LABELS[v.limit ?? ''] ?? v.limit}: {v.used ?? '—'} in use against a limit of {v.limit_value ?? '—'}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              <p className="text-xs text-slate-400">Licence changes are made on the Licences tab and are recorded in the commercial audit trail.</p>
             </div>
           )
         ) : (

@@ -128,6 +128,37 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // Enterprise workspace limit — atomic server-side check for workspaces
+    // created within a licensed organization. Fail-open on infrastructure
+    // errors (commercial, not security, risk); the check itself is atomic
+    // per organization so concurrent requests cannot bypass the limit.
+    if (organization_id) {
+      const { data: slotResult, error: slotErr } = await service.rpc(
+        "enterprise_check_workspace_slot",
+        { p_organization_id: organization_id }
+      );
+      if (!slotErr && slotResult && !slotResult.allowed) {
+        const reason = slotResult.reason as string;
+        return new Response(JSON.stringify({
+          error:
+            reason === "workspace_limit_reached"
+              ? `Your organization's licence includes ${slotResult.limit_value} workspaces and all are in use. Contact Enterprise Sales to expand your licence.`
+              : reason === "grace_period_no_new_provisioning"
+                ? "Your organization's licence is in its renewal grace period. New workspaces are paused — existing workspaces remain fully available. Contact Enterprise Sales to renew."
+                : "This workspace's organization licence is not currently active. Contact your organization administrator.",
+          errorCode:
+            reason === "workspace_limit_reached"
+              ? "WORKSPACE_LIMIT_REACHED"
+              : reason === "grace_period_no_new_provisioning"
+                ? "LICENCE_GRACE_PERIOD"
+                : "LICENCE_INACTIVE",
+          contactEnterpriseSales: true,
+        }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      } else if (slotErr) {
+        console.error("enterprise_check_workspace_slot error:", slotErr.message);
+      }
+    }
+
     const trialExpiresAt = hasBetaAccess ? betaGrant!.expires_at : null;
 
     // Seats are determined by plan — never trust client-provided value

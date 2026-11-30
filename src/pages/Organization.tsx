@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import DecisionPoliciesSection, { type PolicyDirectoryMember } from '../components/DecisionPoliciesSection';
 import AuthorityGrantsSection from '../components/AuthorityGrantsSection';
 import FeatureGuide from '../components/FeatureGuide';
+import EnterpriseLicenceSection from '../components/EnterpriseLicenceSection';
 
 interface OrganizationProps {
   onNavigate: (page: string, workspaceId?: string) => void;
@@ -647,6 +648,11 @@ export default function Organization({ onNavigate }: OrganizationProps) {
 
         {!loading && !error && orgs.length > 0 && (
           <>
+            {/* Enterprise licence & usage (admin-facing, read-only) */}
+            {canManageGovernance && currentOrg && (
+              <EnterpriseLicenceSection key={`licence-${currentOrg.id}`} organizationId={currentOrg.id} />
+            )}
+
             {/* Governance toggle */}
             {canManageGovernance && currentOrg && (
               <div className="mb-6 p-4 flex items-center justify-between gap-4" style={{ border: '1px solid var(--app-border)', background: 'var(--app-bg)' }}>
