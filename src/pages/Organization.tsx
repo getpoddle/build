@@ -7,6 +7,8 @@ import DecisionPoliciesSection, { type PolicyDirectoryMember } from '../componen
 import AuthorityGrantsSection from '../components/AuthorityGrantsSection';
 import FeatureGuide from '../components/FeatureGuide';
 import EnterpriseLicenceSection from '../components/EnterpriseLicenceSection';
+import OwnershipTransferSection from '../components/OwnershipTransferSection';
+import RetentionGovernanceSection from '../components/RetentionGovernanceSection';
 
 interface OrganizationProps {
   onNavigate: (page: string, workspaceId?: string) => void;
@@ -651,6 +653,24 @@ export default function Organization({ onNavigate }: OrganizationProps) {
             {/* Enterprise licence & usage (admin-facing, read-only) */}
             {canManageGovernance && currentOrg && (
               <EnterpriseLicenceSection key={`licence-${currentOrg.id}`} organizationId={currentOrg.id} />
+            )}
+
+            {/* Ownership transfer (org owner and eligible admin successors) */}
+            {currentOrg && (
+              <OwnershipTransferSection
+                key={`ownership-${currentOrg.id}`}
+                resourceType="organization"
+                resourceId={currentOrg.id}
+                isOwner={isOrgOwner}
+                currentUserId={currentUserId}
+                successors={members.filter(m => m.role === 'admin' || m.role === 'owner').map(m => ({ user_id: m.user_id, label: m.full_name || m.email || `Member ${m.user_id.slice(0, 8)}` }))}
+                onTransferred={user ? () => void queryClient.invalidateQueries({ queryKey: ['user', user.id] }) : undefined}
+              />
+            )}
+
+            {/* Data Governance & Retention (org owner) */}
+            {currentOrg && isOrgOwner && (
+              <RetentionGovernanceSection key={`retention-${currentOrg.id}`} organizationId={currentOrg.id} isOwner={isOrgOwner} />
             )}
 
             {/* Governance toggle */}

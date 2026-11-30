@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useBetaAccess } from '../hooks/useBetaAccess';
 import WorkspaceChat from '../components/WorkspaceChat';
 import WorkspaceWarRoom, { WarRoomLockedState } from '../components/WorkspaceWarRoom';
+import ActionItemHistory from '../components/ActionItemHistory';
 import TeamChat from '../components/TeamChat';
 import TeamsCapturesPanel from '../components/TeamsCapturesPanel';
 import UpgradePrompt from '../components/UpgradePrompt';
@@ -40,7 +41,7 @@ interface WorkspaceHubProps {
 
 export default function WorkspaceHub({ workspaceId, initialTab, onBack, onSettings, onNavigate }: WorkspaceHubProps) {
   const { user, session } = useAuth();
-  const { canAccess, isAdmin, isReadOnly, plan, subscriptionStatus, trialExpiresAt, loading: accessLoading, error: accessError } = useWorkspaceAccess(workspaceId);
+  const { canAccess, isAdmin, isOwner, isReadOnly, plan, subscriptionStatus, trialExpiresAt, loading: accessLoading, error: accessError } = useWorkspaceAccess(workspaceId);
   const { hasBetaAccess } = useBetaAccess();
   const workspaceIsPro = hasBetaAccess || (
     (plan === 'pro' || plan === 'team' || plan === 'business' || plan === 'enterprise') &&
@@ -447,6 +448,7 @@ export default function WorkspaceHub({ workspaceId, initialTab, onBack, onSettin
                 discussedKeys={discussedKeys}
                 onDiscussed={key => setDiscussedKeys(prev => new Set([...prev, key]))}
               />
+              <ActionItemHistory workspaceId={workspaceId} isPrivileged={isAdmin || isOwner} />
               </>
             ) : (
               <div className="p-4">
@@ -585,6 +587,7 @@ export default function WorkspaceHub({ workspaceId, initialTab, onBack, onSettin
                   discussedKeys={discussedKeys}
                   onDiscussed={key => setDiscussedKeys(prev => new Set([...prev, key]))}
                 />
+                <ActionItemHistory workspaceId={workspaceId} isPrivileged={isAdmin || isOwner} />
                 </>
               ) : (
                 <div className="p-5">

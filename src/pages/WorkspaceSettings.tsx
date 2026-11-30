@@ -7,6 +7,7 @@ import { useWorkspaceAccess } from '../hooks/useWorkspaceAccess';
 import { useSubscription } from '../hooks/useSubscription';
 import { useSubscriptionTier } from '../hooks/useWorkspaceAccess';
 import DecisionOwnership from '../components/DecisionOwnership';
+import OwnershipTransferSection from '../components/OwnershipTransferSection';
 
 interface WorkspaceSettingsProps {
   workspaceId: string;
@@ -463,6 +464,19 @@ export default function WorkspaceSettings({ workspaceId, onBack, onNavigate }: W
             )}
           </div>
         </section>
+
+        {/* Ownership transfer — workspace owner and eligible admin successors */}
+        {workspace && (
+          <OwnershipTransferSection
+            key={`ownership-${workspace.id}`}
+            resourceType="workspace"
+            resourceId={workspace.id}
+            isOwner={isOwner}
+            currentUserId={user?.id ?? null}
+            successors={members.filter(m => m.role === 'admin' || m.role === 'owner').map(m => ({ user_id: m.user_id, label: m.profile?.full_name || m.profile?.username || `Member ${m.user_id.slice(0, 8)}` }))}
+            onTransferred={() => { void fetchData(); }}
+          />
+        )}
 
         {/* Organization */}
         <section className="panel p-6 mb-4">

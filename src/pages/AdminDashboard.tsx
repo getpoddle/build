@@ -44,6 +44,7 @@ interface UserStats {
   account_status?: string;
   reason?: string;
   suspended_until?: string;
+  deletion_requested_at?: string | null;
 }
 
 interface ModerationAction {
@@ -167,6 +168,7 @@ export default function AdminDashboard() {
           account_status: st.account_status ?? 'active',
           reason: st.reason,
           suspended_until: st.suspended_until,
+          deletion_requested_at: typeof s.deletion_requested_at === 'string' ? s.deletion_requested_at : null,
         };
       });
 
@@ -430,6 +432,9 @@ export default function AdminDashboard() {
   const totalUsers = users.length;
   const suspendedUsers = users.filter(u => u.account_status === 'suspended').length;
   const bannedUsers = users.filter(u => u.account_status === 'banned').length;
+  // Users with an unresolved deletion request. Automated deletion is currently
+  // suspended, so these accounts remain active and recoverable in-app.
+  const pendingDeletionUsers = users.filter(u => !!u.deletion_requested_at);
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -806,6 +811,16 @@ export default function AdminDashboard() {
 
           <div className="bg-white rounded-lg border border-slate-200 p-6">
             <div className="flex items-center gap-3 mb-2">
+              <AlertTriangle className="w-8 h-8 text-yellow-600" />
+              <div>
+                <p className="text-sm text-slate-600">Pending deletion (suspended)</p>
+                <p className="text-2xl font-bold text-slate-900">{pendingDeletionUsers.length}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-lg border border-slate-200 p-6">
+            <div className="flex items-center gap-3 mb-2">
               <Clock className="w-8 h-8 text-orange-600" />
               <div>
                 <p className="text-sm text-slate-600">Suspended</p>
@@ -958,6 +973,17 @@ export default function AdminDashboard() {
                         </td>
                         <td className="px-4 py-4">
                           <div>
+                            {user.deletion_requested_at && (
+                              <div className="mb-1.5">
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">
+                                  <Clock className="w-3 h-3 mr-1" />
+                                  Deletion requested — suspended
+                                </span>
+                                <p className="text-xs text-slate-500 mt-1">
+                                  Requested {new Date(user.deletion_requested_at).toLocaleDateString()} · automated deletion is suspended; account remains active and recoverable by signing in within 7 days of the request.
+                                </p>
+                              </div>
+                            )}
                             {user.account_status === 'active' && (
                               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">
                                 <UserCheck className="w-3 h-3 mr-1" />

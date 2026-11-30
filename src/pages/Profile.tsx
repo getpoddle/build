@@ -64,6 +64,9 @@ export default function Profile({ onNavigate }: ProfileProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [deletionRequestedAt, setDeletionRequestedAt] = useState<string | null>(null);
+  const [restoringDeletion, setRestoringDeletion] = useState(false);
+  const [restoreDeletionError, setRestoreDeletionError] = useState('');
   const [portalError, setPortalError] = useState('');
 
   const [editedName, setEditedName] = useState('');
@@ -88,8 +91,10 @@ export default function Profile({ onNavigate }: ProfileProps) {
       ]);
       const data = profileRes.data;
       if (data) {
-        const merged = { ...data, subscription_tier: parseOwnProfileSensitive(sensitiveRes.data)?.subscription_tier ?? null };
+        const sensitive = parseOwnProfileSensitive(sensitiveRes.data);
+        const merged = { ...data, subscription_tier: sensitive?.subscription_tier ?? null };
         setProfile(merged as Profile);
+        setDeletionRequestedAt(sensitive?.deletion_requested_at ?? null);
         setEditedName(data.full_name || '');
         setEditedBio(data.bio || '');
         setEditedJobTitle(data.job_title || '');
@@ -164,6 +169,36 @@ export default function Profile({ onNavigate }: ProfileProps) {
       setDeleteError('Something went wrong. Please try again.');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleRestoreDeletion = async () => {
+    if (!user || restoringDeletion) return;
+    setRestoringDeletion(true);
+    setRestoreDeletionError('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        setRestoreDeletionError('No active session. Please sign in again.');
+        return;
+      }
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      const res = await fetch(`${supabaseUrl}/functions/v1/restore-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.error) {
+        setRestoreDeletionError(json.error === 'No recoverable deletion request'
+          ? 'The recovery window for this deletion request has passed. Contact support@poddleme.com for help.'
+          : 'Could not restore the account right now. Please try again or contact support@poddleme.com.');
+        return;
+      }
+      setDeletionRequestedAt(null);
+    } catch {
+      setRestoreDeletionError('Something went wrong. Please try again.');
+    } finally {
+      setRestoringDeletion(false);
     }
   };
 
@@ -442,10 +477,37 @@ export default function Profile({ onNavigate }: ProfileProps) {
       {/* Delete Account section */}
       <div className="panel-base p-5 mt-6" style={{ borderColor: 'rgba(220,38,38,0.2)' }}>
         <h2 className="text-sm font-semibold mb-1" style={{ color: '#dc2626' }}>Delete Account</h2>
+        {deletionRequestedAt ? (
+          <div className="space-y-3">
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--app-text-secondary)' }}>
+              Deletion requested on {new Date(deletionRequestedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}.
+              Automated deletion is currently suspended, so your data has not been removed and your account remains active.
+            </p>
+            {restoreDeletionError && (
+              <p role="alert" className="text-xs" style={{ color: 'var(--negative)' }}>{restoreDeletionError}</p>
+            )}
+            {new Date().getTime() - new Date(deletionRequestedAt).getTime() < 7 * 24 * 60 * 60 * 1000 ? (
+              <button
+                onClick={handleRestoreDeletion}
+                disabled={restoringDeletion}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all disabled:opacity-50"
+                style={{ background: 'var(--signal)', color: 'var(--ink-900)' }}
+              >
+                {restoringDeletion ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+                {restoringDeletion ? 'Restoring…' : 'Restore My Account'}
+              </button>
+            ) : (
+              <p className="text-xs" style={{ color: 'var(--caution)' }}>
+                The 7-day self-service recovery window has passed. Contact support@poddleme.com to resolve this request.
+              </p>
+            )}
+          </div>
+        ) : (
+          <>
         <p className="text-xs mb-4 leading-relaxed" style={{ color: 'var(--app-text-secondary)' }}>
-          Permanently delete your account and all associated data. Your account will be deactivated
-          immediately and permanently deleted after a 7-day grace period. If you sign in during that
-          window, you can restore your account.
+          Deactivate your account and request deletion of its data. Your account is deactivated immediately,
+          and you can restore it by signing in within the first 7 days. Automated deletion is currently
+          suspended — your data is not removed until deletion processing resumes.
         </p>
         <button
           onClick={() => setShowDeleteConfirm(true)}
@@ -455,6 +517,8 @@ export default function Profile({ onNavigate }: ProfileProps) {
           <Trash2 className="w-4 h-4" />
           Delete Account
         </button>
+          </>
+        )}
       </div>
 
       {showDeleteConfirm && (
@@ -467,9 +531,9 @@ export default function Profile({ onNavigate }: ProfileProps) {
               <div>
                 <h3 className="display-heading text-lg mb-1">Delete Account</h3>
                 <p className="text-sm leading-relaxed" style={{ color: 'var(--app-text-secondary)' }}>
-                  Are you sure? Your account and data will be permanently deleted after 7 days.
-                  You'll be signed out immediately. If you change your mind, sign back in within
-                  7 days to restore your account.
+                  Your account will be deactivated and a deletion request recorded. You can restore it by
+                  signing back in within 7 days. Automated deletion is currently suspended, so your data
+                  will not be removed until deletion processing resumes.
                 </p>
               </div>
             </div>
