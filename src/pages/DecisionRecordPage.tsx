@@ -11,7 +11,7 @@ import { supabase } from '../lib/supabase';
 import { fetchGovernanceEvaluation, type GovernanceEvaluation } from '../lib/governancePolicy';
 import FeatureGuide from '../components/FeatureGuide';
 import { TimelineView } from './DecisionTrailPage';
-import { CheckCircle2, XCircle, Clock, ShieldCheck, FileText, Target } from 'lucide-react';
+import { CheckCircle2, XCircle, Clock, ShieldCheck, FileText, Target, Send } from 'lucide-react';
 
 const origins: Record<string, string> = { openai: 'OpenAI', anthropic: 'Claude / Anthropic', google: 'Gemini / Google', microsoft: 'Microsoft Copilot', internal_ai: 'Internal AI agent', human: 'Human', other: 'Other' };
 
@@ -64,8 +64,9 @@ function ExternalEvidenceForm({ workspaceId }: { workspaceId: string }) {
 
 export default function DecisionRecordPage({ workspaceId, onNavigate }: { workspaceId: string | null; onNavigate: (page: string, id?: string) => void }) {
   const { user } = useAuth();
-  const tabs = ['Overview', 'Governance', 'Evidence', 'Ownership', 'Approvals', 'Audit Trail', 'Versions', 'Outcomes'] as const;
-  const [selection, setSelection] = useState<{id: string | null; tab: typeof tabs[number]}>({id: workspaceId, tab: 'Overview'});
+  const tabs = ['Overview', 'Governance', 'Evidence', 'Ownership', 'Authorization', 'Audit Trail', 'Versions', 'Outcomes'] as const;
+  type RecordTab = typeof tabs[number];
+  const [selection, setSelection] = useState<{id: string | null; tab: RecordTab}>({id: workspaceId, tab: 'Overview'});
   const [stageChoice, setStageChoice] = useState<{id: string | null; stage: string; click: number}>({id: null, stage: '', click: 0});
   const tab = selection.id === workspaceId ? selection.tab : 'Overview';
   const { workspaces, loading, error } = useUserWorkspaces();
@@ -98,6 +99,7 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
     },
   });
   const governanceStatus = lifecycle.data?.ownerSignedOff ? 'owner_signed_off' : lifecycle.data?.status;
+  const authTab = () => setSelection({ id: workspaceId, tab: 'Authorization' });
 
   // Governance prerequisite summary for the Overview tab (same evaluation the
   // Governance tab renders in full).
@@ -171,12 +173,18 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
         <div className="flex flex-wrap gap-2">
           <button className="btn-secondary" onClick={() => onNavigate('workspace-hub', workspace.id)}>Open in War Room</button>
           {(workspace.role === 'owner' || workspace.role === 'admin') && <button className="btn-secondary" onClick={() => onNavigate('workspace-settings', workspace.id)}>Ownership & settings</button>}
+          {!lifecycle.isPending && !lifecycle.isError && lifecycle.data?.status === 'draft' && (
+            <button className="btn-primary flex items-center gap-1.5" onClick={() => { setStageChoice(old => ({ ...old, click: old.click + 1 })); setSelection({ id: workspaceId, tab: 'Authorization' }); }}>
+              <Send className="w-4 h-4" />
+              Submit for Approval
+            </button>
+          )}
         </div>
       </div>
       <section className="panel p-4 mb-5 space-y-3" aria-label="Decision lifecycle">
         <div className="flex flex-wrap justify-between gap-2">
           <h2 className="font-semibold">Decision lifecycle</h2>
-          <button className="btn-secondary" onClick={()=>setSelection({id:workspaceId,tab:'Approvals'})}>View available approval actions</button>
+          <button className="btn-secondary" onClick={authTab}>View authorization actions</button>
         </div>
         {lifecycleError ? <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Governance status unavailable.</p> : (
           <>
@@ -186,7 +194,7 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
                 const active = !lifecycle.isPending && governanceStatus === key;
                 return (
                   <li key={key} className="flex-1 min-w-[8rem] flex items-center">
-                    <button type="button" disabled={lifecycle.isPending} onClick={() => { setStageChoice(old => ({id: workspaceId, stage: key, click: old.click + 1})); setSelection({id: workspaceId, tab: 'Approvals'}); }} aria-current={active ? 'step' : undefined} className="w-full rounded-lg border px-3 py-2 text-sm text-left" style={{borderColor: active ? 'var(--signal)' : reached ? '#16a34a' : 'var(--app-border)', color: active ? 'var(--signal)' : reached ? '#16a34a' : 'var(--app-text-secondary)', background: active ? 'var(--signal-bg, rgba(124,58,237,0.06))' : 'transparent'}}>
+                    <button type="button" disabled={lifecycle.isPending} onClick={() => { setStageChoice(old => ({id: workspaceId, stage: key, click: old.click + 1})); setSelection({id: workspaceId, tab: 'Authorization'}); }} aria-current={active ? 'step' : undefined} className="w-full rounded-lg border px-3 py-2 text-sm text-left" style={{borderColor: active ? 'var(--signal)' : reached ? '#16a34a' : 'var(--app-border)', color: active ? 'var(--signal)' : reached ? '#16a34a' : 'var(--app-text-secondary)', background: active ? 'var(--signal-bg, rgba(124,58,237,0.06))' : 'transparent'}}>
                       <span className="flex items-center gap-1.5 font-semibold">{reached && !active ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}{LIFECYCLE_LABEL[key]}</span>
                       <span className="block text-xs font-normal" style={{color:'var(--app-text-secondary)'}}>{['Starting point', 'Independent review', 'Authorization recorded'][i]}</span>
                     </button>
@@ -201,7 +209,7 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
                 <li className="min-w-[8rem]"><span className="block rounded-lg border px-3 py-2 text-sm" role="status" style={{borderColor:'#1d4ed8',color:'#1d4ed8',background:'#dbeafe'}}>Owner Signed-off</span></li>
               )}
             </ol>
-            <p className="text-xs" style={{color:'var(--app-text-secondary)'}}>Owner sign-off is an alternative authorization pathway for eligible owners, recorded separately from independent approval — not a stage that follows approval. Rejection, withdrawal, amendment and resubmission behave as recorded on the Approvals tab.</p>
+            <p className="text-xs" style={{color:'var(--app-text-secondary)'}}>Owner sign-off is an alternative authorization pathway for eligible owners, recorded separately from independent approval — not a stage that follows approval. Rejection, withdrawal, amendment and resubmission behave as recorded on the Authorization tab.</p>
             <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>{lifecycle.isPending ? 'Loading governance status…' : governanceStatus === 'draft' ? 'Submit for independent review or record owner sign-off if eligible.' : governanceStatus === 'under_review' ? 'Review actions depend on your assigned role.' : governanceStatus === 'rejected' ? 'Authorized owners may reopen this decision.' : 'Authorized owners may amend this decision and seek a new approval or sign-off.'}</p>
           </>
         )}
@@ -216,18 +224,18 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
             {(() => {
               const s = governanceStatus ?? 'draft';
               const cycle = lifecycle.data?.approval_cycle ?? 0;
-              const stage = (label: string, state: 'completed' | 'outstanding' | 'blocked' | 'pending' | 'not_applicable' | 'unavailable', detail: string) => ({ label, state, detail });
+              const stage = (label: string, state: 'completed' | 'outstanding' | 'blocked' | 'pending' | 'not_applicable' | 'unavailable', detail: string, clickable: boolean) => ({ label, state, detail, clickable });
               const stages = [
                 stage('Record the decision context', s === 'draft' && !record.data.description ? 'outstanding' : 'completed',
-                  s === 'draft' && !record.data.description ? 'Add the context and rationale before submitting.' : 'Context and rationale recorded.'),
+                  s === 'draft' && !record.data.description ? 'Add the context and rationale before submitting.' : 'Context and rationale recorded.', false),
                 stage('Attach evidence (when required by policy)', evalData && evalData.policies_apply && evalData.require_institutional_authority ? (evidenceSummary.data && evidenceSummary.data.total > 0 ? 'completed' : 'outstanding') : 'not_applicable',
-                  'Evidence claims registered on the Evidence tab.'),
+                  'Evidence claims registered on the Evidence tab.', true),
                 stage('Satisfy policy prerequisites', evalData && evalData.policies_apply ? (evalData.blockers.length === 0 && evalData.requirements.every(r => r.satisfied) ? 'completed' : evalData.blockers.length > 0 ? 'blocked' : 'outstanding') : 'not_applicable',
-                  evalData && evalData.policies_apply ? (evalData.blockers.length > 0 ? 'Policy blockers must be resolved first.' : evalData.requirements.every(r => r.satisfied) ? 'All policy requirements satisfied.' : 'Some policy requirements are outstanding.') : 'No organization policy applies.'),
-                stage('Independent approval', s === 'approved' || s === 'owner_signed_off' ? 'completed' : s === 'under_review' ? 'pending' : s === 'rejected' ? 'blocked' : 'outstanding',
-                  s === 'approved' ? `Authorized by independent approval in cycle ${cycle}.` : s === 'owner_signed_off' ? 'Authorized by owner sign-off.' : s === 'under_review' ? `Awaiting approvers in cycle ${cycle}.` : s === 'rejected' ? 'Rejected; reopen to continue.' : 'Submit for approval to start this stage.'),
+                  evalData && evalData.policies_apply ? (evalData.blockers.length > 0 ? 'Policy blockers must be resolved first.' : evalData.requirements.every(r => r.satisfied) ? 'All policy requirements satisfied.' : 'Some policy requirements are outstanding.') : 'No organization policy applies.', true),
+                stage('Authorization', s === 'approved' || s === 'owner_signed_off' ? 'completed' : s === 'under_review' ? 'pending' : s === 'rejected' ? 'blocked' : 'outstanding',
+                  s === 'approved' ? `Authorized by independent approval in cycle ${cycle}.` : s === 'owner_signed_off' ? 'Authorized by owner sign-off.' : s === 'under_review' ? `Awaiting authorization in cycle ${cycle}.` : s === 'rejected' ? 'Rejected; reopen to continue.' : 'Submit for approval to start this stage.', true),
                 stage('Outcome commitments and reviews', s === 'approved' || s === 'owner_signed_off' ? ((outcomeSummary.data?.metric_count ?? 0) > 0 ? 'completed' : 'outstanding') : 'not_applicable',
-                  (outcomeSummary.data?.metric_count ?? 0) > 0 ? `${outcomeSummary.data?.metric_count} committed metric(s); latest measurement ${outcomeSummary.data?.latest_measurement_at ? new Date(outcomeSummary.data.latest_measurement_at).toLocaleDateString() : 'none'}.` : 'Define an outcome plan on the Outcomes tab.'),
+                  (outcomeSummary.data?.metric_count ?? 0) > 0 ? `${outcomeSummary.data?.metric_count} committed metric(s); latest measurement ${outcomeSummary.data?.latest_measurement_at ? new Date(outcomeSummary.data.latest_measurement_at).toLocaleDateString() : 'none'}.` : 'Define an outcome plan on the Outcomes tab.', true),
               ];
               const STATE_STYLE: Record<string, { icon: string; color: string }> = {
                 completed: { icon: '✓', color: '#16a34a' },
@@ -239,14 +247,25 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
               };
               return stages.map(st => {
                 const sty = STATE_STYLE[st.state];
-                return (
-                  <li key={st.label} className="flex items-start gap-2.5 text-sm">
+                const content = (
+                  <>
                     <span aria-hidden="true" className="font-bold flex-shrink-0" style={{ color: sty.color }}>{sty.icon}</span>
                     <span>
                       <span className="font-semibold" style={{ color: st.state === 'not_applicable' ? 'var(--app-text-secondary)' : 'var(--app-text-primary)' }}>{st.label}</span>
                       {' '}
                       <span style={{color:'var(--app-text-secondary)'}}>{st.detail}</span>
                     </span>
+                  </>
+                );
+                return st.clickable ? (
+                  <li key={st.label}>
+                    <button type="button" onClick={st.label === 'Authorization' ? authTab : () => setSelection({ id: workspaceId, tab: st.label === 'Attach evidence (when required by policy)' ? 'Evidence' : st.label === 'Satisfy policy prerequisites' ? 'Governance' : 'Outcomes' })} className="w-full text-left flex items-start gap-2.5 text-sm py-0.5 hover:opacity-80 transition-opacity">
+                      {content}
+                    </button>
+                  </li>
+                ) : (
+                  <li key={st.label} className="flex items-start gap-2.5 text-sm">
+                    {content}
                   </li>
                 );
               });
@@ -255,14 +274,14 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
         )}
         <p className="text-xs" style={{color:'var(--app-text-secondary)'}}>
           {governanceStatus === 'draft'
-            ? 'Next: satisfy outstanding prerequisites, then submit for approval from the Approvals tab.'
+            ? 'Next: satisfy outstanding prerequisites, then submit for approval from the Authorization tab.'
             : governanceStatus === 'under_review'
-            ? 'Next: approval actions live on the Approvals tab; the trail records every step.'
+            ? 'Next: authorization actions live on the Authorization tab; the trail records every step.'
             : governanceStatus === 'rejected'
             ? 'Next: authorized owners can reopen this decision to amend and resubmit.'
             : 'Next: review outcome commitments on the Outcomes tab as results come in.'}
         </p>
-        <button className="text-sm font-medium underline" style={{ color: 'var(--signal)' }} onClick={() => setSelection({ id: workspaceId, tab: 'Approvals' })}>Open available approval actions</button>
+        <button className="text-sm font-medium underline" style={{ color: 'var(--signal)' }} onClick={authTab}>Open the Authorization tab</button>
       </section>
       <nav aria-label="Decision record sections" className="flex gap-1 overflow-x-auto border-b mb-6" style={{borderColor:'var(--app-border)'}}>
         {tabs.map(item => <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => setSelection({id:workspaceId,tab:item})} className="whitespace-nowrap px-4 py-3 text-sm font-semibold border-b-2" style={{borderColor:tab===item?'var(--signal)':'transparent',color:tab===item?'var(--signal)':'var(--app-text-secondary)'}}>{item}</button>)}
@@ -302,7 +321,7 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
           <div className="rounded-xl border p-4 space-y-2" style={{borderColor:'var(--app-border)'}}>
             <h3 className="font-semibold flex items-center gap-2 text-sm"><Clock className="w-4 h-4" />Authorization status</h3>
             <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>{authorizationLabel}</p>
-            <p className="text-xs" style={{color:'var(--app-text-secondary)'}}>Approval cycle: {lifecycle.data?.approval_cycle ?? 0}{lifecycle.data?.submitted_at ? ` · Submitted ${new Date(lifecycle.data.submitted_at).toLocaleDateString()}` : ' · Not submitted'}. Actual approval records are on the <button className="underline" onClick={()=>setSelection({id:workspaceId,tab:'Approvals'})}>Approvals tab</button>.</p>
+            <p className="text-xs" style={{color:'var(--app-text-secondary)'}}>Approval cycle: {lifecycle.data?.approval_cycle ?? 0}{lifecycle.data?.submitted_at ? ` · Submitted ${new Date(lifecycle.data.submitted_at).toLocaleDateString()}` : ' · Not submitted'}. Actual approval records are on the <button className="underline" onClick={authTab}>Authorization tab</button>.</p>
             <h3 className="font-semibold flex items-center gap-2 text-sm pt-2"><FileText className="w-4 h-4" />Evidence summary</h3>
             {evidenceSummary.isPending && <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Loading evidence…</p>}
             {evidenceSummary.isError && <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Evidence summary unavailable.</p>}
@@ -317,7 +336,7 @@ export default function DecisionRecordPage({ workspaceId, onNavigate }: { worksp
       </section>}
       {tab === 'Ownership' && <section className="panel p-5 space-y-3"><h2 className="font-semibold">Decision ownership</h2><p className="text-sm">Your workspace access role: <strong>{workspace.role}</strong>. This is not necessarily the accountable decision owner.</p><p className="text-sm">Domain owners and backup owners are managed in workspace settings.</p>{(workspace.role === 'owner' || workspace.role === 'admin') && <button className="btn-secondary" onClick={() => onNavigate('workspace-settings',workspace.id)}>Manage ownership & settings</button>}</section>}
       {tab === 'Governance' && <DecisionGovernanceTab key={workspace.id} workspaceId={workspace.id} refreshKey={`${lifecycle.data?.status ?? 'unknown'}-${lifecycle.data?.approval_cycle ?? 0}`} />}
-      {tab === 'Approvals' && user && <DecisionApprovalPanel key={workspace.id} workspaceId={workspace.id} currentUserId={user.id} requestedStage={stageChoice.id === workspaceId ? stageChoice.stage : undefined} stageRequest={stageChoice.click} onChanged={() => { void lifecycle.refetch(); }} />}
+      {tab === 'Authorization' && user && <DecisionApprovalPanel key={workspace.id} workspaceId={workspace.id} currentUserId={user.id} requestedStage={stageChoice.id === workspaceId ? stageChoice.stage : undefined} stageRequest={stageChoice.click} onChanged={() => { void lifecycle.refetch(); }} />}
       {tab === 'Outcomes' && user && <DecisionOutcomesPanel key={workspace.id} workspaceId={workspace.id} userId={user.id} canEdit={(workspace.role === 'owner' || workspace.role === 'admin') && !lifecycle.isError && !lifecycle.isPending && lifecycle.data?.status === 'draft'} onChanged={() => { void lifecycle.refetch(); }} />}
       {tab === 'Outcomes' && user && <DecisionOutcomeMeasurements key={`${workspace.id}-${lifecycle.data?.status ?? 'unknown'}-${('current_version_id' in (lifecycle.data ?? {}) ? (lifecycle.data as {current_version_id?:string}).current_version_id : '')}`} workspaceId={workspace.id} userId={user.id} versionId={lifecycle.data?.status === 'approved' && 'current_version_id' in lifecycle.data ? lifecycle.data.current_version_id : null} canRecord={(workspace.role === 'owner' || workspace.role === 'admin') && !lifecycle.isError && !lifecycle.isPending && lifecycle.data?.status === 'approved'} onChanged={() => { void lifecycle.refetch(); }} />}
       {tab === 'Versions' && <DecisionVersionHistory key={workspace.id} workspaceId={workspace.id} refreshKey={`${lifecycle.data?.status ?? 'unknown'}-${lifecycle.data?.approval_cycle ?? 0}`} />}

@@ -11,7 +11,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import FeatureGuide from '../components/FeatureGuide';
 import DecisionEvidenceAttachments from '../components/DecisionEvidenceAttachments';
-import DecisionApprovalPanel from '../components/DecisionApprovalPanel';
 import { approverNameOrNull } from '../lib/approverIdentity';
 import { roleLabel } from '../lib/approverDisplay';
 import { useQuery } from '@tanstack/react-query';
@@ -1849,7 +1848,18 @@ export function TimelineView({ workspaceId, workspaceName, onBack, backLabel = '
         {backLabel}
       </button>}
 
-      {section === 'all' && user && <DecisionApprovalPanel workspaceId={workspaceId} currentUserId={user.id} onChanged={() => { void refreshDecisionEvents(); }} />}
+      {section === 'all' && user && (
+        <p className="text-xs mb-4 px-1" style={{ color: 'var(--app-text-secondary)' }}>
+          Approval actions, including submitting a decision and recording approvals, live on the{' '}
+          <a
+            href={`#decision-record/${encodeURIComponent(workspaceId)}`}
+            className="underline font-medium"
+            style={{ color: 'var(--signal)' }}
+          >
+            Authorization tab of the Decision Record
+          </a>. This trail preserves the historical record of every authorization event.
+        </p>
+      )}
 
       {section !== 'evidence' && <div className="flex items-center justify-between gap-3 mb-2 flex-wrap">
         <h2 className="display-heading text-xl">{workspaceName}</h2>
