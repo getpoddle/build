@@ -16,7 +16,6 @@ async function sha256Hex(file: File): Promise<string> {
 
 export default function DecisionEvidenceAttachments({ workspaceId, claimId, onEvidenceChanged }: { workspaceId: string; claimId: string; onEvidenceChanged?: () => void }) {
   const [files, setFiles] = useState<EvidenceFile[]>([]);
-  const [pending, setPending] = useState<File[]>([]);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -73,7 +72,6 @@ export default function DecisionEvidenceAttachments({ workspaceId, claimId, onEv
       }
       setStage('Upload complete');
       setNotice('Evidence attached. A reviewer must still assess the source and verify the claim.');
-      setPending([]);
       await refresh();
       onEvidenceChanged?.();
     } catch (e) {
@@ -124,18 +122,13 @@ export default function DecisionEvidenceAttachments({ workspaceId, claimId, onEv
     <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>Private files linked to this claim. Removing a linked file preserves the stored file and audit history. Uploading does not verify the claim.</p>
     <p className="text-xs" role="status" aria-live="polite">Status: {stage}</p>
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" disabled={uploading} className="rounded border px-3 py-2 text-xs font-semibold" onClick={() => pickerRef.current?.click()}>Select files</button>
+      <button type="button" disabled={uploading} className="rounded border px-3 py-2 text-xs font-semibold" onClick={() => pickerRef.current?.click()}>{uploading ? 'Uploading…' : 'Select files to upload'}</button>
       <input ref={pickerRef} className="sr-only" type="file" multiple disabled={uploading} accept=".pdf,.xls,.xlsx,.csv,.png,.jpg,.jpeg" onChange={e => {
         const chosen = Array.from(e.currentTarget.files ?? []);
-        setPending(prev => [...prev, ...chosen]);
         e.currentTarget.value = '';
+        if (chosen.length) void upload(chosen);
       }} />
-      <button type="button" disabled={uploading || !pending.length} className="rounded border px-3 py-2 text-xs font-semibold disabled:opacity-50" onClick={() => void upload(pending)}>{uploading ? 'Uploading…' : `Upload ${pending.length} file(s)`}</button>
     </div>
-    {pending.map((file, i) => <div key={`${file.name}-${i}`} className="flex items-center justify-between gap-2 text-xs">
-      <span className="truncate">{file.name} (not uploaded)</span>
-      <button type="button" disabled={uploading} className="underline disabled:opacity-50" onClick={() => setPending(prev => prev.filter((_, index) => index !== i))}>Remove</button>
-    </div>)}
     {files.map(file => <div key={file.id} className="flex items-center justify-between gap-2 text-xs">
       <span className="min-w-0 truncate" title={file.original_name}>{file.original_name} ({Math.ceil(file.size_bytes / 1024)} KB)</span>
       <div className="flex shrink-0 gap-3">
