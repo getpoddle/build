@@ -8,6 +8,7 @@ import {
   acceptOwnershipTransfer,
   cancelOwnershipTransfer,
   transferExpiresAt,
+  isRequestExpired,
 } from '../lib/ownershipTransfer';
 
 export type TransferResourceType = 'organization' | 'workspace';
@@ -112,8 +113,13 @@ export default function OwnershipTransferSection({ resourceType, resourceId, isO
               <p style={{ color: 'var(--app-text-secondary)' }}>
                 Requested {formatDateTime(pending.requested_at)} · expires {formatDateTime(transferExpiresAt(pending.requested_at))}
               </p>
+              {isRequestExpired(pending) && (
+                <p className="mt-1" style={{ color: 'var(--caution, #d97706)' }}>
+                  This request has expired without being accepted. It stays listed until cancelled — a new transfer cannot be raised while it is unresolved.
+                </p>
+              )}
             </div>
-            {isOwner && (
+            {(isOwner || currentUserId === pending.previous_owner) && (
               <button
                 type="button"
                 disabled={acting}
@@ -125,7 +131,7 @@ export default function OwnershipTransferSection({ resourceType, resourceId, isO
               </button>
             )}
           </div>
-          {currentUserId === pending.successor && (
+          {currentUserId === pending.successor && !isRequestExpired(pending) && (
             <button
               type="button"
               disabled={acting}
@@ -176,7 +182,9 @@ export default function OwnershipTransferSection({ resourceType, resourceId, isO
           </button>
         )
       ) : (
-        <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>Only the current owner can start a transfer.</p>
+        <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>
+          Only the current owner can start a transfer. If you are the designated successor of a pending request, it will appear here for you to accept.
+        </p>
       )}
 
       {actionError && (

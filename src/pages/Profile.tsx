@@ -2,6 +2,13 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { parseOwnProfileSensitive } from '../lib/profileSensitive';
+import {
+  withinRecoveryWindow,
+  mapRestoreAccountError,
+  requestAccountDeletion,
+  restoreAccount,
+  fetchOwnSensitiveProfile,
+} from '../lib/accountDeletionStatus';
 import { Save, MapPin, LogOut, Linkedin, CreditCard, Loader2, CheckCircle, ExternalLink, Trash2, AlertTriangle } from 'lucide-react';
 import { countries, getLocationsForCountry } from '../lib/locations';
 import ProfilePictureUpload from '../components/ProfilePictureUpload';
@@ -87,11 +94,11 @@ export default function Profile({ onNavigate }: ProfileProps) {
     try {
       const [profileRes, sensitiveRes] = await Promise.all([
         supabase.from('profiles').select('id, full_name, first_name, last_name, username, avatar_url, bio, about_me, job_title, country, location, linkedin_url, education, certifications, job_experience, referral_points, referral_tier, onboarded, created_at, updated_at, verified, verification_requested_at, verified_at, theme_preference, email_notifications_enabled').eq('id', user.id).maybeSingle(),
-        supabase.rpc('get_own_profile_sensitive').maybeSingle(),
+        fetchOwnSensitiveProfile(),
       ]);
       const data = profileRes.data;
       if (data) {
-        const sensitive = parseOwnProfileSensitive(sensitiveRes.data);
+        const sensitive = parseOwnProfileSensitive(sensitiveRes);
         const merged = { ...data, subscription_tier: sensitive?.subscription_tier ?? null };
         setProfile(merged as Profile);
         setDeletionRequestedAt(sensitive?.deletion_requested_at ?? null);
@@ -153,20 +160,14 @@ export default function Profile({ onNavigate }: ProfileProps) {
         setDeleteError('No active session. Please sign in again.');
         return;
       }
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-      const res = await fetch(`${supabaseUrl}/functions/v1/request-account-deletion`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || json.error) {
-        setDeleteError(json.error || 'Failed to schedule account deletion. Please try again.');
-        return;
-      }
+      // The deletion request is only counted when the backend confirms it.
+      await requestAccountDeletion(session.access_token);
       setShowDeleteConfirm(false);
       await signOut();
-    } catch {
-      setDeleteError('Something went wrong. Please try again.');
+    } catch (e) {
+      setDeleteError(e instanceof Error && e.message !== 'REQUEST_FAILED'
+        ? e.message
+        : 'Failed to schedule account deletion. Please try again.');
     } finally {
       setDeleting(false);
     }
@@ -182,21 +183,11 @@ export default function Profile({ onNavigate }: ProfileProps) {
         setRestoreDeletionError('No active session. Please sign in again.');
         return;
       }
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-      const res = await fetch(`${supabaseUrl}/functions/v1/restore-account`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || json.error) {
-        setRestoreDeletionError(json.error === 'No recoverable deletion request'
-          ? 'The recovery window for this deletion request has passed. Contact support@poddleme.com for help.'
-          : 'Could not restore the account right now. Please try again or contact support@poddleme.com.');
-        return;
-      }
+      await restoreAccount(session.access_token);
       setDeletionRequestedAt(null);
-    } catch {
-      setRestoreDeletionError('Something went wrong. Please try again.');
+      await loadProfile();
+    } catch (e) {
+      setRestoreDeletionError(mapRestoreAccountError(e instanceof Error ? e.message : undefined));
     } finally {
       setRestoringDeletion(false);
     }
@@ -486,16 +477,21 @@ export default function Profile({ onNavigate }: ProfileProps) {
             {restoreDeletionError && (
               <p role="alert" className="text-xs" style={{ color: 'var(--negative)' }}>{restoreDeletionError}</p>
             )}
-            {new Date().getTime() - new Date(deletionRequestedAt).getTime() < 7 * 24 * 60 * 60 * 1000 ? (
-              <button
-                onClick={handleRestoreDeletion}
-                disabled={restoringDeletion}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all disabled:opacity-50"
-                style={{ background: 'var(--signal)', color: 'var(--ink-900)' }}
-              >
-                {restoringDeletion ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-                {restoringDeletion ? 'Restoring…' : 'Restore My Account'}
-              </button>
+            {withinRecoveryWindow(deletionRequestedAt) ? (
+              <div className="space-y-2">
+                <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
+                  You can cancel this request using the Restore button below until{' '}<strong>{new Date(new Date(deletionRequestedAt).getTime() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</strong> (7 days after the request). Signing in alone does not restore the account — the restore action must be completed here or through support.
+                </p>
+                <button
+                  onClick={handleRestoreDeletion}
+                  disabled={restoringDeletion}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all disabled:opacity-50"
+                  style={{ background: 'var(--signal)', color: 'var(--ink-900)' }}
+                >
+                  {restoringDeletion ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+                  {restoringDeletion ? 'Restoring…' : 'Restore My Account'}
+                </button>
+              </div>
             ) : (
               <p className="text-xs" style={{ color: 'var(--caution)' }}>
                 The 7-day self-service recovery window has passed. Contact support@poddleme.com to resolve this request.
@@ -505,9 +501,10 @@ export default function Profile({ onNavigate }: ProfileProps) {
         ) : (
           <>
         <p className="text-xs mb-4 leading-relaxed" style={{ color: 'var(--app-text-secondary)' }}>
-          Deactivate your account and request deletion of its data. Your account is deactivated immediately,
-          and you can restore it by signing in within the first 7 days. Automated deletion is currently
-          suspended — your data is not removed until deletion processing resumes.
+          Submit a deletion request for your account. You have 7 days from the request to restore the account
+          using the Restore button that appears on this page (or by contacting support) — signing in alone does
+          not restore it. Automated deletion is currently suspended, so your data is not removed even after the
+          window closes until deletion processing resumes.
         </p>
         <button
           onClick={() => setShowDeleteConfirm(true)}
@@ -531,9 +528,10 @@ export default function Profile({ onNavigate }: ProfileProps) {
               <div>
                 <h3 className="display-heading text-lg mb-1">Delete Account</h3>
                 <p className="text-sm leading-relaxed" style={{ color: 'var(--app-text-secondary)' }}>
-                  Your account will be deactivated and a deletion request recorded. You can restore it by
-                  signing back in within 7 days. Automated deletion is currently suspended, so your data
-                  will not be removed until deletion processing resumes.
+                  A deletion request will be recorded for your account. You have 7 days to restore it using the
+                  Restore button on the Account page (or via support) — signing in alone does not restore it.
+                  Automated deletion is currently suspended, so your data will not be removed even after the
+                  window closes until deletion processing resumes.
                 </p>
               </div>
             </div>

@@ -85,7 +85,8 @@ export default function RetentionGovernanceSection({ organizationId, isOwner }: 
         <ShieldAlert className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--caution, #d97706)' }} />
         <p className="text-xs" style={{ color: 'var(--app-text-primary)' }}>
           Automatic retention deletion is <strong>not yet enabled</strong>. Configuring a policy records intent for
-          governance reporting — nothing is deleted automatically, and no destructive action can run while a legal hold is active.
+          governance reporting — nothing is deleted automatically. Protected decision records are subject to legal
+          hold restrictions; full enforcement of holds and retention deletion is not yet verified.
         </p>
       </div>
 

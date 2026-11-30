@@ -3,6 +3,12 @@ import { supabase } from '../lib/supabase';
 import { Sentry } from '../lib/sentry';
 import { Shield, Users, CheckCircle, XCircle, Search, LogOut, Key, Eye, TrendingUp, Ban, AlertTriangle, Clock, UserCheck, Trash2, Download, Globe, RefreshCw, ChevronDown, BookOpen, Database, Building2, FileText, Inbox } from 'lucide-react';
 import { getAvatarUrl } from '../lib/avatarUtils';
+import {
+  ACCOUNT_DELETION_SUSPENDED,
+  ACCOUNT_DELETION_SUSPENDED_LABEL,
+  isDeletionRequestSuspended,
+  withinRecoveryWindow,
+} from '../lib/accountDeletionStatus';
 import DomainManagement from '../components/admin/DomainManagement';
 import BlogAdmin from '../components/admin/BlogAdmin';
 import EnterpriseEnquiries from '../components/admin/EnterpriseEnquiries';
@@ -434,7 +440,10 @@ export default function AdminDashboard() {
   const bannedUsers = users.filter(u => u.account_status === 'banned').length;
   // Users with an unresolved deletion request. Automated deletion is currently
   // suspended, so these accounts remain active and recoverable in-app.
-  const pendingDeletionUsers = users.filter(u => !!u.deletion_requested_at);
+  // Users with an unresolved deletion request: ACCOUNT_DELETION_SUSPENDED.
+  // The scheduled cleanup job is disabled, so these accounts are never removed
+  // automatically and each stays recoverable for 7 days from its request.
+  const pendingDeletionUsers = users.filter(u => isDeletionRequestSuspended(u.deletion_requested_at));
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -815,6 +824,7 @@ export default function AdminDashboard() {
               <div>
                 <p className="text-sm text-slate-600">Pending deletion (suspended)</p>
                 <p className="text-2xl font-bold text-slate-900">{pendingDeletionUsers.length}</p>
+                <p className="text-xs text-slate-500 mt-1">{ACCOUNT_DELETION_SUSPENDED}</p>
               </div>
             </div>
           </div>
@@ -977,10 +987,10 @@ export default function AdminDashboard() {
                               <div className="mb-1.5">
                                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">
                                   <Clock className="w-3 h-3 mr-1" />
-                                  Deletion requested — suspended
+                                  {ACCOUNT_DELETION_SUSPENDED_LABEL}
                                 </span>
                                 <p className="text-xs text-slate-500 mt-1">
-                                  Requested {new Date(user.deletion_requested_at).toLocaleDateString()} · automated deletion is suspended; account remains active and recoverable by signing in within 7 days of the request.
+                                  Requested {new Date(user.deletion_requested_at).toLocaleDateString()} · automated deletion is suspended; the account remains active and is recoverable through the 7-day self-service window after the request.
                                 </p>
                               </div>
                             )}
@@ -1295,6 +1305,20 @@ export default function AdminDashboard() {
                       <h2 className="text-2xl font-bold text-slate-900">{selectedUser.full_name}</h2>
                     </div>
                     <p className="text-slate-600">{selectedUser.email}</p>
+                    {selectedUser.deletion_requested_at && (
+                      <div className="mt-2">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">
+                          <Clock className="w-3 h-3 mr-1" />
+                          {ACCOUNT_DELETION_SUSPENDED_LABEL}
+                        </span>
+                        <p className="text-xs text-slate-500 mt-1">
+                          Requested {new Date(selectedUser.deletion_requested_at).toLocaleDateString()} ·
+                          {withinRecoveryWindow(selectedUser.deletion_requested_at)
+                            ? ' still within the 7-day recovery window'
+                            : ' past the 7-day recovery window'} · automated deletion is suspended; the account remains active and is recoverable through the 7-day self-service window after the request.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <button
