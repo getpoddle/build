@@ -960,6 +960,10 @@ if (persistentPages.has(hash)) {
     return <Suspense fallback={<RouteFallback />}><TeamsAuthPopup /></Suspense>;
   }
 
+  // Admin portal must be reachable signed out: it carries its own
+  // admin-credential sign-in gate (AdminAuth).
+  if (currentPage === 'admin-panel') return wrap(<AdminPanel />);
+
   if (!user && isTeamsTab) {
     if (window.self === window.top) return <Auth />;
     return <Suspense fallback={<RouteFallback />}><TeamsTabSignIn /></Suspense>;
@@ -980,8 +984,6 @@ if (persistentPages.has(hash)) {
       </div>
     );
   }
-
-  if (currentPage === 'admin-panel') return wrap(<AdminPanel />);
 
   const activePage = currentPage === 'auth' ? 'home' : currentPage;
 
