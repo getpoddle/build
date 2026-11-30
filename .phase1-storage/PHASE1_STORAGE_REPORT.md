@@ -94,9 +94,9 @@ platform-level notices are unchanged and documented in section 8.
 | `src/components/DecisionEvidenceAttachments.tsx` | Audit events wired into upload (allowed/denied), download (authorized/denied), and unlink (allowed/denied). Existing upload/download/link RPC flows unchanged. |
 | `src/components/DecisionOutcomeMeasurements.tsx` | `viewDocument` now records download authorization and denial for both evidence buckets. Existing download and `record_outcome_measurement_with_upload` flows unchanged. |
 | `src/tests/storageSecurityHardening.test.ts` | NEW — 36 source-inspection security tests. |
-| `.phase1-storage/migration/*.sql` | Two prepared migrations (below), not applied. |
+| `.phase1-storage/migration/*.sql` | Three migrations (below), applied to production 2026-11-30. |
 
-## 4. Migrations prepared (NOT applied)
+## 4. Migrations (APPLIED to production 2026-11-30 — see section 6b)
 
 ### `20261130120000_storage_privatize_and_limits.sql`
 - `UPDATE storage.buckets SET public = false` for post-attachments and
@@ -142,9 +142,9 @@ platform-level notices are unchanged and documented in section 8.
 ## 6. Test results (executed this session)
 
 - `src/tests/storageSecurityHardening.test.ts`: **36/36 passed** — covers bucket
-  privatization, limits, public-URL removal, 5-minute signed URL TTL, append-only
-  audit table, no sensitive payloads, evidence buckets untouched, avatars
-  untouched, rollback plan presence, idempotency.
+  privatization, limits, public-URL removal, 5-minute signed URL TTL,
+  tamper-resistant (append-only) audit table, no sensitive payloads, evidence
+  buckets untouched, avatars untouched, rollback plan presence, idempotency.
 - Full suite: **26 files, 581 passed, 6 skipped, 10 todo** (was 545 before this
   phase; +36 new).
 - TypeScript check (`tsc --noEmit`): clean.
@@ -164,7 +164,7 @@ Runtime tests were EXECUTED against the live production database on 2026-11-30
 | Authorized users retain access | **PASSED (runtime)** — owner sees own 7 objects; member reads own workspace evidence row |
 | Avatars continue functioning | **PASSED** — untouched (public, 11 objects, image-only) |
 | Evidence workflows operational | **PASSED** — upload/download RPC flows unchanged; membership read verified at runtime |
-| Audit records append-only, unfabricatable | **PASSED (runtime)** — INSERT/UPDATE/DELETE hard-denied; writer derives actor from session |
+| Audit records append-only and tamper-resistant | **PASSED (runtime)** — INSERT/UPDATE/DELETE hard-denied for anon/authenticated (explicit permission errors); writer derives actor from session. Tamper-RESISTANT, not tamper-proof: see section 8 for privileged-access limitations and section 12 for client-reported-event limitations |
 | Audit contains no sensitive payloads | **PASSED (source-level)** — column set and details assertions |
 | Audit distinguishes issuance vs retrieval | **PASSED (source-level)** — separate action types |
 | Marketplace files intact (17 objects) | **PASSED (runtime)** — verified live after migration |
@@ -220,6 +220,27 @@ existing clients. Nothing in this phase implements or activates any of it.
 Phase 1 is complete. Runtime authorization tests all passed against the live
 database (section 6b).
 
+## 12. Fabrication and bypass limitations (documented, in scope item 4)
+
+- **Fabrication through the callable RPC:** `log_file_access()` is an
+  authenticated-only RPC by design (the approved architecture routes all audit
+  writes through it). It authenticates the actor from the session, rejects
+  unauthenticated calls, and validates the action/outcome vocabulary — but it
+  cannot verify that the file operation being reported actually occurred, so a
+  malicious signed-in user could record an event that did not happen. Detecting
+  that would require server-side proxies or storage webhooks (out of scope).
+- **Bypass through direct storage access:** the storage API does not emit audit
+  records itself; a signed-in user accessing objects their policies permit (or
+  attempting access that RLS denies) generates no `file_access_audit` row unless
+  the application's own flow logs one. Audit coverage is therefore limited to
+  the application's instrumented paths (evidence upload/download/unlink and
+  outcome-document viewing).
+- **Privileged administrators:** as stated in section 8, holders of service-role
+  credentials or Supabase dashboard access bypass both storage RLS and the
+  audit's grant restrictions at the platform level. The audit trail is
+  tamper-resistant against application users, not against platform-level
+  privileged access.
+
 ## 11. Known risks / unknowns
 
 - `post-attachments` has no live feature; if a future feature adopts it, it must
@@ -229,6 +250,15 @@ database (section 6b).
   exhaustively proven for URLs copied outside the system.
 - Audit growth: the table is append-only with no automatic pruning; the retention
   framework requires separate approval before activation.
+- Audit events are client-reported: `log_file_access()` authenticates the actor
+  (from the session, never client input) and validates the action/outcome
+  vocabulary, but it cannot independently verify that the underlying file access
+  actually occurred. A malicious authenticated user could therefore call the RPC
+  directly to record events that did not happen (e.g. a false
+  `download_authorized`). Direct object reads/writes through the storage API are
+  gated by RLS but do not by themselves generate audit records — auditing covers
+  the application's own flows. Mitigation would require server-side proxies or
+  storage webhooks, which are out of scope for this phase.
 - Supabase's security advisor still lists the two audit functions as "SECURITY
   DEFINER executable by authenticated" — expected and by design (writer
   authorizes via auth.uid(); reader scopes via membership).
