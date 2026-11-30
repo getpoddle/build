@@ -8,12 +8,14 @@ import {
   createLegalHold,
   releaseLegalHold,
   assessRetention,
+  fetchWorkspaceNames,
   ASSESSMENT_LABELS,
 } from '../lib/retentionGovernance';
 
 interface RetentionGovernanceSectionProps {
   organizationId: string;
   isOwner: boolean;
+  onOpenWorkspace?: (workspaceId: string) => void;
 }
 
 function formatDateTime(value: string): string {
@@ -22,7 +24,7 @@ function formatDateTime(value: string): string {
 
 const ACTIVE_ASSESSMENT = new Set(['requires_dependency_review', 'within_retention', 'not_finalized', 'policy_not_configured', 'legal_hold']);
 
-export default function RetentionGovernanceSection({ organizationId, isOwner }: RetentionGovernanceSectionProps) {
+export default function RetentionGovernanceSection({ organizationId, isOwner, onOpenWorkspace }: RetentionGovernanceSectionProps) {
   const [state, setState] = useState<RetentionState | null>(null);
   const [assessment, setAssessment] = useState<RetentionAssessmentRow[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -33,6 +35,7 @@ export default function RetentionGovernanceSection({ organizationId, isOwner }: 
   const [holdReason, setHoldReason] = useState('');
   const [showHoldForm, setShowHoldForm] = useState(false);
   const [assessing, setAssessing] = useState(false);
+  const [workspaceNames, setWorkspaceNames] = useState<Record<string, string | null>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -46,6 +49,13 @@ export default function RetentionGovernanceSection({ organizationId, isOwner }: 
       setAssessment(nextAssessment);
       const active = nextState.policies.find(p => !p.superseded_at);
       setDaysInput(active ? String(active.retention_days) : '');
+      if (nextAssessment && nextAssessment.length > 0) {
+        try {
+          setWorkspaceNames(await fetchWorkspaceNames(nextAssessment.map(r => r.workspace_id)));
+        } catch {
+          setWorkspaceNames({});
+        }
+      }
     } catch {
       setLoadError('Could not load retention settings.');
     } finally {
@@ -226,20 +236,36 @@ export default function RetentionGovernanceSection({ organizationId, isOwner }: 
               <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>No workspaces to assess.</p>
             ) : (
               <ul className="space-y-1">
-                {assessment.map(row => (
-                  <li key={row.workspace_id} className="flex items-center justify-between gap-2 text-xs p-2" style={{ border: '1px solid var(--app-border)' }}>
-                    <span style={{ color: 'var(--app-text-primary)' }} className="truncate">
-                      Workspace {row.workspace_id.slice(0, 8)}
-                      {row.lifecycle_status ? ` · ${row.lifecycle_status.replace(/_/g, ' ')}` : ''}
-                    </span>
-                    <span
-                      className="flex-shrink-0 font-medium"
-                      style={{ color: ACTIVE_ASSESSMENT.has(row.assessment_status) ? 'var(--app-text-secondary)' : 'var(--positive, #16a34a)' }}
-                    >
-                      {ASSESSMENT_LABELS[row.assessment_status] ?? row.assessment_status}
-                    </span>
-                  </li>
-                ))}
+                {assessment.map(row => {
+                  const name = workspaceNames[row.workspace_id];
+                  const label = name || 'Workspace name unavailable';
+                  return (
+                    <li key={row.workspace_id} className="flex items-center justify-between gap-2 text-xs p-2" style={{ border: '1px solid var(--app-border)' }}>
+                      {name && onOpenWorkspace ? (
+                        <button
+                          type="button"
+                          className="truncate font-medium underline decoration-dotted underline-offset-2 hover:opacity-80"
+                          style={{ color: 'var(--app-text-primary)' }}
+                          onClick={() => onOpenWorkspace(row.workspace_id)}
+                          title={`Open decision record for ${name}`}
+                        >
+                          {label}
+                        </button>
+                      ) : (
+                        <span style={{ color: 'var(--app-text-primary)' }} className="truncate">
+                          {label}
+                          {row.lifecycle_status ? ` · ${row.lifecycle_status.replace(/_/g, ' ')}` : ''}
+                        </span>
+                      )}
+                      <span
+                        className="flex-shrink-0 font-medium"
+                        style={{ color: ACTIVE_ASSESSMENT.has(row.assessment_status) ? 'var(--app-text-secondary)' : 'var(--positive, #16a34a)' }}
+                      >
+                        {ASSESSMENT_LABELS[row.assessment_status] ?? row.assessment_status}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

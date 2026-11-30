@@ -90,6 +90,26 @@ export async function assessRetention(organizationId: string): Promise<Retention
   return data ?? [];
 }
 
+/**
+ * Resolves workspace names in one batched query. The workspaces table's RLS
+ * lets organization owners/admins read workspaces in their organization, so
+ * ids outside that scope are simply absent from the result — callers show
+ * "Workspace name unavailable" rather than a guessed name.
+ */
+export async function fetchWorkspaceNames(workspaceIds: string[]): Promise<Record<string, string | null>> {
+  const map: Record<string, string | null> = {};
+  if (workspaceIds.length === 0) return map;
+  const { data, error } = await supabase
+    .from('workspaces')
+    .select('id, name')
+    .in('id', workspaceIds);
+  if (error) throw error;
+  for (const id of workspaceIds) map[id] = null;
+  for (const row of data ?? []) map[row.id] = row.name || null;
+  return map;
+}
+
+
 export const ASSESSMENT_LABELS: Record<string, string> = {
   legal_hold: 'Blocked by an active legal hold',
   policy_not_configured: 'No retention policy configured',

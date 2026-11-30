@@ -670,7 +670,12 @@ export default function Organization({ onNavigate }: OrganizationProps) {
 
             {/* Data Governance & Retention (org owner) */}
             {currentOrg && isOrgOwner && (
-              <RetentionGovernanceSection key={`retention-${currentOrg.id}`} organizationId={currentOrg.id} isOwner={isOrgOwner} />
+              <RetentionGovernanceSection
+                key={`retention-${currentOrg.id}`}
+                organizationId={currentOrg.id}
+                isOwner={isOrgOwner}
+                onOpenWorkspace={workspaceId => onNavigate('decision-record', workspaceId)}
+              />
             )}
 
             {/* Governance toggle */}
