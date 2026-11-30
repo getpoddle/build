@@ -119,7 +119,7 @@ function AppContent() {
     if (pathname === '/privacy') return 'privacy';
     if (pathname === '/subprocessors') return 'subprocessors';
     if (pathname === '/pricing') return 'pricing';
-    if (pathname === '/contact-us') return 'contact-us';
+    if (pathname === '/contact-us' || pathname === '/contact') return 'contact-us';
     if (pathname === '/about') return 'about';
     if (pathname === '/advisory') return 'advisory';
     if (pathname === '/team') return 'team';
@@ -213,7 +213,7 @@ if (persistentPages.has(hash)) {
     if (pathname === '/privacy') { setCurrentPage('privacy'); return; }
     if (pathname === '/subprocessors') { setCurrentPage('subprocessors'); return; }
     if (pathname === '/pricing') { setCurrentPage('pricing'); return; }
-    if (pathname === '/contact-us') { setCurrentPage('contact-us'); return; }
+    if (pathname === '/contact-us' || pathname === '/contact') { setCurrentPage('contact-us'); return; }
 
     if (urlParams.get('payment_success') === '1') {
       setCurrentPage('payment-success');
@@ -289,7 +289,7 @@ if (persistentPages.has(hash)) {
       if (pathname === '/about') { setCurrentPage('about'); return; }
       if (pathname === '/advisory') { setCurrentPage('advisory'); return; }
       if (pathname === '/team') { setCurrentPage('team'); return; }
-      if (pathname === '/contact-us') { setCurrentPage('contact-us'); return; }
+      if (pathname === '/contact-us' || pathname === '/contact') { setCurrentPage('contact-us'); return; }
 
       const hash = window.location.hash.substring(1);
 
@@ -912,7 +912,7 @@ if (persistentPages.has(hash)) {
     <div className="flex bg-slate-50 min-h-screen">
       <Navigation currentPage={currentPage} onNavigate={handleNavigate} collapsed={sidebarCollapsed} onToggleCollapsed={handleToggleSidebar} hideDashboard={hasNoWorkspace} />
       <div className="flex-1 xl-sidebar-margin" style={{ paddingTop: 'calc(3.5rem + env(safe-area-inset-top, 0px))' }}>
-        <Suspense fallback={<RouteFallback />}><Pricing onNavigate={handleNavigate} /></Suspense>
+        <Suspense fallback={<RouteFallback />}><Pricing /></Suspense>
         <div className="xl:hidden" style={{ height: 'calc(4rem + env(safe-area-inset-bottom, 0px))' }} />
       </div>
     </div>
@@ -1042,7 +1042,7 @@ if (persistentPages.has(hash)) {
               {activePage === 'privacy' && <PrivacyPolicy />}
               {activePage === 'terms' && <TermsOfService />}
               {activePage === 'subprocessors' && <Subprocessors />}
-              {activePage === 'pricing' && <Pricing onNavigate={handleNavigate} />}
+              {activePage === 'pricing' && <Pricing />}
             </Suspense>
             <div className="xl:hidden" style={{ height: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }} />
           </PageErrorBoundary>
@@ -1056,7 +1056,8 @@ if (persistentPages.has(hash)) {
                 <a href="#privacy" className="hover:text-slate-600 transition-colors">Privacy</a>
                 <a href="#terms" className="hover:text-slate-600 transition-colors">Terms</a>
                 <a href="#subprocessors" className="hover:text-slate-600 transition-colors">Sub-processors</a>
-                <a href="/contact-us" className="hover:text-slate-600 transition-colors">Contact Us</a>
+                <a href="/contact" className="hover:text-slate-600 transition-colors">Contact Us</a>
+                <a href="https://calendly.com/olu-poddleme/30min" target="_blank" rel="noopener noreferrer" className="hover:text-slate-600 transition-colors">Book a Demo</a>
               </div>
             </div>
           </div>

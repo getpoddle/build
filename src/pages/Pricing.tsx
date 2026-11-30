@@ -1,10 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle, Shield, Bot, BarChart2, Lock, Mail, Send, Check, AlertCircle, Loader2, ArrowRight, Building2, FileText, Scale, Users, GitBranch, Activity, Fingerprint, Layers, ClipboardCheck, TrendingUp, Network, Landmark } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-
-interface PricingProps {
-  onNavigate: (page: string) => void;
-}
+import { DEMO_LINK_PROPS } from '../lib/demoBooking';
 
 const ORGANIZATION_SIZES = ['1-10', '11-50', '51-200', '201-1000', '1001-5000', '5000+'];
 const TIMELINES = [
@@ -14,7 +11,7 @@ const TIMELINES = [
   { value: 'exploring', label: 'Still exploring' },
 ];
 
-export default function Pricing({ onNavigate }: PricingProps) {
+export default function Pricing() {
   const [form, setForm] = useState({
     full_name: '',
     work_email: '',
@@ -154,14 +151,14 @@ export default function Pricing({ onNavigate }: PricingProps) {
               ))}
             </div>
             <div className="flex flex-col sm:flex-row gap-3">
-              <a href="#enterprise-quote" className="btn-primary inline-flex items-center justify-center gap-2">
-                <Mail className="w-4 h-4" />
-                Request an Enterprise Quote
-              </a>
-              <button onClick={() => onNavigate('contact-us')} className="btn-secondary inline-flex items-center justify-center gap-2">
+              <a {...DEMO_LINK_PROPS} className="btn-primary inline-flex items-center justify-center gap-2">
                 Book a Demo
                 <ArrowRight className="w-4 h-4" />
-              </button>
+              </a>
+              <a href="/contact" className="btn-secondary inline-flex items-center justify-center gap-2">
+                <Mail className="w-4 h-4" />
+                Contact Sales
+              </a>
             </div>
           </div>
         </div>
@@ -220,9 +217,9 @@ export default function Pricing({ onNavigate }: PricingProps) {
                   one to two business days with next steps and, where appropriate, a tailored quote.
                 </p>
                 <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
-                  <button onClick={() => onNavigate('contact-us')} className="btn-secondary inline-flex items-center justify-center gap-2">
+                  <a {...DEMO_LINK_PROPS} className="btn-secondary inline-flex items-center justify-center gap-2">
                     Book a Demo in the meantime
-                  </button>
+                  </a>
                   <button
                     onClick={() => { setSubmitted(false); setForm({ full_name: '', work_email: '', company_name: '', job_title: '', organization_size: '', country: '', estimated_users: '', primary_use_case: '', governance_requirements: '', implementation_timeline: '', additional_info: '', company_website: '' }); }}
                     className="text-sm text-blue-600 hover:text-blue-700 font-medium transition-colors self-center"
@@ -367,14 +364,14 @@ export default function Pricing({ onNavigate }: PricingProps) {
             Join the organizations running Poddle AI as their decision governance and accountability infrastructure.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-            <a href="#enterprise-quote" className="btn-primary inline-flex items-center justify-center gap-2">
+            <a {...DEMO_LINK_PROPS} className="btn-primary inline-flex items-center justify-center gap-2">
+              Book a Demo
+              <ArrowRight className="w-4 h-4" />
+            </a>
+            <a href="#enterprise-quote" className="btn-secondary inline-flex items-center justify-center gap-2">
               <Mail className="w-4 h-4" />
               Request an Enterprise Quote
             </a>
-            <button onClick={() => onNavigate('contact-us')} className="btn-secondary inline-flex items-center justify-center gap-2">
-              Book a Demo
-              <ArrowRight className="w-4 h-4" />
-            </button>
           </div>
         </div>
 

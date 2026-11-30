@@ -147,7 +147,7 @@ export default function Advisory({ onNavigate }: AdvisoryProps) {
               <button onClick={() => onNavigate('blog')} className="hover:opacity-70 transition-opacity">Blog</button>
               <a href="#privacy" className="hover:opacity-70 transition-opacity">Privacy</a>
               <a href="#terms" className="hover:opacity-70 transition-opacity">Terms</a>
-              <a href="#contact-us" className="hover:opacity-70 transition-opacity">Contact</a>
+              <a href="/contact" className="hover:opacity-70 transition-opacity">Contact</a>
             </div>
           </div>
           <div className="mt-8 pt-8 text-center text-xs" style={{ color: 'var(--app-text-muted)', borderTop: '1px solid var(--app-border)' }}>

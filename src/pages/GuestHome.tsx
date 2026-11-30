@@ -25,6 +25,7 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { DEMO_LINK_PROPS } from '../lib/demoBooking';
 
 interface GuestHomeProps {
   onNavigate: (page: string) => void;
@@ -625,7 +626,7 @@ function HeroSection() {
             </h1>
             <p className="text-base sm:text-lg leading-8 mb-8" style={{ color: SLATE }}>Poddle AI is a unified platform for consequential decisions: intelligent deliberation, policy-driven authorization, auditable evidence, and outcome accountability.</p>
             <div className="flex flex-wrap gap-3 mb-8">
-              <a href="/contact-us" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg text-white font-semibold text-sm hover:opacity-90" style={{ background: BLUE }}>Request a Demo <ArrowRight className="w-4 h-4" /></a>
+              <a {...DEMO_LINK_PROPS} className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg text-white font-semibold text-sm hover:opacity-90" style={{ background: BLUE }}>Book a Demo <ArrowRight className="w-4 h-4" /></a>
               <a href="#product-in-action" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg font-semibold text-sm hover:bg-slate-50" style={{ border: `1px solid ${BORDER}`, color: INK }}>Explore Poddle AI <ChevronRight className="w-4 h-4" /></a>
             </div>
             <div className="flex flex-wrap gap-4 text-xs" style={{ color: SLATE_MID }}>{['Intelligent Deliberation', 'Policy-driven Governance', 'Human Authorization', 'Outcome Accountability'].map(item => <span key={item} className="inline-flex items-center gap-1.5"><CheckCircle className="w-4 h-4" style={{ color: BLUE }} />{item}</span>)}</div>
@@ -1380,11 +1381,11 @@ function FinalCTA({ onNavigate }: { onNavigate: (p: string) => void }) {
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center mb-8">
             <a
-              href="/contact-us"
+              {...DEMO_LINK_PROPS}
               className="flex items-center justify-center gap-2 px-7 py-3.5 rounded-lg text-white font-semibold text-sm transition-all duration-200 hover:-translate-y-0.5"
               style={{ background: BLUE, boxShadow: '0 4px 14px rgba(37,99,235,0.25)' }}
             >
-              Request a Demo
+              Book a Demo
               <ArrowRight className="w-4 h-4" />
             </a>
             <button
@@ -1435,7 +1436,8 @@ function Footer({ onNavigate }: { onNavigate: (p: string) => void }) {
               <button onClick={() => onNavigate('about')} className="text-sm transition-colors hover:text-white text-left" style={{ color: '#94a3b8' }}>About</button>
               <button onClick={() => onNavigate('advisory')} className="text-sm transition-colors hover:text-white text-left" style={{ color: '#94a3b8' }}>Advisory</button>
               <button onClick={() => onNavigate('blog')} className="text-sm transition-colors hover:text-white text-left" style={{ color: '#94a3b8' }}>Blog</button>
-              <a href="/contact-us" className="text-sm transition-colors hover:text-white" style={{ color: '#94a3b8' }}>Contact Us</a>
+              <a href="/contact" className="text-sm transition-colors hover:text-white" style={{ color: '#94a3b8' }}>Contact Us</a>
+              <a {...DEMO_LINK_PROPS} className="text-sm transition-colors hover:text-white" style={{ color: '#94a3b8' }}>Book a Demo</a>
             </div>
           </div>
           <div>

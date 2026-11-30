@@ -1,14 +1,15 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Sentry } from '../lib/sentry';
-import { Shield, Users, CheckCircle, XCircle, Search, LogOut, Key, Eye, TrendingUp, Ban, AlertTriangle, Clock, UserCheck, Trash2, Download, Globe, RefreshCw, ChevronDown, BookOpen, Database, Building2, FileText } from 'lucide-react';
+import { Shield, Users, CheckCircle, XCircle, Search, LogOut, Key, Eye, TrendingUp, Ban, AlertTriangle, Clock, UserCheck, Trash2, Download, Globe, RefreshCw, ChevronDown, BookOpen, Database, Building2, FileText, Inbox } from 'lucide-react';
 import { getAvatarUrl } from '../lib/avatarUtils';
 import DomainManagement from '../components/admin/DomainManagement';
 import BlogAdmin from '../components/admin/BlogAdmin';
 import EnterpriseEnquiries from '../components/admin/EnterpriseEnquiries';
 import EnterpriseCommercial from '../components/admin/EnterpriseCommercial';
+import ContactEnquiries from '../components/admin/ContactEnquiries';
 
-type AdminView = 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset' | 'enquiries' | 'commercial';
+type AdminView = 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset' | 'enquiries' | 'commercial' | 'contact-enquiries';
 
 interface UpgradeRequest {
   id: string;
@@ -530,6 +531,17 @@ export default function AdminDashboard() {
                   Commercial
                 </button>
                 <button
+                  onClick={() => { setAdminView('contact-enquiries'); }}
+                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
+                    adminView === 'contact-enquiries'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Inbox className="w-4 h-4" />
+                  Contact
+                </button>
+                <button
                   onClick={() => { setAdminView('dataset'); loadDataset(); }}
                   className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
                     adminView === 'dataset'
@@ -586,6 +598,10 @@ export default function AdminDashboard() {
 
         {adminView === 'commercial' && (
           <EnterpriseCommercial />
+        )}
+
+        {adminView === 'contact-enquiries' && (
+          <ContactEnquiries />
         )}
 
         {adminView === 'workspaces' && (

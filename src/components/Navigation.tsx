@@ -8,6 +8,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { parseOwnProfileSensitive } from '../lib/profileSensitive';
 import { NAV_STRUCTURE, resolveNavTarget, type NavGroup } from '../lib/navStructure';
+import { CALENDLY_DEMO_URL } from '../lib/demoBooking';
 
 interface NavigationProps {
   currentPage: string;
@@ -557,6 +558,15 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
+                  <a
+                    href={CALENDLY_DEMO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-white text-sm font-bold transition-all hover:-translate-y-px"
+                    style={{ background: 'var(--signal)', boxShadow: 'var(--shadow-signal)' }}
+                  >
+                    Book a Demo
+                  </a>
                   <button
                     onClick={() => onNavigate('auth')}
                     className="hidden sm:flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all"
@@ -568,8 +578,8 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
                   </button>
                   <button
                     onClick={() => onNavigate('auth')}
-                    className="px-4 py-2 rounded-lg text-white text-sm font-bold transition-all hover:-translate-y-px"
-                    style={{ background: 'var(--signal)', boxShadow: 'var(--shadow-signal)' }}
+                    className="px-4 py-2 rounded-lg text-sm font-semibold transition-all"
+                    style={{ color: 'var(--app-text-secondary)' }}
                   >
                     <span className="hidden sm:inline">Join free</span>
                     <span className="sm:hidden">Join</span>

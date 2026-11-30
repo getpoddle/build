@@ -28,6 +28,18 @@ from = "/pricing"
 to = "/index.html"
 status = 200
 
+# Contact Us page (new canonical path)
+[[redirects]]
+from = "/contact"
+to = "/index.html"
+status = 200
+
+# Legacy contact path — kept working so existing links do not break
+[[redirects]]
+from = "/contact-us"
+to = "/index.html"
+status = 200
+
 [[redirects]]
 from = "/slack"
 to = "/index.html"
