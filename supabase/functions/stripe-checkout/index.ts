@@ -79,6 +79,11 @@ Deno.serve(async (req) => {
       return corsResponse({ error: 'Invalid redirect URL' }, 400);
     }
 
+    // Enterprise licensing: new self-serve checkout sessions are disabled.
+    // Existing customers manage billing via the Stripe billing portal.
+    return corsResponse({ error: 'Poddle AI is licensed per organization. Please contact our enterprise sales team to license Poddle AI.' }, 403);
+
+    /* Legacy checkout flow — retained for reference, unreachable.
     const authHeader = req.headers.get('Authorization')!;
     const token = authHeader.replace('Bearer ', '');
     const {
@@ -219,6 +224,7 @@ Deno.serve(async (req) => {
     console.log(`Created checkout session ${session.id} for customer ${customerId}`);
 
     return corsResponse({ sessionId: session.id, url: session.url });
+    */
   } catch (error: any) {
     console.error(`Checkout error: ${error.message}`);
     return corsResponse({ error: 'An unexpected error occurred' }, 500);

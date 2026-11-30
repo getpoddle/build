@@ -44,6 +44,19 @@ Deno.serve(async (req: Request) => {
     const body = await req.json();
     const { plan, interval, success_url, cancel_url } = body;
 
+    // Enterprise licensing: new self-serve subscription purchases are disabled.
+    // Existing customers manage billing via the Stripe billing portal
+    // (create-billing-portal); renewals continue via the Stripe webhook.
+    void plan; void interval; void success_url; void cancel_url;
+    return new Response(JSON.stringify({
+      error: "Poddle AI is licensed per organization. Please contact our enterprise sales team to license Poddle AI.",
+    }), {
+      status: 403,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+
+    /* Legacy self-serve checkout flow — retained for reference, unreachable.
+
     const planKey = String(plan || "").toLowerCase();
     const product = STRIPE_PRODUCTS[planKey];
 
@@ -93,6 +106,7 @@ Deno.serve(async (req: Request) => {
     return new Response(JSON.stringify({ url: session.url }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
+    */
   } catch (err) {
     console.error("create-checkout-session error:", err);
     return new Response(JSON.stringify({ error: "Internal server error" }), {

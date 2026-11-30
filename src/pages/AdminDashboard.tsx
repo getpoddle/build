@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Sentry } from '../lib/sentry';
-import { Shield, Users, CheckCircle, XCircle, Search, LogOut, Key, Eye, TrendingUp, Ban, AlertTriangle, Clock, UserCheck, Trash2, Download, Globe, RefreshCw, ChevronDown, BookOpen, Database } from 'lucide-react';
+import { Shield, Users, CheckCircle, XCircle, Search, LogOut, Key, Eye, TrendingUp, Ban, AlertTriangle, Clock, UserCheck, Trash2, Download, Globe, RefreshCw, ChevronDown, BookOpen, Database, Building2 } from 'lucide-react';
 import { getAvatarUrl } from '../lib/avatarUtils';
 import DomainManagement from '../components/admin/DomainManagement';
 import BlogAdmin from '../components/admin/BlogAdmin';
+import EnterpriseEnquiries from '../components/admin/EnterpriseEnquiries';
 
-type AdminView = 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset';
+type AdminView = 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset' | 'enquiries';
 
 interface UpgradeRequest {
   id: string;
@@ -506,6 +507,17 @@ export default function AdminDashboard() {
                   Blog
                 </button>
                 <button
+                  onClick={() => setAdminView('enquiries')}
+                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
+                    adminView === 'enquiries'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Building2 className="w-4 h-4" />
+                  Enquiries
+                </button>
+                <button
                   onClick={() => { setAdminView('dataset'); loadDataset(); }}
                   className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
                     adminView === 'dataset'
@@ -554,6 +566,10 @@ export default function AdminDashboard() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
         {adminView === 'domains' && (
           <DomainManagement />
+        )}
+
+        {adminView === 'enquiries' && (
+          <EnterpriseEnquiries />
         )}
 
         {adminView === 'workspaces' && (
