@@ -75,11 +75,26 @@ export async function uploadFile(
   };
 }
 
-export function getFileUrl(path: string): string {
-  const { data } = supabase.storage
+const SIGNED_URL_TTL_SECONDS = 5 * 60;
+
+export async function getSignedFileUrl(path: string): Promise<string> {
+  const { data, error } = await supabase.storage
     .from('post-attachments')
-    .getPublicUrl(path);
-  return data.publicUrl;
+    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
+  if (error || !data) {
+    throw new Error('Unable to generate a secure link for this file');
+  }
+  return data.signedUrl;
+}
+
+export async function downloadFile(path: string): Promise<Blob> {
+  const { data, error } = await supabase.storage
+    .from('post-attachments')
+    .download(path);
+  if (error || !data) {
+    throw new Error('Unable to download this file');
+  }
+  return data;
 }
 
 export async function deleteFile(path: string): Promise<void> {

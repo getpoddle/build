@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { logFileAccess } from '../lib/fileAccessAudit';
 
 type EvidenceFile = { id: string; original_name: string; mime_type: string; size_bytes: number; storage_path: string; uploaded_at: string };
 const ALLOWED = ['application/pdf','text/csv','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','image/png','image/jpeg'];
@@ -53,7 +54,11 @@ export default function DecisionEvidenceAttachments({ workspaceId, claimId, onEv
         const path = `${workspaceId}/${auth.user.id}/${crypto.randomUUID()}.${EXT[file.type]}`;
         currentStage = `Uploading ${file.name} to private Storage`; setStage(currentStage);
         const { error: uploadError } = await supabase.storage.from('decision-evidence').upload(path, file, { contentType: file.type, upsert: false });
-        if (uploadError) throw uploadError;
+        if (uploadError) {
+          await logFileAccess({ bucket: 'decision-evidence', action: 'upload', authorizationOutcome: 'denied', workspaceId, details: { file_name: file.name, size_bytes: file.size, error: 'storage_upload_rejected' } });
+          throw uploadError;
+        }
+        await logFileAccess({ bucket: 'decision-evidence', action: 'upload', authorizationOutcome: 'allowed', workspaceId, resourceId: path, details: { file_name: file.name, mime_type: file.type, size_bytes: file.size } });
         currentStage = `Registering ${file.name}`; setStage(currentStage);
         const { data: evidenceId, error: registerError } = await supabase.rpc('register_decision_evidence_file', {
           p_workspace_id: workspaceId, p_storage_path: path, p_original_name: file.name,
@@ -86,7 +91,11 @@ export default function DecisionEvidenceAttachments({ workspaceId, claimId, onEv
       const { error: unlinkError } = await supabase.rpc('unlink_decision_evidence_file', {
         p_claim_id: claimId, p_evidence_file_id: file.id,
       });
-      if (unlinkError) throw unlinkError;
+      if (unlinkError) {
+        await logFileAccess({ bucket: 'decision-evidence', action: 'evidence_unlinked', authorizationOutcome: 'denied', workspaceId, resourceId: file.id, details: { error: 'unlink_rejected' } });
+        throw unlinkError;
+      }
+      await logFileAccess({ bucket: 'decision-evidence', action: 'evidence_unlinked', authorizationOutcome: 'allowed', workspaceId, resourceId: file.id, details: { file_name: file.original_name, claim_id: claimId } });
       await refresh();
       onEvidenceChanged?.();
       setNotice('Attachment removed from this claim. Its audit history is preserved.');
@@ -99,7 +108,12 @@ export default function DecisionEvidenceAttachments({ workspaceId, claimId, onEv
   async function openFile(file: EvidenceFile) {
     setError(null);
     const { data, error: downloadError } = await supabase.storage.from('decision-evidence').download(file.storage_path);
-    if (downloadError || !data) { setError(downloadError?.message ?? 'Unable to open evidence.'); return; }
+    if (downloadError || !data) {
+      await logFileAccess({ bucket: 'decision-evidence', action: 'access_denied', authorizationOutcome: 'denied', workspaceId, resourceId: file.id, details: { error: 'download_failed' } });
+      setError(downloadError?.message ?? 'Unable to open evidence.');
+      return;
+    }
+    await logFileAccess({ bucket: 'decision-evidence', action: 'download_authorized', authorizationOutcome: 'allowed', workspaceId, resourceId: file.id, details: { file_name: file.original_name } });
     const url = URL.createObjectURL(data);
     const a = document.createElement('a'); a.href = url; a.download = file.original_name; document.body.appendChild(a); a.click(); a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
