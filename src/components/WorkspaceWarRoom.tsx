@@ -2114,8 +2114,8 @@ export function WarRoomLockedState({ onUpgrade }: { onUpgrade: () => void }) {
             style={{ background: 'var(--app-surface)', border: '1px solid var(--app-border)' }}>
             <Lock className="w-5 h-5" style={{ color: 'var(--app-text-muted)' }} />
           </div>
-          <p className="section-label mb-2">Pro feature</p>
-          <h3 className="text-base font-semibold mb-2" style={{ color: 'var(--app-text-primary)' }}>War Room is a Pro feature</h3>
+          <p className="section-label mb-2">Enterprise feature</p>
+          <h3 className="text-base font-semibold mb-2" style={{ color: 'var(--app-text-primary)' }}>War Room is part of your enterprise licence</h3>
           <p className="text-xs leading-relaxed mb-4" style={{ color: 'var(--app-text-secondary)' }}>
             Surface consensus, blind spots, financial signals, strategic conflicts, risk signals, and AI-generated action items from your team's conversations.
           </p>
@@ -2137,7 +2137,7 @@ export function WarRoomLockedState({ onUpgrade }: { onUpgrade: () => void }) {
             ))}
           </div>
           <button onClick={onUpgrade} className="w-full btn-primary" style={{ justifyContent: 'center' }}>
-            <Activity className="w-3.5 h-3.5" />Unlock War Room
+            <Activity className="w-3.5 h-3.5" />Contact Enterprise Sales
           </button>
         </div>
       </div>

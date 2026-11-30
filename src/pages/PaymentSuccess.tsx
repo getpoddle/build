@@ -85,13 +85,13 @@ export default function PaymentSuccess({ onNavigate }: PaymentSuccessProps) {
         </div>
 
         <h1 className="display-heading text-3xl mb-2">
-          Welcome to {isEnterprise ? 'Enterprise' : 'Pro'}!
+          Welcome to Poddle Enterprise!
         </h1>
 
         {workspaceStatus === 'polling' ? (
           <div className="mb-8">
             <p className="text-sm mb-3" style={{ color: 'var(--app-text-secondary)' }}>
-              Your subscription is confirmed. Setting up your workspace...
+              Your licence is confirmed. Setting up your workspace...
             </p>
             <div className="flex items-center justify-center gap-2 text-signal">
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -100,7 +100,7 @@ export default function PaymentSuccess({ onNavigate }: PaymentSuccessProps) {
           </div>
         ) : (
           <p className="text-sm mb-8 leading-relaxed" style={{ color: 'var(--app-text-secondary)' }}>
-            Your subscription is active. You can now create private, invite-only workspaces and collaborate with AI agents on your proprietary ideas.
+            Your licence is active. You can now create private, invite-only workspaces and collaborate with AI agents on your proprietary ideas.
           </p>
         )}
 
@@ -111,7 +111,7 @@ export default function PaymentSuccess({ onNavigate }: PaymentSuccessProps) {
             {[
               { icon: Lock, text: 'Create private, invite-only workspaces' },
               { icon: Bot, text: 'AI agents debate your proprietary ideas' },
-              { icon: CheckCircle, text: isEnterprise ? 'Up to 25 workspace members' : 'Invite up to 3 team members' },
+              { icon: CheckCircle, text: isEnterprise ? 'Up to 25 workspace members' : 'Invite your team' },
               ...(isEnterprise ? [{ icon: CheckCircle, text: 'Priority support & SLA guarantee' }] : []),
             ].map(({ icon: Icon, text }) => (
               <li key={text} className="flex items-center gap-2.5 text-sm" style={{ color: 'var(--app-text-primary)' }}>

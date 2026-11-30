@@ -644,7 +644,7 @@ export default function WorkspaceChat({ workspaceId, workspaceName, workspaceTop
       if (!res.ok) {
         if (res.status === 429 || json.quota_exceeded) {
           if (json.plan === 'free' || json.included === 0) {
-            setSendError("You've reached the free War Room session limit for this billing period. Upgrade to Pro for unlimited sessions.");
+            setSendError("You've reached the free War Room session limit for this billing period. Contact Enterprise Sales for unlimited sessions.");
           } else {
             setSendError("You've reached the War Room session limit for this billing period.");
           }

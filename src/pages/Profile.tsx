@@ -330,8 +330,8 @@ export default function Profile({ onNavigate }: ProfileProps) {
           <h2 className="text-sm font-semibold mb-1" style={{ color: 'var(--app-text-primary)' }}>Plans &amp; Billing</h2>
           <p className="text-xs mb-3" style={{ color: 'var(--app-text-secondary)' }}>
             {profile?.subscription_tier && profile.subscription_tier !== 'free'
-              ? 'Manage your subscription, update payment details, or cancel — all from the Stripe billing portal.'
-              : 'Upgrade your plan or view available options.'}
+              ? 'Manage your enterprise licence, update payment details, or contact your account team — all from the billing portal.'
+              : 'Poddle AI is licensed per organization. Request an enterprise quote to get started.'}
           </p>
           {portalError && (
             <p className="text-xs mb-3" style={{ color: 'var(--negative)' }}>{portalError}</p>
@@ -350,7 +350,7 @@ export default function Profile({ onNavigate }: ProfileProps) {
             ) : null}
             <button onClick={() => onNavigate('pricing')} className="btn-secondary">
               <CreditCard className="w-4 h-4" />
-              {profile?.subscription_tier && profile.subscription_tier !== 'free' ? 'View Plans' : 'Upgrade Plan'}
+              {profile?.subscription_tier && profile.subscription_tier !== 'free' ? 'Manage Enterprise License' : 'Contact Enterprise Sales'}
             </button>
           </div>
         </div>
@@ -379,7 +379,7 @@ export default function Profile({ onNavigate }: ProfileProps) {
               </p>
               <button onClick={() => onNavigate('pricing')} className="btn-secondary">
                 <CreditCard className="w-4 h-4" />
-                Upgrade to a paid plan
+                Contact Enterprise Sales
               </button>
             </div>
           ) : (

@@ -10,30 +10,30 @@ interface UpgradePromptProps {
 export default function UpgradePrompt({ onClose, onUpgrade, context = 'generic', workspaceName }: UpgradePromptProps) {
   const copy = {
     workspace: {
-      headline: 'Private Workspaces are a Pro feature',
-      sub: 'Create invite-only spaces where your team debates proprietary ideas with AI agents. Visible only to people you invite.',
+      headline: 'Private workspaces are part of your enterprise licence',
+      sub: 'Create invite-only spaces where your team deliberates proprietary decisions with AI agents. Visible only to people you invite.',
     },
     seats: {
       headline: `You've reached your seat limit`,
       sub: workspaceName
-        ? `Upgrade ${workspaceName} to add more team members.`
-        : 'Upgrade your plan to add more team members to this workspace.',
+        ? `Expanding ${workspaceName} is covered by your enterprise licence — contact your account team to add seats.`
+        : 'Additional seats are covered by your enterprise licence — contact your account team to add them.',
     },
     generic: {
-      headline: 'Upgrade to Pro',
-      sub: 'Unlock unlimited War Room sessions, private workspaces, and AI agent intelligence — starting at $39/mo.',
+      headline: 'Enterprise licensing',
+      sub: 'Poddle AI is licensed per organization. Request an enterprise quote to unlock unlimited War Room sessions, private workspaces, and full decision governance.',
     },
     trial_exhausted: {
       headline: "You've used your free trial workspace",
-      sub: 'Upgrade to Pro to create unlimited workspaces and keep all your data — your trial content is safe and will carry over.',
+      sub: 'Enterprise licensing unlocks unlimited workspaces and preserves all your data — your trial content is safe and will carry over.',
     },
   };
 
   const { headline, sub } = copy[context];
   const perks = [
-    { icon: Lock, label: 'Private, invite-only workspace' },
+    { icon: Lock, label: 'Private, invite-only workspaces' },
     { icon: Users, label: 'Invite-only team access' },
-    { icon: Brain, label: 'AI agents debate your ideas' },
+    { icon: Brain, label: 'AI agents deliberate your decisions' },
     { icon: Shield, label: 'Your IP stays private' },
   ];
 
@@ -82,7 +82,7 @@ export default function UpgradePrompt({ onClose, onUpgrade, context = 'generic',
             className="w-full py-3.5 rounded-2xl text-white font-bold text-sm flex items-center justify-center gap-2 transition-all duration-200 hover:-translate-y-0.5"
             style={{ background: 'linear-gradient(135deg,#1e3a5f,#2563eb)', boxShadow: '0 8px 24px rgba(37,99,235,0.35)' }}
           >
-            Upgrade to Pro
+            Contact Enterprise Sales
             <ArrowRight className="w-4 h-4" />
           </button>
 

@@ -49,7 +49,7 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
   const [name, setName] = useState(initialName);
   const [description, setDescription] = useState(initialDescription);
   const [domain, setDomain] = useState('general');
-  const [plan, setPlan] = useState<'team' | 'business'>('team');
+  const [plan] = useState<'team' | 'business'>('team');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
 
@@ -91,48 +91,6 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
         queryClient.invalidateQueries({ queryKey: ['user', user.id, 'own-profile-sensitive'] }),
       ]);
       onCreated(json.workspace.id);
-    } catch {
-      setError('Something went wrong. Please try again.');
-    } finally {
-      setCreating(false);
-    }
-  }
-
-  async function handleCheckout() {
-    if (!user) return;
-
-    setCreating(true);
-    setError('');
-
-    try {
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-      if (!session?.access_token) {
-        setError('Session expired. Please sign in again.');
-        return;
-      }
-
-      const res = await fetch(`${supabaseUrl}/functions/v1/create-checkout-session`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session?.access_token}`,
-        },
-        body: JSON.stringify({
-          plan,
-          workspace_name: name.trim() || 'My Workspace',
-          seats: plan === 'business' ? 100 : 10,
-          success_url: `${window.location.origin}/?payment_success=1&plan=${plan}`,
-          cancel_url: window.location.href,
-        }),
-      });
-
-      const json = await res.json();
-
-      if (json.url) {
-        window.location.href = json.url;
-      } else {
-        setError(json.error || 'Failed to start checkout.');
-      }
     } catch {
       setError('Something went wrong. Please try again.');
     } finally {
@@ -195,7 +153,7 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
             <Clock className="w-4 h-4 flex-shrink-0" style={{ color: '#2563eb' }} />
             <span className="text-slate-700">
               <span className="font-bold" style={{ color: '#2563eb' }}>{trialSlotsRemaining} of {trialLimit} trial workspaces remaining</span>
-              {' '}— 7-day full Pro trial per workspace.
+              {' '}— 7-day full-feature trial per workspace.
             </span>
           </div>
         )}
@@ -207,7 +165,7 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
             <Clock className="w-4 h-4 flex-shrink-0" style={{ color: '#b45309' }} />
             <span className="text-slate-700">
               <span className="font-bold" style={{ color: '#b45309' }}>Trial limit reached.</span>
-              {' '}You've used all {trialLimit} trial workspaces. Upgrade for unlimited.
+              {' '}You've used all {trialLimit} trial workspaces. An enterprise licence unlocks unlimited workspaces.
             </span>
           </div>
         )}
@@ -265,28 +223,13 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
             </div>
           </div>
 
-          {/* Plan toggle */}
+          {/* Licence note */}
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">Plan</label>
-            <div className="grid grid-cols-2 gap-3">
-              {([
-                { value: 'team', label: 'Poddle Team', seats: 10, desc: 'Up to 10 members' },
-                { value: 'business', label: 'Business', seats: 100, desc: 'Up to 100 members' },
-              ] as const).map(p => (
-                <button
-                  key={p.value}
-                  onClick={() => setPlan(p.value)}
-                  className="flex flex-col items-start p-3.5 rounded-xl border text-left transition-all"
-                  style={{
-                    borderColor: plan === p.value ? '#2563eb' : 'rgba(15,23,42,0.12)',
-                    background: plan === p.value ? 'rgba(37,99,235,0.06)' : '#fafafa',
-                  }}
-                >
-                  <span className="text-sm font-bold text-slate-900">{p.label}</span>
-                  <span className="text-xs text-slate-500 mt-0.5">{p.desc}</span>
-                </button>
-              ))}
-            </div>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              New workspaces start on a trial. Ongoing use is covered by your organization's enterprise
+              licence — contact <button type="button" onClick={() => { onClose(); onNavigatePricing(); }} className="text-blue-600 hover:text-blue-700 underline underline-offset-2">Enterprise Sales</button> to license Poddle AI.
+            </p>
           </div>
         </div>
 
@@ -319,23 +262,11 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
             ) : (
               <>
                 <Lock className="w-4 h-4" />
-                {canCreate ? 'Create Workspace' : 'Upgrade to Create'}
+                {canCreate ? 'Create Workspace' : 'Contact Sales'}
               </>
             )}
           </button>
         </div>
-
-        {/* Checkout link for paid plan */}
-        {!loading && !isPro && canCreate && (
-          <div className="px-8 pb-5 text-center">
-            <button
-              onClick={handleCheckout}
-              className="text-xs text-slate-400 hover:text-slate-600 transition-colors underline underline-offset-2"
-            >
-              Or upgrade now for unlimited workspaces
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );

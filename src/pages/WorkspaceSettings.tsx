@@ -659,7 +659,7 @@ export default function WorkspaceSettings({ workspaceId, onBack, onNavigate }: W
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-1">
                       <p className="text-sm font-bold" style={{ color: 'var(--app-text-primary)' }}>
-                        {workspace.plan === 'pro' ? 'Pro Individual' : workspace.plan === 'team' ? 'Poddle Team' : workspace.plan} Plan
+                        {workspace.plan === 'pro' ? 'Enterprise Individual' : workspace.plan === 'team' ? 'Poddle Team Licence' : workspace.plan} Plan
                       </p>
                       <span className="badge" style={{ background: statusBg, color: statusColor, borderColor: statusColor }}>
                         {statusLabel}
@@ -748,12 +748,12 @@ export default function WorkspaceSettings({ workspaceId, onBack, onNavigate }: W
                   <p className="text-sm font-bold" style={{ color: 'var(--app-text-primary)' }}>Free trial workspace</p>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--app-text-secondary)' }}>
                     {workspace.subscription_status === 'inactive'
-                      ? 'This workspace has expired. Upgrade to Pro to restore full access.'
-                      : 'Expires end of month. Upgrade to Pro for unlimited, permanent workspaces.'}
+                      ? 'This workspace has expired. Contact Enterprise Sales to restore full access.'
+                      : 'Expires end of month. An enterprise licence unlocks unlimited, permanent workspaces.'}
                   </p>
                 </div>
                 <button onClick={() => onNavigate('pricing')} className="btn-primary flex-shrink-0">
-                  Upgrade
+                  Contact Sales
                 </button>
               </div>
             )}

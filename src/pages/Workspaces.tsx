@@ -122,7 +122,7 @@ export default function Workspaces({ onNavigate }: WorkspacesProps) {
                 <div className="flex flex-row sm:flex-col gap-3 sm:flex-shrink-0">
                   <button onClick={handleCreateClick} className="btn-primary flex-1 sm:flex-none">
                     {!isPro && !hasBetaAccess && trialExhausted ? <Zap className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-                    {!isPro && !hasBetaAccess && trialExhausted ? 'Upgrade' : 'New Workspace'}
+                    {!isPro && !hasBetaAccess && trialExhausted ? 'Contact Sales' : 'New Workspace'}
                   </button>
                   <button
                     onClick={() => onNavigate('pricing')}
@@ -170,7 +170,7 @@ export default function Workspaces({ onNavigate }: WorkspacesProps) {
                   {' '}— {trialSlotsRemaining} of {trialLimit} workspaces remaining. Each trial lasts 7 days.
                 </p>
                 <button onClick={() => setShowUpgrade(true)} className="btn-primary flex-shrink-0" style={{ padding: '0.25rem 0.75rem', fontSize: '0.6875rem' }}>
-                  Upgrade
+                  Contact Sales
                 </button>
               </div>
             )}
@@ -205,7 +205,7 @@ export default function Workspaces({ onNavigate }: WorkspacesProps) {
                   ))}
                 </div>
                 <button onClick={handleCreateClick} className="btn-primary">
-                  {trialExhausted ? <><Zap className="w-4 h-4" /> Upgrade for Unlimited Workspaces</> : <><Lock className="w-4 h-4" /> Create Your Free Workspace</>}
+                  {trialExhausted ? <><Zap className="w-4 h-4" /> Contact Enterprise Sales</> : <><Lock className="w-4 h-4" /> Create Your Free Workspace</>}
                 </button>
               </div>
             )}
@@ -266,7 +266,7 @@ export default function Workspaces({ onNavigate }: WorkspacesProps) {
                           style={{ background: 'var(--signal-bg)', borderBottom: '1px solid var(--signal)' }}
                         >
                           <AlertTriangle className="w-3.5 h-3.5" style={{ color: 'var(--signal)' }} />
-                          <span style={{ color: 'var(--caution)' }}>Trial expires in {daysLeft} day{daysLeft === 1 ? '' : 's'} — upgrade to keep this workspace active</span>
+                          <span style={{ color: 'var(--caution)' }}>Trial expires in {daysLeft} day{daysLeft === 1 ? '' : 's'} — contact your account team to keep this workspace active</span>
                         </div>
                       )}
                       {isExpired && (
@@ -275,7 +275,7 @@ export default function Workspaces({ onNavigate }: WorkspacesProps) {
                           style={{ background: 'var(--negative-bg)', borderBottom: '1px solid var(--negative)' }}
                         >
                           <AlertTriangle className="w-3.5 h-3.5" style={{ color: 'var(--negative)' }} />
-                          <span style={{ color: 'var(--negative)' }}>Expired — this workspace is read-only. Upgrade to restore full access.</span>
+                          <span style={{ color: 'var(--negative)' }}>Expired — this workspace is read-only. Contact Enterprise Sales to restore full access.</span>
                         </div>
                       )}
 
@@ -383,11 +383,11 @@ export default function Workspaces({ onNavigate }: WorkspacesProps) {
                   <Zap className="w-5 h-5" style={{ color: '#ffffff' }} />
                 </div>
                 <div className="flex-1">
-                  <p className="text-sm font-semibold" style={{ color: 'var(--app-text-primary)' }}>Upgrade for unlimited workspaces</p>
-                  <p className="text-xs mt-0.5" style={{ color: 'var(--app-text-secondary)' }}>You've used all {trialLimit} trial workspaces. Go Pro for unlimited.</p>
+                  <p className="text-sm font-semibold" style={{ color: 'var(--app-text-primary)' }}>Unlimited workspaces with an enterprise licence</p>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--app-text-secondary)' }}>You've used all {trialLimit} trial workspaces. Contact Enterprise Sales for unlimited.</p>
                 </div>
                 <button onClick={() => setShowUpgrade(true)} className="btn-primary flex-shrink-0">
-                  Upgrade
+                  Contact Sales
                 </button>
               </div>
             )}
