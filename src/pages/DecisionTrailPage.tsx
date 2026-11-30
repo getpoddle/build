@@ -813,9 +813,11 @@ function ClaimsPanel({
   claims, challenges, expandedId, setExpandedId, highlightId, claimRefs,
   onReverify, onRequestReverification, reverifyingId,
   evidenceVersions, onRevise, onViewVersionHistory, versionHistoryClaimId, onCloseVersionHistory,
+  workspaceId,
 }: {
   claims: DecisionClaim[];
   challenges: DecisionChallenge[];
+  workspaceId: string;
   expandedId: string | null;
   setExpandedId: (id: string | null) => void;
   highlightId: string | null;
@@ -2029,6 +2031,7 @@ export function TimelineView({ workspaceId, workspaceName, onBack, backLabel = '
               onViewVersionHistory={setVersionHistoryClaimId}
               versionHistoryClaimId={versionHistoryClaimId}
               onCloseVersionHistory={() => setVersionHistoryClaimId(null)}
+              workspaceId={workspaceId}
             />
           )}
         {section !== 'evidence' && !replayActive && (
