@@ -32,6 +32,7 @@ interface DecisionApprovalPanelProps {
   onChanged?: () => void;
   requestedStage?: string;
   stageRequest?: number;
+  onOpenSection?: (tab: 'Governance' | 'Evidence') => void;
 }
 
 const STATUS_STYLE: Record<LifecycleStatus, { label: string; color: string; background: string }> = {
@@ -48,7 +49,7 @@ function formatDate(value: string | null): string {
   return new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium' });
 }
 
-export default function DecisionApprovalPanel({ workspaceId, currentUserId, onChanged, requestedStage, stageRequest }: DecisionApprovalPanelProps) {
+export default function DecisionApprovalPanel({ workspaceId, currentUserId, onChanged, requestedStage, stageRequest, onOpenSection }: DecisionApprovalPanelProps) {
   const [lifecycle, setLifecycle] = useState<Lifecycle | null>(null);
   const [directory, setDirectory] = useState<Record<string, DirectoryEntry>>({});
   const [soloOwnerEligible, setSoloOwnerEligible] = useState(false);
@@ -375,7 +376,23 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
 
       {status === 'draft' && canSubmit && (
         <div className="space-y-3">
-          {isResubmission && (
+          {policyApplies && policyBlockers.length > 0 && (
+            <div className="p-3 rounded-lg space-y-2" style={{ background: 'rgba(220,38,38,0.06)', border: '1px solid rgba(220,38,38,0.25)' }}>
+              <p className="text-sm font-semibold" style={{ color: 'var(--negative, #dc2626)' }}>Submission is blocked until these are resolved</p>
+              {policyBlockers.map(b => (
+                <p key={b.code} className="text-xs" style={{ color: 'var(--negative, #dc2626)' }}>{b.message}</p>
+              ))}
+              {onOpenSection && (
+                <div className="flex gap-3 flex-wrap">
+                  <button type="button" className="text-xs font-medium underline" style={{ color: 'var(--signal)' }} onClick={() => onOpenSection('Governance')}>Open the Governance tab</button>
+                  {governance!.require_institutional_authority && (
+                    <button type="button" className="text-xs font-medium underline" style={{ color: 'var(--signal)' }} onClick={() => onOpenSection('Evidence')}>Open the Evidence tab</button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          {isResubmission && (!policyApplies || policyBlockers.length === 0) && (
             <>
               <p className="text-xs" style={{ color: 'var(--app-text-secondary)' }}>
                 This decision was sent back or changed after an earlier submission. Explain what changed before resubmitting.
@@ -538,7 +555,7 @@ export default function DecisionApprovalPanel({ workspaceId, currentUserId, onCh
 
       {status === 'draft' && !canSubmit && (
         <p className="text-xs" style={{ color: 'var(--app-text-muted)' }}>
-          The decision owner can submit this decision for approval.
+          Only the decision owner — the workspace owner, an admin, a registered domain owner for this decision's category, or a designated owner override — can submit this decision for approval.
         </p>
       )}
 
