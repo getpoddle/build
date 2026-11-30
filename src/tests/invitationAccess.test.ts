@@ -177,6 +177,69 @@ describe('invitation provisioning RPCs (migration)', () => {
   });
 });
 
+// ─── 4b. Before User Created auth hook (GoTrue-layer gate) ──────────────────
+
+describe('before_user_created_invitation_check auth hook', () => {
+  const hook = readMigration('20261130041344_20261130074500_before_user_created_invitation_check.sql.sql');
+
+  it('is named and shaped per the Before User Created hook spec', () => {
+    expect(hook).toMatch(/CREATE OR REPLACE FUNCTION public\.before_user_created_invitation_check\(event jsonb\)\s*\nRETURNS jsonb/);
+    expect(hook).toMatch(/LANGUAGE plpgsql/);
+  });
+
+  it('allows creation with an empty decision object; rejects with an error object', () => {
+    expect(hook).toMatch(/RETURN '\{\}'::jsonb/);
+    expect(hook).toMatch(/jsonb_build_object\(\s*'error',/);
+    expect(hook).toContain("'http_code', 403");
+  });
+
+  it('reads the email from event->user->>email and fails closed on missing email', () => {
+    expect(hook).toContain("event -> 'user' ->> 'email'");
+    expect(hook).toMatch(/IF v_email IS NULL OR v_email = '' THEN\s*\n\s*RETURN v_reject/);
+  });
+
+  it('requires a live invitation: pending, unexpired, case-insensitive', () => {
+    expect(hook).toMatch(/oi\.accepted_at IS NULL/);
+    expect(hook).toMatch(/oi\.expires_at > now\(\)/);
+    expect(hook).toMatch(/wi\.accepted_at IS NULL/);
+    expect(hook).toMatch(/wi\.expires_at > now\(\)/);
+    expect(hook).toMatch(/lower\(btrim\(oi\.invited_email\)\) = v_email/);
+    expect(hook).toMatch(/lower\(btrim\(wi\.invited_email\)\) = v_email/);
+  });
+
+  it('lets existing users through (sign-in, password recovery, identity linking)', () => {
+    expect(hook).toMatch(/FROM auth\.users u WHERE lower\(u\.email\) = v_email/);
+    expect(hook).toMatch(/RETURN '\{\}'::jsonb;\s*\n\s*END IF;\s*\n\s*-- Otherwise require a live invitation/s);
+  });
+
+  it('carries the professional invitation-only rejection message with the demo link', () => {
+    expect(hook).toContain('Poddle is available by invitation only.');
+    expect(hook).toContain('calendly.com/olu-poddleme/30min');
+  });
+
+  it('never mutates data: no insert/update/delete of invites, members or licences', () => {
+    expect(hook).not.toMatch(/INSERT INTO|UPDATE |DELETE FROM/);
+    expect(hook).not.toContain('accepted_at =');
+    expect(hook).not.toContain('organization_members');
+    expect(hook).not.toContain('enterprise_licences');
+  });
+
+  it('does not trust user-supplied metadata as authorization', () => {
+    expect(hook).not.toContain('user_metadata');
+    expect(hook).not.toContain('app_metadata');
+  });
+
+  it('is SECURITY DEFINER with a pinned empty search_path', () => {
+    expect(hook).toMatch(/SECURITY DEFINER/);
+    expect(hook).toMatch(/SET search_path = ''/);
+  });
+
+  it('EXECUTE is granted to supabase_auth_admin and revoked from PUBLIC/anon/authenticated', () => {
+    expect(hook).toMatch(/GRANT EXECUTE ON FUNCTION public\.before_user_created_invitation_check\(jsonb\) TO supabase_auth_admin;/);
+    expect(hook).toMatch(/REVOKE EXECUTE ON FUNCTION public\.before_user_created_invitation_check\(jsonb\) FROM PUBLIC, anon, authenticated;/);
+  });
+});
+
 // ─── 5. Public surface: CTAs and mandated copy ──────────────────────────────
 
 describe('public surface — no public signup CTAs', () => {
