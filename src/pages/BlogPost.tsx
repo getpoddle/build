@@ -271,11 +271,11 @@ export default function BlogPost({ slug, onNavigate }: BlogPostProps) {
             <ArrowLeft className="w-4 h-4" /> All posts
           </button>
           <button
-            onClick={() => onNavigate('auth')}
+            onClick={() => onNavigate('pricing')}
             className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold text-white transition-all hover:-translate-y-0.5"
             style={{ background: 'linear-gradient(135deg,#1e3a5f,#2563eb)' }}
           >
-            Try Poddle free <ArrowRight className="w-4 h-4" />
+            Request a Pilot <ArrowRight className="w-4 h-4" />
           </button>
         </div>
       </div>

@@ -179,7 +179,7 @@ export default function JoinWorkspace({ token, onNavigate }: JoinWorkspaceProps)
             <ArrowRight className="w-4 h-4" />
           </button>
           <p className="text-center text-xs text-slate-400 mt-3">
-            Don't have an account? Sign up on the next screen.
+            New to Poddle? You can create your account on the next screen using the invitation link sent to you.
           </p>
         </div>
       </div>

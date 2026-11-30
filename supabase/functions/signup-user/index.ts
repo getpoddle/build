@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { buildConfirmationEmail, APP_URL } from "../_shared/emailTemplates.ts";
 
 const corsHeaders = {
@@ -8,6 +8,11 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
+// Registration is invitation-based: a NEW account may only be created when the
+// submitted email address holds a live (unaccepted, unexpired) workspace or
+// organization invitation. Existing accounts (confirmed or awaiting email
+// confirmation) are never blocked or modified here — they fall through to the
+// normal duplicate-account handling.
 async function sha256(text: string): Promise<string> {
   const data = new TextEncoder().encode(text);
   const hash = await crypto.subtle.digest("SHA-256", data);
@@ -46,24 +51,71 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    const emailLower = typeof email === "string" ? email.trim().toLowerCase() : "";
+
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
       { auth: { autoRefreshToken: false, persistSession: false } }
     );
 
+    // ── Invitation gate (server-side; cannot be bypassed from the frontend) ──
+    // An existing account is detected via profiles (one row per user, created
+    // by trigger). The admin createUser call below remains the authoritative
+    // duplicate check — an account missed here simply fails with 409 below.
+    const { data: existingProfile } = await supabaseAdmin
+      .from("profiles")
+      .select("id")
+      .ilike("email", emailLower)
+      .limit(1);
+    const existingUser = !!(existingProfile && existingProfile.length > 0);
+
+    if (!existingUser) {
+      const nowIso = new Date().toISOString();
+      const [wsInviteRes, orgInviteRes] = await Promise.all([
+        supabaseAdmin
+          .from("workspace_invites")
+          .select("id")
+          .ilike("invited_email", emailLower)
+          .gt("expires_at", nowIso)
+          .is("accepted_at", null)
+          .limit(1),
+        supabaseAdmin
+          .from("organization_invites")
+          .select("id")
+          .ilike("invited_email", emailLower)
+          .gt("expires_at", nowIso)
+          .is("accepted_at", null)
+          .limit(1),
+      ]);
+
+      const hasLiveInvite = !!(wsInviteRes.data?.length || orgInviteRes.data?.length);
+
+      if (!hasLiveInvite) {
+        return new Response(
+          JSON.stringify({
+            error:
+              "Poddle is available through enterprise licensing and authorized pilot programmes. Access is by invitation — please use the invitation link sent to this email, book a demo, or contact your organization administrator.",
+            errorCode: "INVITATION_REQUIRED",
+          }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+    }
+
+    // ── Account creation (unchanged mechanics) ─────────────────────────────
     // Create the auth user via admin API — this does NOT trigger
     // Supabase's built-in confirmation email, so it bypasses the
     // GoTrue email rate limit entirely.
     const { data: createData, error: createError } = await supabaseAdmin.auth.admin.createUser({
-      email,
+      email: emailLower,
       password,
       email_confirm: false,
       user_metadata: {
         first_name: firstName || "",
         last_name: lastName || "",
         username: username || "",
-        full_name: `${firstName || ""} ${lastName || ""}`.trim() || email,
+        full_name: `${firstName || ""} ${lastName || ""}`.trim() || emailLower,
       },
     });
 
@@ -106,7 +158,7 @@ Deno.serve(async (req: Request) => {
       if (insertError) {
         console.error("Failed to store confirmation token:", insertError.message);
       } else {
-        const displayName = firstName || email.split("@")[0];
+        const displayName = firstName || emailLower.split("@")[0];
         const confirmUrl = `${APP_URL}/?confirm=${rawToken}`;
         const html = buildConfirmationEmail(displayName, confirmUrl);
 
@@ -119,7 +171,7 @@ Deno.serve(async (req: Request) => {
             },
             body: JSON.stringify({
               from: "Poddle <notifications@poddleme.com>",
-              to: email,
+              to: emailLower,
               subject: "Confirm your email to join Poddle",
               html,
             }),
@@ -130,7 +182,7 @@ Deno.serve(async (req: Request) => {
             console.error("Resend error (signup confirmation):", err);
           } else {
             const result = await res.json();
-            console.log(`Confirmation email sent: ${result.id} → ${email}`);
+            console.log(`Confirmation email sent: ${result.id} → ${emailLower}`);
           }
         } catch (err) {
           console.error("Failed to send confirmation email:", err);
@@ -141,7 +193,7 @@ Deno.serve(async (req: Request) => {
     }
 
     return new Response(
-      JSON.stringify({ success: true, userId: user.id, email }),
+      JSON.stringify({ success: true, userId: user.id, email: emailLower }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (err) {

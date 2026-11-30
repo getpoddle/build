@@ -152,8 +152,8 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
           >
             <Clock className="w-4 h-4 flex-shrink-0" style={{ color: '#2563eb' }} />
             <span className="text-slate-700">
-              <span className="font-bold" style={{ color: '#2563eb' }}>{trialSlotsRemaining} of {trialLimit} trial workspaces remaining</span>
-              {' '}— 7-day full-feature trial per workspace.
+              <span className="font-bold" style={{ color: '#2563eb' }}>Workspaces are covered by your organization's enterprise licence.</span>
+              {' '}Contact your account team to add capacity.
             </span>
           </div>
         )}
@@ -164,8 +164,8 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
           >
             <Clock className="w-4 h-4 flex-shrink-0" style={{ color: '#b45309' }} />
             <span className="text-slate-700">
-              <span className="font-bold" style={{ color: '#b45309' }}>Trial limit reached.</span>
-              {' '}You've used all {trialLimit} trial workspaces. An enterprise licence unlocks unlimited workspaces.
+              <span className="font-bold" style={{ color: '#b45309' }}>Workspace limit reached.</span>
+              {' '}An enterprise licence unlocks additional workspaces.
             </span>
           </div>
         )}
@@ -227,8 +227,7 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">Plan</label>
             <p className="text-xs text-slate-500 leading-relaxed">
-              New workspaces start on a trial. Ongoing use is covered by your organization's enterprise
-              licence — contact <button type="button" onClick={() => { onClose(); onNavigatePricing(); }} className="text-blue-600 hover:text-blue-700 underline underline-offset-2">Enterprise Sales</button> to license Poddle AI.
+              New workspaces are covered by your organization's enterprise licence — contact <button type="button" onClick={() => { onClose(); onNavigatePricing(); }} className="text-blue-600 hover:text-blue-700 underline underline-offset-2">Enterprise Sales</button> to add capacity.
             </p>
           </div>
         </div>

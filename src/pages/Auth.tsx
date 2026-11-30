@@ -1,14 +1,21 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { Mail, Lock, ArrowLeft, User, AtSign, Eye, EyeOff } from 'lucide-react';
+import { Mail, Lock, ArrowLeft, Eye, EyeOff, Calendar, Building2, UserPlus } from 'lucide-react';
 import PoddleMark from '../components/PoddleMark';
 import { supabase } from '../lib/supabase';
+import { DEMO_LINK_PROPS } from '../lib/demoBooking';
 
-type View = 'signin' | 'signup' | 'forgot';
+type View = 'signin' | 'forgot' | 'signup';
+
+// Account creation is only reachable from a live invitation flow — the server
+// gate in signup-user rejects everyone else, this just shapes the UI.
+function hasPendingInvite(): boolean {
+  return !!sessionStorage.getItem('pendingInviteToken') || !!sessionStorage.getItem('pendingOrgInviteToken');
+}
 
 export default function Auth() {
   const { signIn, signUp, signInWithGoogle, signInWithMicrosoft, oauthError, clearOauthError } = useAuth();
-  const [view, setView] = useState<View>('signin');
+  const [view, setView] = useState<View>(() => (hasPendingInvite() ? 'signup' : 'signin'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [firstName, setFirstName] = useState('');
@@ -17,11 +24,8 @@ export default function Auth() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  const [usernameSuggestions, setUsernameSuggestions] = useState<string[]>([]);
-  const [checkingUsername, setCheckingUsername] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [resetCooldownUntil, setResetCooldownUntil] = useState(0);
-  const [signupCooldownUntil, setSignupCooldownUntil] = useState(0);
 
   useEffect(() => {
     if (oauthError) {
@@ -29,42 +33,6 @@ export default function Auth() {
       clearOauthError();
     }
   }, [oauthError, clearOauthError]);
-
-  const checkUsernameAvailability = async (usernameToCheck: string) => {
-    if (!usernameToCheck || usernameToCheck.length < 3) return;
-
-    setCheckingUsername(true);
-    setUsernameSuggestions([]);
-
-    try {
-      const { data, error } = await supabase.rpc('check_username_available', {
-        p_username: usernameToCheck
-      });
-
-      if (error) throw error;
-
-      if (!data) {
-        const { data: suggestions } = await supabase.rpc('suggest_usernames', {
-          p_first_name: firstName || 'user',
-          p_last_name: lastName || '',
-          p_desired_username: usernameToCheck
-        });
-
-        if (suggestions) {
-          setUsernameSuggestions(suggestions);
-        }
-      }
-    } catch (error) {
-      console.error('Error checking username:', error);
-    } finally {
-      setCheckingUsername(false);
-    }
-  };
-
-  const handleUsernameChange = (value: string) => {
-    setUsername(value);
-    setUsernameSuggestions([]);
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,43 +75,11 @@ export default function Auth() {
           setSuccessMessage('If an account exists for that email, a reset link has been sent. Check your inbox.');
         }
       } else if (view === 'signup') {
-        const now = Date.now();
-        if (now < signupCooldownUntil) {
-          const secsLeft = Math.ceil((signupCooldownUntil - now) / 1000);
-          setError(`Please wait ${secsLeft} seconds before trying to sign up again.`);
-          setLoading(false);
-          return;
-        }
-
-        if (!username) {
-          setError('Username is required');
-          setLoading(false);
-          return;
-        }
-
-        const { data: isAvailable } = await supabase.rpc('check_username_available', {
-          p_username: username
-        });
-
-        if (!isAvailable) {
-          setError('Username is already taken. Please choose another one.');
-          setLoading(false);
-          return;
-        }
-
-        const { error } = await signUp(email, password, firstName, lastName, username);
-
+        const { error } = await signUp(email.trim(), password, firstName.trim(), lastName.trim(), username.trim());
         if (error) {
-          const msg = error.message || '';
-          if (msg.toLowerCase().includes('rate limit') || msg.toLowerCase().includes('too many')) {
-            setSignupCooldownUntil(Date.now() + 60_000);
-            setError('Too many signup attempts. Please wait a minute before trying again.');
-          } else {
-            setError(msg);
-          }
-        } else {
-          setSignupCooldownUntil(Date.now() + 30_000);
+          setError(error.message);
         }
+        // On success the confirm-your-email screen takes over (signupEmailPending).
       } else {
         const { error } = await signIn(email, password);
 
@@ -197,15 +133,23 @@ export default function Auth() {
           )}
 
           <h2 className="display-heading text-2xl sm:text-3xl mb-1.5">
-            {view === 'signup' ? 'Create Account' : view === 'forgot' ? 'Reset Password' : 'Welcome Back'}
+            {view === 'forgot'
+              ? 'Reset Password'
+              : view === 'signup'
+              ? 'Create your account'
+              : 'Welcome to Poddle'}
           </h2>
           {view === 'forgot' ? (
             <p className="text-sm mb-5 font-medium" style={{ color: 'var(--app-text-secondary)' }}>
               Enter your email and we'll send you a link to reset your password.
             </p>
+          ) : view === 'signup' ? (
+            <p className="text-sm mb-5 font-medium" style={{ color: 'var(--app-text-secondary)' }}>
+              Finish creating your account to accept your organization's invitation. Use the email address the invitation was sent to.
+            </p>
           ) : (
             <p className="text-sm mb-5 font-medium" style={{ color: 'var(--app-text-secondary)' }}>
-              {view === 'signup' ? 'Join the community and start collaborating' : 'Continue your journey'}
+              Sign in to your organization's decision governance workspace.
             </p>
           )}
 
@@ -221,7 +165,7 @@ export default function Auth() {
             </div>
           )}
 
-          {view !== 'forgot' && (
+          {view === 'signin' && (
             <div className="mt-4">
               <button
                 type="button"
@@ -271,89 +215,6 @@ export default function Auth() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
-            {view === 'signup' && (
-              <>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--app-text-primary)' }}>
-                      First Name
-                    </label>
-                    <div className="relative">
-                      <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: 'var(--app-text-muted)' }} />
-                      <input
-                        type="text"
-                        value={firstName}
-                        onChange={(e) => setFirstName(e.target.value)}
-                        className="input-modern pl-9"
-                        placeholder="John"
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--app-text-primary)' }}>
-                      Last Name
-                    </label>
-                    <div className="relative">
-                      <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: 'var(--app-text-muted)' }} />
-                      <input
-                        type="text"
-                        value={lastName}
-                        onChange={(e) => setLastName(e.target.value)}
-                        className="input-modern pl-9"
-                        placeholder="Doe"
-                        required
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium mb-2" style={{ color: 'var(--app-text-primary)' }}>
-                    Username
-                  </label>
-                  <div className="relative">
-                    <AtSign className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5" style={{ color: 'var(--app-text-muted)' }} />
-                    <input
-                      type="text"
-                      value={username}
-                      onChange={(e) => handleUsernameChange(e.target.value)}
-                      onBlur={() => checkUsernameAvailability(username)}
-                      className="input-modern pl-10"
-                      placeholder="johndoe"
-                      pattern="[a-zA-Z0-9_-]{3,30}"
-                      title="3-30 characters: letters, numbers, underscore, and dash only"
-                      required
-                    />
-                  </div>
-                  {checkingUsername && (
-                    <p className="text-xs mt-1" style={{ color: 'var(--app-text-muted)' }}>Checking availability...</p>
-                  )}
-                  {usernameSuggestions.length > 0 && (
-                    <div className="mt-2">
-                      <p className="text-xs mb-1" style={{ color: 'var(--app-text-secondary)' }}>Username taken. Try these:</p>
-                      <div className="flex flex-wrap gap-2">
-                        {usernameSuggestions.map((suggestion) => (
-                          <button
-                            key={suggestion}
-                            type="button"
-                            onClick={() => {
-                              setUsername(suggestion);
-                              setUsernameSuggestions([]);
-                            }}
-                            className="text-xs px-2 py-1 transition-colors"
-                            style={{ background: 'var(--signal-bg)', color: 'var(--signal)' }}
-                          >
-                            @{suggestion}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-
             <div>
               <label className="block text-sm font-medium mb-2" style={{ color: 'var(--app-text-primary)' }}>
                 Email
@@ -371,21 +232,19 @@ export default function Auth() {
               </div>
             </div>
 
-            {view !== 'forgot' && (
+            {view === 'signin' && (
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="block text-sm font-medium" style={{ color: 'var(--app-text-primary)' }}>
                     Password
                   </label>
-                  {view === 'signin' && (
-                    <button
-                      type="button"
-                      onClick={() => switchView('forgot')}
-                      className="text-xs font-medium transition-colors text-signal"
-                    >
-                      Forgot password?
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => switchView('forgot')}
+                    className="text-xs font-medium transition-colors text-signal"
+                  >
+                    Forgot password?
+                  </button>
                 </div>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5" style={{ color: 'var(--app-text-muted)' }} />
@@ -411,6 +270,87 @@ export default function Auth() {
               </div>
             )}
 
+            {view === 'signup' && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-medium mb-2" style={{ color: 'var(--app-text-primary)' }}>
+                      First name
+                    </label>
+                    <input
+                      type="text"
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                      className="input-modern"
+                      placeholder="Jane"
+                      required
+                      autoComplete="given-name"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2" style={{ color: 'var(--app-text-primary)' }}>
+                      Last name
+                    </label>
+                    <input
+                      type="text"
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                      className="input-modern"
+                      placeholder="Okafor"
+                      required
+                      autoComplete="family-name"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-2" style={{ color: 'var(--app-text-primary)' }}>
+                    Username
+                  </label>
+                  <div className="relative">
+                    <UserPlus className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5" style={{ color: 'var(--app-text-muted)' }} />
+                    <input
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      className="input-modern pl-10"
+                      placeholder="jane.okafor"
+                      required
+                      minLength={3}
+                      autoComplete="username"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-2" style={{ color: 'var(--app-text-primary)' }}>
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5" style={{ color: 'var(--app-text-muted)' }} />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="input-modern pl-10 pr-11"
+                      placeholder="At least 8 characters"
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(v => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 transition-colors"
+                      style={{ color: 'var(--app-text-muted)' }}
+                      tabIndex={-1}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
             <button
               type="submit"
               disabled={loading}
@@ -419,25 +359,76 @@ export default function Auth() {
             >
               {loading
                 ? 'Loading...'
-                : view === 'signup'
-                ? 'Create Account'
                 : view === 'forgot'
                 ? 'Send Reset Link'
+                : view === 'signup'
+                ? 'Create Account'
                 : 'Sign In'}
             </button>
           </form>
 
-          {view !== 'forgot' && (
+          {view === 'signin' && (
+            <>
+              <div className="mt-6 pt-6" style={{ borderTop: '1px solid var(--app-border)' }}>
+                <div className="flex flex-col gap-3">
+                  <a
+                    {...DEMO_LINK_PROPS}
+                    className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-lg text-sm font-bold transition-all hover:-translate-y-px"
+                    style={{ background: 'var(--signal)', color: 'var(--ink-950)', boxShadow: 'var(--shadow-signal)' }}
+                  >
+                    <Calendar className="w-4 h-4" />
+                    Book a Demo
+                  </a>
+                  <button
+                    onClick={() => switchView('forgot')}
+                    className="w-full text-center text-sm font-medium transition-colors text-signal"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-6 pt-6" style={{ borderTop: '1px solid var(--app-border)' }}>
+                <p className="text-center text-sm font-medium" style={{ color: 'var(--app-text-secondary)' }}>
+                  New to Poddle? Poddle is available through enterprise licensing and authorized pilot programmes.
+                </p>
+
+                {hasPendingInvite() && (
+                  <button
+                    onClick={() => switchView('signup')}
+                    className="w-full mt-4 text-center text-sm font-semibold transition-colors text-signal"
+                  >
+                    Create your account to accept your invitation
+                  </button>
+                )}
+
+                <div className="mt-4 p-4 rounded-lg" style={{ background: 'var(--signal-bg)', border: '1px solid var(--app-border)' }}>
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <Building2 className="w-4 h-4" style={{ color: 'var(--signal)' }} />
+                    <p className="text-sm font-bold" style={{ color: 'var(--app-text-primary)' }}>
+                      Received an organization invitation?
+                    </p>
+                  </div>
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--app-text-secondary)' }}>
+                    Open the invitation link from your email, then sign in with the address it was sent to.
+                    If the link has expired, ask your organization administrator to send a new one.
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
+
+          {view === 'signup' && (
             <div className="mt-6 pt-6" style={{ borderTop: '1px solid var(--app-border)' }}>
-              <p className="text-center font-medium text-sm" style={{ color: 'var(--app-text-secondary)' }}>
-                {view === 'signup' ? 'Already have an account?' : "Don't have an account?"}{' '}
-                <button
-                  onClick={() => switchView(view === 'signup' ? 'signin' : 'signup')}
-                  className="font-bold text-signal"
-                >
-                  {view === 'signup' ? 'Sign In' : 'Sign Up'}
-                </button>
+              <p className="text-center text-sm font-medium" style={{ color: 'var(--app-text-secondary)' }}>
+                Account creation at Poddle requires a valid invitation from your organization or an authorized pilot programme.
               </p>
+              <button
+                onClick={() => switchView('signin')}
+                className="w-full mt-4 text-center text-sm font-semibold transition-colors text-signal"
+              >
+                Already have an account? Sign in
+              </button>
             </div>
           )}
         </div>

@@ -1072,14 +1072,14 @@ function WorkflowSection({ onNavigate }: { onNavigate: (p: string) => void }) {
 
         <RevealSection delay={200}>
           <div className="text-center mt-12">
-            <button
-              onClick={() => onNavigate('auth')}
+            <a
+              {...DEMO_LINK_PROPS}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-lg text-white font-semibold text-sm transition-all duration-200 hover:-translate-y-0.5"
               style={{ background: BLUE, boxShadow: '0 4px 14px rgba(37,99,235,0.25)' }}
             >
-              Get Started
+              Book a Demo
               <ArrowRight className="w-4 h-4" />
-            </button>
+            </a>
           </div>
         </RevealSection>
       </div>
@@ -1389,19 +1389,19 @@ function FinalCTA({ onNavigate }: { onNavigate: (p: string) => void }) {
               <ArrowRight className="w-4 h-4" />
             </a>
             <button
-              onClick={() => onNavigate('auth')}
+              onClick={() => onNavigate('pricing')}
               className="flex items-center justify-center gap-2 px-7 py-3.5 rounded-lg font-semibold text-sm transition-all duration-200 hover:bg-slate-50"
               style={{ color: INK, border: `1px solid ${BORDER}` }}
             >
-              Get Started
+              Request a Pilot
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
           <div className="flex items-center justify-center gap-5 flex-wrap text-xs" style={{ color: SLATE_MID }}>
-            <div className="flex items-center gap-1.5"><CheckCircle className="w-3.5 h-3.5" style={{ color: '#16a34a' }} />No credit card required</div>
-            <div className="flex items-center gap-1.5"><CheckCircle className="w-3.5 h-3.5" style={{ color: '#16a34a' }} />Free to start</div>
-            <div className="flex items-center gap-1.5"><CheckCircle className="w-3.5 h-3.5" style={{ color: '#16a34a' }} />Invite your team</div>
+            <div className="flex items-center gap-1.5"><CheckCircle className="w-3.5 h-3.5" style={{ color: '#16a34a' }} />Enterprise licensing</div>
+            <div className="flex items-center gap-1.5"><CheckCircle className="w-3.5 h-3.5" style={{ color: '#16a34a' }} />Authorized pilot programmes</div>
+            <div className="flex items-center gap-1.5"><CheckCircle className="w-3.5 h-3.5" style={{ color: '#16a34a' }} />30-minute demo, no commitment</div>
           </div>
         </RevealSection>
       </div>

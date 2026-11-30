@@ -113,13 +113,13 @@ export default function JoinOrganization({ token, onNavigate }: JoinOrganization
           <>
             <h1 className="text-xl font-bold text-slate-900 mb-2">Join {invite.organization_name}</h1>
             <p className="text-sm text-slate-500 mb-6">
-              Sign in or create an account with <strong>{invite.invited_email}</strong> to accept this invite.
+              Sign in or create your account with <strong>{invite.invited_email}</strong> to accept this invite.
             </p>
             <button
               onClick={() => onNavigate('auth')}
               className="w-full py-3 rounded-lg text-white font-bold text-sm btn-primary"
             >
-              Sign in / Sign up
+              Sign in to accept
             </button>
           </>
         )}

@@ -39,7 +39,7 @@
     },
     "create-workspace": {
       "hasChanged": false,
-      "hash": "c8ea7ad8ea67ce4637fd4ae43a2e542d6f537aefe15ab7642efa150d2e1fc078"
+      "hash": "212f453c74321e3674e6099dda8ce7c9056661d2aeed496963ef5d4555807662"
     },
     "extract-document": {
       "hasChanged": false,
@@ -47,7 +47,7 @@
     },
     "first-sign-in": {
       "hasChanged": false,
-      "hash": "2dba4e9764c5a92b3c2d09096a584cf9851bbc47053ff2395e8ff12f79fc8ec8"
+      "hash": "76239d13847c772cdc35b9b962cbd476510d38a901bdc9c8f87f9c93d291afec"
     },
     "generate-reengagement-candidates": {
       "hasChanged": false,
@@ -123,7 +123,7 @@
     },
     "signup-user": {
       "hasChanged": false,
-      "hash": "110a35af84944e453c0dd3f76a09d62ec76ffae3b81ffbf7f0b89cb3fe177c4996b46cfa4a4a81c0f3cf996acdb3cd82afc018e4c62d8a82f0dfefd57c9ece49"
+      "hash": "cead8c4e95344d24ed6e56181f09a100c174bda30481ab33486b928d51b2355596b46cfa4a4a81c0f3cf996acdb3cd82afc018e4c62d8a82f0dfefd57c9ece49"
     },
     "slack-oauth-install": {
       "hasChanged": false,

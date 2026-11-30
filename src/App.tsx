@@ -848,7 +848,7 @@ if (persistentPages.has(hash)) {
                   onClick={() => { setConfirmResult(null); window.location.href = '/'; }}
                   className="w-full gradient-primary btn-primary py-3.5 text-white font-bold text-base"
                 >
-                  Back to Sign Up
+                  Back to Sign In
                 </button>
               </>
             )}

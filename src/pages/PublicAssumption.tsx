@@ -347,7 +347,7 @@ export default function PublicAssumption({ assumptionId, onNavigate }: PublicAss
                 className="w-full px-6 py-3 rounded-xl font-semibold text-white transition-all active:scale-[0.98]"
                 style={{ background: 'linear-gradient(135deg,#2563eb,#06b6d4)', boxShadow: '0 4px 14px rgba(37,99,235,0.35)' }}
               >
-                Sign In or Create Account
+                Sign In
               </button>
             </div>
           </div>

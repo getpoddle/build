@@ -1,4 +1,5 @@
 import { X, Brain, TrendingUp, Users, Zap } from 'lucide-react';
+import { DEMO_LINK_PROPS } from '../lib/demoBooking';
 
 interface JoinPromptModalProps {
   onClose: () => void;
@@ -96,17 +97,17 @@ export default function JoinPromptModal({ onClose, onNavigate, trigger = 'defaul
             className="w-full py-3.5 rounded-2xl text-white font-bold text-sm transition-all duration-200 hover:-translate-y-px active:translate-y-0"
             style={{ background: 'linear-gradient(135deg,#2563eb,#06b6d4)', boxShadow: '0 6px 20px rgba(37,99,235,0.35)' }}
           >
-            Create free account
-          </button>
-          <button
-            onClick={() => { onClose(); onNavigate('auth'); }}
-            className="w-full mt-2.5 py-3 rounded-2xl text-slate-600 font-semibold text-sm bg-slate-100 hover:bg-slate-200 transition-colors"
-          >
             Sign in
           </button>
+          <a
+            {...DEMO_LINK_PROPS}
+            className="w-full mt-2.5 py-3 rounded-2xl text-slate-600 font-semibold text-sm bg-slate-100 hover:bg-slate-200 transition-colors flex items-center justify-center"
+          >
+            Book a Demo
+          </a>
 
           <p className="text-center text-xs text-slate-400 mt-4">
-            Free. No credit card required.
+            Poddle is available through enterprise licensing and authorized pilot programmes.
           </p>
         </div>
       </div>

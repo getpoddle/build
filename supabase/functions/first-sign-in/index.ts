@@ -7,6 +7,11 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
+// Workspace provisioning is no longer automatic. Registration is
+// invitation-based: new users land in the app only through an accepted
+// workspace or organization invitation, or an enterprise licence held by
+// their organization. This function now only reports whether the signed-in
+// user already has a workspace; it never creates one.
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
@@ -47,37 +52,23 @@ Deno.serve(async (req: Request) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
 
-    const firstName = (user.user_metadata?.first_name as string | undefined)?.trim();
-    const workspaceName = firstName ? `${firstName}'s Workspace` : "My Workspace";
+    const { data: membership } = await service
+      .from("workspace_members")
+      .select("workspace_id")
+      .eq("user_id", user.id)
+      .limit(1);
 
-    // Atomic workspace creation via RPC with advisory locking.
-    // This prevents the race condition where two concurrent calls both
-    // pass the "no workspace" check and create duplicate workspaces.
-    const { data: rpcResult, error: rpcError } = await service.rpc(
-      "create_first_signin_workspace",
-      { p_user_id: user.id, p_workspace_name: workspaceName }
-    );
-
-    if (rpcError || !rpcResult || rpcResult.length === 0) {
-      console.error("first-sign-in: RPC failed:", rpcError?.message);
-      return new Response(JSON.stringify({ error: "Failed to create workspace" }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const row = rpcResult[0];
-
-    if (!row.first_signin) {
-      // Returning user — already has a workspace.
+    if (membership && membership.length > 0) {
       return new Response(
-        JSON.stringify({ firstSignIn: false }),
+        JSON.stringify({ firstSignIn: false, workspaceId: membership[0].workspace_id }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
+    // No workspace: the app routes the user to the workspace screen, where
+    // they can accept an invitation. No trial workspace is provisioned.
     return new Response(
-      JSON.stringify({ firstSignIn: true, workspaceId: row.workspace_id }),
+      JSON.stringify({ firstSignIn: false }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (err) {

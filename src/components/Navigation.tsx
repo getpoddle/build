@@ -8,7 +8,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { parseOwnProfileSensitive } from '../lib/profileSensitive';
 import { NAV_STRUCTURE, resolveNavTarget, type NavGroup } from '../lib/navStructure';
-import { CALENDLY_DEMO_URL } from '../lib/demoBooking';
+import { CALENDLY_DEMO_URL, DEMO_LINK_PROPS } from '../lib/demoBooking';
 
 interface NavigationProps {
   currentPage: string;
@@ -569,20 +569,12 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
                   </a>
                   <button
                     onClick={() => onNavigate('auth')}
-                    className="hidden sm:flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all"
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all"
                     style={{ color: 'var(--app-text-secondary)', border: '1px solid var(--app-border)' }}
                     onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--app-text-muted)'; (e.currentTarget as HTMLElement).style.background = 'var(--app-surface-raised)'; }}
                     onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--app-border)'; (e.currentTarget as HTMLElement).style.background = ''; }}
                   >
                     Sign in
-                  </button>
-                  <button
-                    onClick={() => onNavigate('auth')}
-                    className="px-4 py-2 rounded-lg text-sm font-semibold transition-all"
-                    style={{ color: 'var(--app-text-secondary)' }}
-                  >
-                    <span className="hidden sm:inline">Join free</span>
-                    <span className="sm:hidden">Join</span>
                   </button>
                 </div>
               )}
@@ -610,14 +602,14 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
               className="flex-1 py-2.5 text-xs font-black uppercase tracking-wide transition-all active:scale-95 btn-primary"
               style={{ justifyContent: 'center' }}
             >
-              Join free
-            </button>
-            <button
-              onClick={() => onNavigate('auth')}
-              className="py-2.5 px-4 text-xs font-semibold transition-colors btn-ghost"
-            >
               Sign in
             </button>
+            <a
+              {...DEMO_LINK_PROPS}
+              className="py-2.5 px-4 text-xs font-semibold transition-colors btn-ghost"
+            >
+              Book a Demo
+            </a>
           </div>
         </div>
       )}

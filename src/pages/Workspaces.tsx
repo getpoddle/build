@@ -188,7 +188,7 @@ export default function Workspaces({ onNavigate }: WorkspacesProps) {
                 </div>
                 <h2 className="text-xl font-bold tracking-tight mb-2" style={{ color: 'var(--app-text-primary)' }}>No private workspaces yet</h2>
                 <p className="text-sm max-w-sm mx-auto mb-8 leading-relaxed" style={{ color: 'var(--app-text-secondary)' }}>
-                3 free workspaces with a 7-day trial each. No credit card needed. Full Pro features including private team spaces and AI War Room.
+                Workspaces are created for licensed organizations and authorized pilot programmes. Full Pro features including private team spaces and AI War Room.
                 </p>
                 <div className="grid grid-cols-3 gap-4 max-w-xs mx-auto mb-8">
                   {[

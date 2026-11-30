@@ -308,11 +308,11 @@ export default function Blog({ onNavigate, initialSlug }: BlogProps) {
           <h3 className="text-xl font-black text-slate-900 mb-2">Ready to think sharper?</h3>
           <p className="text-slate-500 mb-6">Join forward-thinking leaders using Poddle to make better decisions.</p>
           <button
-            onClick={() => onNavigate('auth')}
+            onClick={() => onNavigate('pricing')}
             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold text-white transition-all hover:-translate-y-0.5"
             style={{ background: 'linear-gradient(135deg,#1e3a5f,#2563eb)' }}
           >
-            Get started free <ArrowRight className="w-4 h-4" />
+            Request a Pilot <ArrowRight className="w-4 h-4" />
           </button>
         </div>
       </div>
