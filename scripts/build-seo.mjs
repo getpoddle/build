@@ -57,7 +57,8 @@ for (const [path,title,description] of pages) {
   let html = base.replace(/<title>[^<]*<\/title>/,()=>'<title>'+escape(title)+'</title>');
   html = html.replace(/<link rel="canonical"[^>]*>/,()=>'<link rel="canonical" href="'+url+'" id="canonical-link" />');
   for (const [key,value] of Object.entries({'name:title':title,'name:description':description,'property:og:title':title,'property:og:description':description,'property:og:url':url,'name:twitter:title':title,'name:twitter:description':description,'name:twitter:url':url})) {
-    const [attr,name]=key.split(':');
+    const separator=key.indexOf(':');
+    const attr=key.slice(0,separator), name=key.slice(separator+1);
     const pattern=new RegExp('(<meta '+attr+'="'+name+'" content=")[^"]*(")');
     assert(pattern.test(html),'Missing metadata: '+key);
     html=html.replace(pattern,(_,a,b)=>a+escape(value)+b);
