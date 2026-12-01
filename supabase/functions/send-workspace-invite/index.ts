@@ -37,6 +37,8 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json();
     const { workspace_id, organization_id, emails } = body;
+    const p_role = typeof body.role === "string" && ["member", "admin"].includes(body.role) ? body.role : "member";
+    const personalMessage = typeof body.message === "string" ? body.message.trim().slice(0, 500) : "";
 
     if (!Array.isArray(emails) || emails.length === 0) {
       return new Response(JSON.stringify({ error: "Missing required field: emails" }), {
@@ -94,6 +96,29 @@ Deno.serve(async (req: Request) => {
         });
       }
 
+      // Only owners can invite admins (admins invite members). The DB function
+      // enforces the same rule — this is the user-facing message.
+      if (p_role === "admin" && orgRole !== "owner") {
+        return new Response(JSON.stringify({ error: "Only organization owners can invite admins" }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      // Per-inviter send rate cap: at most 50 pending invites created in 24h.
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const { count: recentCount } = await serviceSupabase
+        .from("organization_invites")
+        .select("id", { count: "exact", head: true })
+        .eq("invited_by", user.id)
+        .gte("created_at", since);
+      if ((recentCount || 0) + emails.length > 50) {
+        return new Response(JSON.stringify({ error: "Invitation limit reached. You can send up to 50 invitations per 24 hours." }), {
+          status: 429,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
       const [{ data: organization }, { data: inviterProfile }] = await Promise.all([
         serviceSupabase.from("organizations").select("name").eq("id", organization_id).maybeSingle(),
         serviceSupabase.from("profiles").select("full_name, email").eq("id", user.id).maybeSingle(),
@@ -107,65 +132,120 @@ Deno.serve(async (req: Request) => {
       }
 
       const inviterName = inviterProfile?.full_name || inviterProfile?.email || "A team member";
+
       const results: { email: string; success: boolean; error?: string }[] = [];
 
-        for (const email of emails) {
+      for (const email of emails) {
         try {
+          // Handles owner/admin authorization, already-member, grace period,
+          // atomic seat check, and single-live-invite (expires prior pending).
+          // Invoked with the user's own token — it authorizes via auth.uid().
           const { data: inviteRows, error: inviteError } = await supabase
-            .rpc("create_organization_invite", {
+            .rpc("provision_org_member_invite", {
               p_organization_id: organization_id,
               p_email: email,
-              p_role: "member",
+              p_role: p_role,
             });
 
           const inviteRow = Array.isArray(inviteRows) ? inviteRows[0] : inviteRows;
 
           if (inviteError || !inviteRow) {
-            results.push({ email, success: false, error: "Failed to create invite" });
+            const raw = typeof inviteError === "object" && inviteError !== null && "message" in inviteError
+              ? String((inviteError as { message: unknown }).message)
+              : "";
+            const msg = raw.includes("already a member")
+              ? "Recipient is already a member"
+              : raw.includes("grace period")
+              ? "Licence is in its grace period — new invitations are paused"
+              : raw.includes("licensed capacity")
+              ? "Organization seat limit reached"
+              : raw.includes("Invalid role")
+              ? "Invalid role"
+              : "Failed to create invite";
+            await serviceSupabase.rpc("log_organization_invite_event", {
+              p_organization_id: organization_id, p_invitation_id: null, p_action: "email_failed", p_details: { email, error: msg },
+            }).catch(() => {});
+            results.push({ email, success: false, error: msg });
             continue;
           }
 
+          await serviceSupabase.rpc("log_organization_invite_event", {
+            p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "created", p_details: { email, role: p_role },
+          }).catch(() => {});
+
           const inviteUrl = `${appUrl}/#join-org/${inviteRow.token}`;
 
-          if (resendKey) {
-            const emailBody = {
-              from: "Poddle <hello@poddleme.com>",
-              to: [email],
-              subject: `${inviterName} invited you to join ${organization.name} on Poddle`,
-              html: `
-                <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 24px; background: #f8fafc;">
-                  <div style="background: #fff; border-radius: 16px; padding: 40px; border: 1px solid rgba(15,23,42,0.08); box-shadow: 0 2px 8px rgba(15,23,42,0.04);">
-                    <div style="width: 48px; height: 48px; background: linear-gradient(135deg,#1e3a5f,#0f2040); border-radius: 12px; display: flex; align-items: center; justify-content: center; margin-bottom: 24px;">
-                      <span style="color: white; font-size: 20px; font-weight: 900;">P</span>
-                    </div>
-                    <h1 style="font-size: 22px; font-weight: 800; color: #0f172a; margin: 0 0 8px;">You're invited to join an organization</h1>
-                    <p style="color: #64748b; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
-                      <strong style="color: #0f172a;">${inviterName}</strong> has invited you to join
-                      <strong style="color: #0f172a;">${organization.name}</strong> on Poddle — an AI-powered
-                      decision governance platform where teams pressure-test decisions before they commit.
-                    </p>
-                    <a href="${inviteUrl}" style="display: inline-block; background-color: #1e3a5f; color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 10px; font-weight: 700; font-size: 15px; margin-bottom: 24px; border: 2px solid #1e3a5f; line-height: 1.2; letter-spacing: 0.2px;">
-                      Accept invitation
-                    </a>
-                    <p style="color: #94a3b8; font-size: 12px; margin: 0;">
-                      This invite expires in 7 days. If you didn't expect this email, you can safely ignore it.
-                    </p>
-                  </div>
-                </div>
-              `,
-            };
-
-            await fetch("https://api.resend.com/emails", {
-              method: "POST",
-              headers: {
-                "Authorization": `Bearer ${resendKey}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify(emailBody),
-            });
+          if (!resendKey) {
+            await serviceSupabase.from("organization_invites").update({
+              delivery_status: "failed", last_delivery_error: "Email provider not configured",
+              delivery_updated_at: new Date().toISOString(),
+            }).eq("id", inviteRow.id);
+            await serviceSupabase.rpc("log_organization_invite_event", {
+              p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "email_failed", p_details: { email, error: "provider_not_configured" },
+            }).catch(() => {});
+            results.push({ email, success: false, error: "Email delivery is not configured" });
+            continue;
           }
 
-          results.push({ email, success: true });
+          const emailBody = {
+            from: "Poddle <hello@poddleme.com>",
+            to: [email],
+            subject: `You've been invited to join ${organization.name} on Poddle AI`,
+            html: `
+              <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 24px; background: #f8fafc;">
+                <div style="background: #fff; border-radius: 16px; padding: 40px; border: 1px solid rgba(15,23,42,0.08); box-shadow: 0 2px 8px rgba(15,23,42,0.04);">
+                  <div style="width: 48px; height: 48px; background: linear-gradient(135deg,#1e3a5f,#0f2040); border-radius: 12px; display: flex; align-items: center; justify-content: center; margin-bottom: 24px;">
+                    <span style="color: white; font-size: 20px; font-weight: 900;">P</span>
+                  </div>
+                  <h1 style="font-size: 22px; font-weight: 800; color: #0f172a; margin: 0 0 8px;">You've been invited to join ${organization.name} on Poddle AI</h1>
+                  <p style="color: #64748b; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
+                    <strong style="color: #0f172a;">${inviterName}</strong> has invited you to join
+                    <strong style="color: #0f172a;">${organization.name}</strong> on Poddle — an AI-powered
+                    decision governance platform where teams pressure-test decisions before they commit.
+                  </p>
+                  ${personalMessage ? `<div style="background: #f1f5f9; border-left: 3px solid #1e3a5f; padding: 12px 16px; margin: 0 0 24px; font-size: 14px; color: #334155; line-height: 1.6;">${personalMessage.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>` : ""}
+                  <a href="${inviteUrl}" style="display: inline-block; background-color: #1e3a5f; color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 10px; font-weight: 700; font-size: 15px; margin-bottom: 24px; border: 2px solid #1e3a5f; line-height: 1.2; letter-spacing: 0.2px;">
+                    Accept invitation
+                  </a>
+                  <p style="color: #94a3b8; font-size: 12px; margin: 0 0 8px;">
+                    This invitation is for <strong>${email}</strong> and expires on <strong>${new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</strong>.
+                  </p>
+                  <p style="color: #94a3b8; font-size: 12px; margin: 0;">
+                    If you didn't expect this email, you can safely ignore it — no account will be created without your confirmation. Need help? Contact <a href="mailto:hello@poddleme.com" style="color: #1e3a5f;">hello@poddleme.com</a>.
+                  </p>
+                </div>
+              </div>
+            `,
+          };
+
+          const emailRes = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${resendKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(emailBody),
+          });
+
+          if (emailRes.ok) {
+            await serviceSupabase.from("organization_invites").update({
+              delivery_status: "sent", delivery_attempts: 1, delivery_updated_at: new Date().toISOString(),
+            }).eq("id", inviteRow.id);
+            await serviceSupabase.rpc("log_organization_invite_event", {
+              p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "email_sent", p_details: { email },
+            }).catch(() => {});
+            results.push({ email, success: true });
+          } else {
+            const errText = await emailRes.text().catch(() => "");
+            await serviceSupabase.from("organization_invites").update({
+              delivery_status: "failed", delivery_attempts: 1, last_delivery_error: errText.slice(0, 500),
+              delivery_updated_at: new Date().toISOString(),
+            }).eq("id", inviteRow.id);
+            await serviceSupabase.rpc("log_organization_invite_event", {
+              p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "email_failed", p_details: { email, status: emailRes.status },
+            }).catch(() => {});
+            results.push({ email, success: false, error: "Email delivery failed" });
+          }
         } catch (e) {
           results.push({ email, success: false, error: "Failed to send invite" });
         }

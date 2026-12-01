@@ -45,6 +45,10 @@
       "hasChanged": false,
       "hash": "04b9fc6d7350a91b8d9d9d161aa1c50649aac98eace25f9cbe3ad024b193a86a"
     },
+    "file-access-gateway": {
+      "hasChanged": false,
+      "hash": "3a6dc7f020f97366147db8604bef3158f17bd1f2517e85a5a5d94de2c0ce2aea"
+    },
     "first-sign-in": {
       "hasChanged": false,
       "hash": "76239d13847c772cdc35b9b962cbd476510d38a901bdc9c8f87f9c93d291afec"
@@ -119,7 +123,7 @@
     },
     "send-workspace-invite": {
       "hasChanged": false,
-      "hash": "ff75ba869f27b8513f06d34bf23ff7cc621b658d24b1f23fead6cfcf7b02ac04"
+      "hash": "f65e401c80aa7d4793eb1357efd5a2cbc7820b2e90e4c2f9aa87049fc1f70995"
     },
     "signup-user": {
       "hasChanged": false,
@@ -168,10 +172,6 @@
     "workspace-usage": {
       "hasChanged": false,
       "hash": "8e2514ffff8f13c3e1f574c5d413389806ccf6a2bdc289ca306f1baf9dc307b496b46cfa4a4a81c0f3cf996acdb3cd82afc018e4c62d8a82f0dfefd57c9ece49"
-    },
-    "file-access-gateway": {
-      "hasChanged": false,
-      "hash": "3a6dc7f020f97366147db8604bef3158f17bd1f2517e85a5a5d94de2c0ce2aea"
     }
   }
 }

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Building2, AlertTriangle, RefreshCw, ChevronRight, Plus, ShieldCheck, Check, X as XIcon, Pencil, Trash2, Mail, Copy, UserPlus, Users, Crown } from 'lucide-react';
+import { Building2, AlertTriangle, RefreshCw, ChevronRight, Plus, ShieldCheck, Check, X as XIcon, Pencil, Trash2, Mail, UserPlus, Users, Crown } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useQueryClient } from '@tanstack/react-query';
@@ -9,6 +9,7 @@ import FeatureGuide from '../components/FeatureGuide';
 import EnterpriseLicenceSection from '../components/EnterpriseLicenceSection';
 import OwnershipTransferSection from '../components/OwnershipTransferSection';
 import RetentionGovernanceSection from '../components/RetentionGovernanceSection';
+import OrgInvitationsSection from '../components/OrgInvitationsSection';
 
 interface OrganizationProps {
   onNavigate: (page: string, workspaceId?: string) => void;
@@ -98,11 +99,11 @@ export default function Organization({ onNavigate }: OrganizationProps) {
 
   const [showInviteForm, setShowInviteForm] = useState(false);
   const [inviteEmails, setInviteEmails] = useState('');
+  const [inviteRole, setInviteRole] = useState<'member' | 'admin'>('member');
+  const [inviteMessage, setInviteMessage] = useState('');
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
-  const [inviteResults, setInviteResults] = useState<{ email: string; link: string }[]>([]);
-  const [pendingInvites, setPendingInvites] = useState<{ id: string; invited_email: string; token: string; created_at: string }[]>([]);
-  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [inviteSuccess, setInviteSuccess] = useState<string | null>(null);
 
   const [members, setMembers] = useState<OrgMember[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
@@ -118,7 +119,6 @@ export default function Organization({ onNavigate }: OrganizationProps) {
     if (selectedOrgId) {
       loadOrgData(selectedOrgId);
       loadApprovalRequests(selectedOrgId);
-      loadPendingInvites(selectedOrgId);
       loadMembers(selectedOrgId);
     }
   }, [selectedOrgId]);
@@ -202,28 +202,6 @@ export default function Organization({ onNavigate }: OrganizationProps) {
       setApprovalRequests(requests);
     } catch (error) {
       console.error('Could not load organization approval requests:', error);
-    }
-  }
-
-  async function loadPendingInvites(orgId: string) {
-    try {
-      const invites = await queryClient.fetchQuery({
-        queryKey: ['user', authenticatedUserId, 'organization', orgId, 'invites'],
-        queryFn: async () => {
-          const { data, error: invitesError } = await supabase
-            .from('organization_invites')
-            .select('id, invited_email, token, created_at')
-            .eq('organization_id', orgId)
-            .is('accepted_at', null)
-            .gt('expires_at', new Date().toISOString())
-            .order('created_at', { ascending: false });
-          if (invitesError) throw invitesError;
-          return data || [];
-        },
-      });
-      setPendingInvites(invites);
-    } catch (error) {
-      console.error('Could not load organization invites:', error);
     }
   }
 
@@ -320,7 +298,7 @@ export default function Organization({ onNavigate }: OrganizationProps) {
     if (!selectedOrgId || !inviteEmails.trim()) return;
     setInviting(true);
     setInviteError(null);
-    setInviteResults([]);
+    setInviteSuccess(null);
 
     const emails = inviteEmails
       .split(/[,\n]/)
@@ -342,7 +320,7 @@ export default function Organization({ onNavigate }: OrganizationProps) {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session?.access_token}`,
         },
-        body: JSON.stringify({ organization_id: selectedOrgId, emails }),
+        body: JSON.stringify({ organization_id: selectedOrgId, emails, role: inviteRole, message: inviteMessage.trim() || undefined }),
       });
 
       const json = await res.json();
@@ -350,34 +328,27 @@ export default function Organization({ onNavigate }: OrganizationProps) {
       if (json.error) {
         setInviteError(json.error);
       } else {
-        const succeeded = (json.results || []).filter((r: { success: boolean }) => r.success).length;
-        const failed = (json.results || []).length - succeeded;
-        setInviteResults([]);
-        if (succeeded > 0) {
-          setInviteError(failed > 0 ? `${succeeded} email${succeeded !== 1 ? 's' : ''} sent, ${failed} failed.` : null);
+        const results = (json.results || []) as { email: string; success: boolean; error?: string }[];
+        const succeeded = results.filter(r => r.success);
+        const failed = results.filter(r => !r.success);
+        if (succeeded.length > 0 && failed.length === 0) {
+          setInviteSuccess(`${succeeded.length} invitation${succeeded.length !== 1 ? 's' : ''} sent.`);
+          setInviteEmails('');
+          setInviteMessage('');
+        } else if (succeeded.length > 0 && failed.length > 0) {
+          setInviteSuccess(`${succeeded.length} sent.`);
+          setInviteError(failed.map(f => `${f.email}: ${f.error || 'failed'}`).join(' · '));
+          setInviteEmails('');
+          setInviteMessage('');
         } else {
-          setInviteError('No invites could be sent.');
+          setInviteError(results[0]?.error || 'No invitations could be sent.');
         }
       }
     } catch {
-      setInviteError('Failed to send invites. Please try again.');
+      setInviteError('Failed to send invitations. Please try again.');
     }
 
-    setInviteEmails('');
     setInviting(false);
-    loadPendingInvites(selectedOrgId);
-  }
-
-  async function copyInviteLink(token: string) {
-    const url = `${window.location.origin}/#join-org/${token}`;
-    await navigator.clipboard.writeText(url);
-    setCopiedToken(token);
-    setTimeout(() => setCopiedToken(null), 2000);
-  }
-
-  async function handleRevokeInvite(inviteId: string) {
-    await supabase.from('organization_invites').delete().eq('id', inviteId);
-    setPendingInvites(prev => prev.filter(i => i.id !== inviteId));
   }
 
   async function handleToggleGovernance(orgId: string, currentValue: boolean) {
@@ -811,7 +782,7 @@ export default function Organization({ onNavigate }: OrganizationProps) {
             )}
 
             {/* Invite members */}
-            {canManageGovernance && (
+            {canManageGovernance && currentOrg && (
               <div className="mb-6 p-4" style={{ border: '1px solid var(--app-border)', background: 'var(--app-bg)' }}>
                 <div className="flex items-center justify-between mb-3">
                   <h2 className="text-sm font-bold uppercase tracking-wide flex items-center gap-2" style={{ color: 'var(--app-text-secondary)' }}>
@@ -840,20 +811,49 @@ export default function Organization({ onNavigate }: OrganizationProps) {
                       className="w-full text-sm px-3 py-2"
                       style={{ border: '1px solid var(--app-border)', background: 'var(--app-bg)', color: 'var(--app-text-primary)' }}
                     />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="text-xs font-semibold" style={{ color: 'var(--app-text-secondary)' }}>Role</label>
+                      <select
+                        value={inviteRole}
+                        onChange={e => setInviteRole(e.target.value as 'member' | 'admin')}
+                        className="text-xs font-semibold px-2 py-1.5"
+                        style={{ border: '1px solid var(--app-border)', background: 'var(--app-bg)', color: 'var(--app-text-primary)' }}
+                      >
+                        <option value="member">Member</option>
+                        <option value="admin">Admin</option>
+                      </select>
+                      {!isOrgOwner && (
+                        <span className="text-xs" style={{ color: 'var(--app-text-muted, var(--app-text-secondary))' }}>
+                          Only owners can invite admins.
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={inviteMessage}
+                      onChange={e => setInviteMessage(e.target.value)}
+                      placeholder="Personal message (optional)"
+                      maxLength={500}
+                      className="w-full text-sm px-3 py-2"
+                      style={{ border: '1px solid var(--app-border)', background: 'var(--app-bg)', color: 'var(--app-text-primary)' }}
+                    />
                     {inviteError && (
                       <p className="text-xs" style={{ color: '#dc2626' }}>{inviteError}</p>
+                    )}
+                    {inviteSuccess && (
+                      <p className="text-xs" style={{ color: '#16a34a' }}>{inviteSuccess}</p>
                     )}
                     <div className="flex gap-2">
                       <button
                         onClick={handleBulkInvite}
-                        disabled={inviting || !inviteEmails.trim()}
+                        disabled={inviting || !inviteEmails.trim() || (inviteRole === 'admin' && !isOrgOwner)}
                         className="text-sm font-semibold px-4 py-2 text-white disabled:opacity-50"
                         style={{ background: 'var(--signal, #2563eb)' }}
                       >
-                        {inviting ? 'Sending…' : 'Send invites'}
+                        {inviting ? 'Sending…' : 'Send Email Invitation'}
                       </button>
                       <button
-                        onClick={() => { setShowInviteForm(false); setInviteError(null); setInviteEmails(''); setInviteResults([]); }}
+                        onClick={() => { setShowInviteForm(false); setInviteError(null); setInviteSuccess(null); setInviteEmails(''); setInviteMessage(''); }}
                         disabled={inviting}
                         className="text-sm font-semibold px-4 py-2"
                         style={{ border: '1px solid var(--app-border)', color: 'var(--app-text-secondary)' }}
@@ -863,58 +863,16 @@ export default function Organization({ onNavigate }: OrganizationProps) {
                     </div>
                   </div>
                 )}
-
-                {inviteResults.length > 0 && (
-                  <div className="mb-3 p-3 space-y-1.5" style={{ background: 'var(--app-border-subtle, rgba(0,0,0,0.03))' }}>
-                    <p className="text-xs font-semibold" style={{ color: 'var(--app-text-primary)' }}>
-                      {inviteResults.length} invite{inviteResults.length !== 1 ? 's' : ''} created — share these links:
-                    </p>
-                    {inviteResults.map(r => (
-                      <div key={r.email} className="flex items-center gap-2 text-xs">
-                        <span style={{ color: 'var(--app-text-secondary)' }}>{r.email}</span>
-                        <button
-                          onClick={() => navigator.clipboard.writeText(r.link)}
-                          className="flex items-center gap-1 font-semibold"
-                          style={{ color: 'var(--signal, #2563eb)' }}
-                        >
-                          <Copy className="w-3 h-3" />
-                          Copy link
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {pendingInvites.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: 'var(--app-text-muted, var(--app-text-secondary))' }}>
-                      Pending invites
-                    </p>
-                    <div className="space-y-1.5">
-                      {pendingInvites.map(inv => (
-                        <div key={inv.id} className="flex items-center gap-3 px-3 py-2" style={{ background: 'var(--app-border-subtle, rgba(0,0,0,0.03))' }}>
-                          <Mail className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--app-text-muted)' }} />
-                          <span className="text-xs flex-1 truncate" style={{ color: 'var(--app-text-primary)' }}>{inv.invited_email}</span>
-                          <button
-                            onClick={() => copyInviteLink(inv.token)}
-                            className="p-1"
-                            title="Copy invite link"
-                          >
-                            {copiedToken === inv.token ? <Check className="w-3.5 h-3.5" style={{ color: '#16a34a' }} /> : <Copy className="w-3.5 h-3.5" style={{ color: 'var(--app-text-secondary)' }} />}
-                          </button>
-                          <button
-                            onClick={() => handleRevokeInvite(inv.id)}
-                            className="p-1"
-                            title="Revoke invite"
-                          >
-                            <XIcon className="w-3.5 h-3.5" style={{ color: '#dc2626' }} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
+            )}
+
+            {/* Invitations management */}
+            {canManageGovernance && currentOrg && (
+              <OrgInvitationsSection
+                key={`invitations-${currentOrg.id}`}
+                organizationId={currentOrg.id}
+                canManage={canManageGovernance}
+              />
             )}
 
             {/* Pending approval requests */}
