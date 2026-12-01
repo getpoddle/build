@@ -512,9 +512,9 @@ if (persistentPages.has(hash)) {
   }, []);
 
   useEffect(() => {
-    updatePageSEO(currentPage);
+    updatePageSEO(currentPage, undefined, !!user);
     pageview(`/${currentPage}`, document.title);
-  }, [currentPage]);
+  }, [currentPage, user]);
 
   useEffect(() => {
     if (user) {

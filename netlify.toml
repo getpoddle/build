@@ -1,35 +1,36 @@
 
 [[redirects]]
 from = "/terms"
-to = "/index.html"
+to = "/terms/index.html"
 status = 200
 
 [[redirects]]
 from = "/privacy"
-to = "/index.html"
+to = "/privacy/index.html"
 status = 200
 
 [[redirects]]
 from = "/subprocessors"
-to = "/index.html"
+to = "/subprocessors/index.html"
 status = 200
 
 [[redirects]]
 from = "/pricing"
-to = "/index.html"
+to = "/pricing/index.html"
 status = 200
 
 # Contact Us page (new canonical path)
 [[redirects]]
 from = "/contact"
-to = "/index.html"
+to = "/contact/index.html"
 status = 200
 
 # Legacy contact path — kept working so existing links do not break
 [[redirects]]
 from = "/contact-us"
-to = "/index.html"
-status = 200
+to = "/contact"
+status = 301
+force = true
 
 [[redirects]]
 from = "/slack"
@@ -59,7 +60,7 @@ to = "/index.html"
 status = 200
 
 [build]
-command = "npx vite build"
+command = "npm run build"
 publish = "dist"
 
 
