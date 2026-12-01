@@ -1,14 +1,5 @@
 
 [[redirects]]
-from = "/sitemap.xml"
-to = "https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/generate-sitemap"
-status = 200
-force = true
-
-[redirects.headers]
-X-From = "netlify"
-
-[[redirects]]
 from = "/terms"
 to = "/index.html"
 status = 200
@@ -71,6 +62,8 @@ status = 200
 command = "npx vite build"
 publish = "dist"
 
-[[edge_functions]]
-function = "seo-inject"
-path = "/reasoning/*"
+
+[[headers]]
+for = "/reasoning/*"
+[headers.values]
+X-Robots-Tag = "noindex, nofollow"
