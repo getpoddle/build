@@ -5,7 +5,7 @@ import { pages } from './enterprise-pages.mjs';
 const root='https://poddleme.com';
 const sitemap=readFileSync('dist/sitemap.xml','utf8');
 const urls=[...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]);
-assert.equal(urls.length,18+knowledgePaths.length);
+assert.equal(urls.length,9+pages.length+knowledgePaths.length);
 assert.equal(new Set(urls).size,urls.length);
 const titles=new Set();
 for(const url of urls){

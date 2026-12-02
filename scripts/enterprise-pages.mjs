@@ -205,5 +205,120 @@ export const pages = [
     "example": "Enterprise teams can evaluate a pilot around a defined decision workflow and assess fit against their governance and security requirements.",
     "q": "How is Poddle Enterprise licensed?",
     "a": "Poddle is licensed per organization under an enterprise agreement. Contact sales for a tailored quote and demonstration."
+  },
+  {
+    "slug": "risk-compliance",
+    "title": "Decision governance for risk and compliance teams",
+    "description": "Review evidence, authorization requirements and governance exceptions before material commitments.",
+    "intro": "Risk teams need to understand the basis and authority of a proposed business action, not merely whether a workflow was completed.",
+    "sections": [
+      [
+        "Review readiness",
+        "Inspect outstanding prerequisites and distinguish unavailable evaluation from confirmed exceptions."
+      ],
+      [
+        "Preserve evidence",
+        "Connect supporting documents and decision versions to review records."
+      ],
+      [
+        "Monitor exceptions",
+        "Use decision assurance and governance reports to identify unresolved requirements."
+      ]
+    ],
+    "example": "A risk reviewer examines a proposed outsourcing commitment and escalates missing evidence before authorization.",
+    "q": "Does this replace a GRC platform?",
+    "a": "No. Poddle supports decision-level governance alongside existing risk and compliance systems."
+  },
+  {
+    "slug": "ai-transformation",
+    "title": "Decision accountability for AI transformation leaders",
+    "description": "Establish human ownership and authorization for consequential AI-assisted business decisions.",
+    "intro": "AI adoption creates a need to separate generated advice from permission to act.",
+    "sections": [
+      [
+        "Define accountability",
+        "Assign a human owner to the business proposal."
+      ],
+      [
+        "Challenge recommendations",
+        "Use specialist AI perspectives to explore assumptions and alternatives."
+      ],
+      [
+        "Record authorization",
+        "Submit a specific proposal for human review and retain the outcome."
+      ]
+    ],
+    "example": "An AI transformation team evaluates a proposed automation initiative and records its assumptions, risks and approval.",
+    "q": "Does Poddle monitor AI models?",
+    "a": "The described capabilities focus on decision governance, not model monitoring."
+  },
+  {
+    "slug": "finance-decisions",
+    "title": "Decision governance for finance and capital allocation",
+    "description": "Review financial commitments, delegated authority and decision exposure.",
+    "intro": "Finance leaders need visibility into proposed commitments and the authority under which they are approved.",
+    "sections": [
+      [
+        "Record commitments",
+        "Capture proposed amounts and supporting business cases."
+      ],
+      [
+        "Review authority",
+        "Evaluate configured financial ceilings, categories and currencies."
+      ],
+      [
+        "Review exposure",
+        "Inspect recorded commitments grouped by currency and authorization status."
+      ]
+    ],
+    "example": "A finance team reviews a proposed capital investment against its authority policy and supporting evidence.",
+    "q": "Does Poddle execute payments?",
+    "a": "No. These workflows support review and authorization records rather than payment execution."
+  },
+  {
+    "slug": "procurement-decisions",
+    "title": "Decision governance for enterprise procurement",
+    "description": "Connect supplier selection and commercial commitments to evidence and human authorization.",
+    "intro": "Procurement decisions can involve competing supplier assessments, contractual risks and delegated authority.",
+    "sections": [
+      [
+        "Compare alternatives",
+        "Document supplier options and relevant tradeoffs."
+      ],
+      [
+        "Connect evidence",
+        "Attach supporting commercial and assessment documents."
+      ],
+      [
+        "Review commitments",
+        "Submit the proposed commitment for authorized review and retain the decision trail."
+      ]
+    ],
+    "example": "A sourcing team documents supplier evaluations before seeking approval for a multi-year agreement.",
+    "q": "Does Poddle replace procurement software?",
+    "a": "No. It supports the governance of consequential procurement decisions alongside sourcing and purchasing systems."
+  },
+  {
+    "slug": "executive-decisions",
+    "title": "Strategic decision governance for executive teams",
+    "description": "Pressure-test strategic proposals and retain accountable executive decision records.",
+    "intro": "Leadership teams must balance uncertainty, competing priorities and the consequences of major commitments.",
+    "sections": [
+      [
+        "Explore alternatives",
+        "Use structured multi-agent deliberation to challenge assumptions."
+      ],
+      [
+        "Clarify responsibility",
+        "Identify the decision owner and required approvers."
+      ],
+      [
+        "Communicate rationale",
+        "Prepare executive decision briefs and retain decision history for later review."
+      ]
+    ],
+    "example": "An executive team evaluates a market expansion proposal, records its rationale and seeks appropriate authorization.",
+    "q": "Does Poddle guarantee better outcomes?",
+    "a": "No. It supports structured deliberation and accountability; outcomes remain uncertain."
   }
 ];

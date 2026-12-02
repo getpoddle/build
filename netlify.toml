@@ -158,6 +158,31 @@ from = "/knowledge/glossary"
 to = "/knowledge/glossary/index.html"
 status = 200
 
+[[redirects]]
+from = "/risk-compliance"
+to = "/risk-compliance/index.html"
+status = 200
+
+[[redirects]]
+from = "/ai-transformation"
+to = "/ai-transformation/index.html"
+status = 200
+
+[[redirects]]
+from = "/finance-decisions"
+to = "/finance-decisions/index.html"
+status = 200
+
+[[redirects]]
+from = "/procurement-decisions"
+to = "/procurement-decisions/index.html"
+status = 200
+
+[[redirects]]
+from = "/executive-decisions"
+to = "/executive-decisions/index.html"
+status = 200
+
 # React application fallback
 [[redirects]]
 from = "/*"

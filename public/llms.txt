@@ -19,3 +19,10 @@
 - [How to implement a decision governance framework](https://poddleme.com/knowledge/decision-governance-framework): A decision governance framework translates organizational policy into repeatable decision ownership, evidence, review and authorization practices.
 
 - [Decision Governance Glossary](https://poddleme.com/knowledge/glossary): Definitions of decision governance terminology.
+
+## Enterprise use cases
+- [Decision governance for risk and compliance teams](https://poddleme.com/risk-compliance): Review evidence, authorization requirements and governance exceptions before material commitments.
+- [Decision accountability for AI transformation leaders](https://poddleme.com/ai-transformation): Establish human ownership and authorization for consequential AI-assisted business decisions.
+- [Decision governance for finance and capital allocation](https://poddleme.com/finance-decisions): Review financial commitments, delegated authority and decision exposure.
+- [Decision governance for enterprise procurement](https://poddleme.com/procurement-decisions): Connect supplier selection and commercial commitments to evidence and human authorization.
+- [Strategic decision governance for executive teams](https://poddleme.com/executive-decisions): Pressure-test strategic proposals and retain accountable executive decision records.
