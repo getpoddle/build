@@ -44,7 +44,7 @@ export default function CreateWorkspace({ onClose, onCreated, onNavigatePricing,
   const { user, session } = useAuth();
   const queryClient = useQueryClient();
   const { isPro, loading: tierLoading } = useSubscriptionTier();
-  const { trialLimitReached, trialSlotsRemaining, trialLimit, loading: trialLoading } = useTrialInfo();
+  const { trialLimitReached, loading: trialLoading } = useTrialInfo();
   const [showUpgrade, setShowUpgrade] = useState(false);
 
   const [name, setName] = useState(initialName);

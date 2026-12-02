@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
-import { Building2, RefreshCw, Save, CheckCircle, AlertTriangle, Plus, FileText, KeyRound, History, Ban, PlayCircle, XCircle, Gauge } from 'lucide-react';
+import { Building2, RefreshCw, Save, CheckCircle, AlertTriangle, Plus, FileText, KeyRound, History, Ban, PlayCircle, XCircle } from 'lucide-react';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
