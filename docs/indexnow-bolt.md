@@ -1,0 +1,3 @@
+# IndexNow after Bolt publication
+
+Publish the latest changes through Bolt. In GitHub Actions select Notify IndexNow after Bolt publication, Run workflow, main, enter only newly added or materially changed public sitemap URLs separated by spaces, and confirm publication. The workflow verifies the live key, HTTP status, canonical and noindex directives before notifying IndexNow. HTTP 200 or 202 is acceptance, not indexing. Do not repeatedly submit unchanged URLs. This is a manually triggered post-deployment workflow because no authenticated Bolt deployment event is configured. Live checks do not prove the exact content revision is deployed; confirm that in Bolt first. No notifications on ordinary CI builds.

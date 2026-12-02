@@ -1,0 +1,33 @@
+name: Notify IndexNow after Bolt publication
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: 'Changed public URLs, separated by whitespace'
+        required: true
+        type: string
+      published:
+        description: 'I have published these changes through Bolt'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: indexnow-production
+  cancel-in-progress: false
+jobs:
+  notify:
+    if: inputs.published && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify published URLs and submit notifications
+        env:
+          CHANGED_URLS: ${{ inputs.urls }}
+        run: |
+          node --input-type=module -e 'import {spawnSync} from "node:child_process"; const urls=process.env.CHANGED_URLS.trim().split(/\s+/); const r=spawnSync(process.execPath,["scripts/submit-indexnow.mjs",...urls],{stdio:"inherit"}); process.exit(r.status??1);'
