@@ -33,3 +33,12 @@ for(const p of [...pages,...knowledgePaths.map(slug=>({slug}))]){
 }
 assert(existsSync('dist/enterprise-pages.css'));
 console.log('Verified '+urls.length+' public documents, unique titles, canonical URLs, static landing pages and internal links.');
+
+const llms=readFileSync('dist/llms.txt','utf8');
+for(const [,url] of llms.matchAll(/\]\((https:\/\/poddleme\.com\/[^)]+)\)/g)) assert(urls.includes(url),'Unlisted llms.txt URL '+url);
+const glossary=readFileSync('dist/knowledge/glossary/index.html','utf8');
+const schemas=[...glossary.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m=>JSON.parse(m[1]));
+const set=schemas.find(s=>s['@type']==='DefinedTermSet');
+assert(set&&set.hasDefinedTerm.length===18);
+assert.equal(new Set(set.hasDefinedTerm.map(t=>t['@id'])).size,18);
+for(const term of set.hasDefinedTerm) assert(glossary.includes('id="'+term['@id'].split('#')[1]+'"'));

@@ -153,6 +153,11 @@ from = "/knowledge/decision-governance-framework"
 to = "/knowledge/decision-governance-framework/index.html"
 status = 200
 
+[[redirects]]
+from = "/knowledge/glossary"
+to = "/knowledge/glossary/index.html"
+status = 200
+
 # React application fallback
 [[redirects]]
 from = "/*"

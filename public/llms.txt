@@ -17,3 +17,5 @@
 - [Delegation of authority in AI-enabled enterprises](https://poddleme.com/knowledge/delegation-of-authority-guide): Delegation of authority specifies who may authorize a decision within defined limits, categories and validity periods.
 - [Human authorization of AI-assisted decisions](https://poddleme.com/knowledge/human-authorization-of-ai-decisions): Human authorization is an explicit decision by an appropriately empowered person to permit a proposed business action after reviewing relevant evidence.
 - [How to implement a decision governance framework](https://poddleme.com/knowledge/decision-governance-framework): A decision governance framework translates organizational policy into repeatable decision ownership, evidence, review and authorization practices.
+
+- [Decision Governance Glossary](https://poddleme.com/knowledge/glossary): Definitions of decision governance terminology.
