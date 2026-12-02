@@ -1007,7 +1007,7 @@ export default function EnterpriseCommercial() {
                     </button>
                   </div>
                 )}
-                <p className="text-xs text-slate-400">Invitations are single-use, email-bound and expire after 7 days. Employees accept from the link in their inbox.</p>
+                <p className="text-xs text-slate-400">Invitations are single-use, email-bound and expire after 7 days. Share the generated link securely with the recipient.</p>
               </div>
             )}
 
@@ -1107,7 +1107,7 @@ export default function EnterpriseCommercial() {
               Send this link to <span className="font-bold">{inviteInfo.email}</span>. It is single-use, bound to that email address,
               and expires in 7 days. It grants membership only — it does not activate any licence.
             </p>
-            <code className="block text-xs bg-white border border-slate-200 rounded p-2 break-all">{window.location.origin}/#join-org/{inviteInfo.token}</code>
+            <code className="block text-xs bg-white border border-slate-200 rounded p-2 break-all">{'https://poddleme.com'}/#join-org/{inviteInfo.token}</code>
             <button
               onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/#join-org/${inviteInfo.token}`); setInviteInfo(null); }}
               className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-600 hover:bg-green-700"
@@ -1116,6 +1116,19 @@ export default function EnterpriseCommercial() {
             </button>
           </div>
         )}
+
+        <section className="rounded-lg border border-blue-200 bg-blue-50 p-4 mb-5 space-y-3">
+          <h4 className="font-bold text-slate-900">Customer invitations</h4>
+          <p className="text-sm text-slate-600">Invite the first customer administrator or an employee to an existing organization. Create a secure link and share it directly with the recipient. Automatic email delivery is not enabled for this platform-admin flow.</p>
+          {orgs.length === 0 ? <p className="text-sm text-slate-600">No organizations available. Provision a customer organization in Accounts first.</p> : <>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <label className="text-xs font-semibold">Organization<select className={inputCls} value={inviteForm?.organization_id ?? ''} onChange={e => setInviteForm(e.target.value ? { organization_id: e.target.value, email: '', role: 'admin' } : null)}><option value="">Select organization</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+              <label className="text-xs font-semibold">Recipient email<input className={inputCls} type="email" disabled={!inviteForm} value={inviteForm?.email ?? ''} onChange={e => setInviteForm(old => old ? {...old,email:e.target.value} : null)} placeholder="admin@company.com"/></label>
+              <label className="text-xs font-semibold">Role<select className={inputCls} disabled={!inviteForm} value={inviteForm?.role ?? 'admin'} onChange={e => setInviteForm(old => old ? {...old,role:e.target.value as 'admin' | 'member'} : null)}><option value="admin">Administrator</option><option value="member">Member</option></select></label>
+            </div>
+            <button onClick={inviteOrgAdmin} disabled={busy !== null || !inviteForm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteForm.email.trim())} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{busy === 'org-invite' ? 'Creating…' : 'Create invitation link'}</button>
+          </>}
+        </section>
 
         {/* Convert enquiries */}
         {convertibleEnquiries.length > 0 && tab === 'accounts' && (
