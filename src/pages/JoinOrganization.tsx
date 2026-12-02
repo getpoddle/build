@@ -37,7 +37,8 @@ export default function JoinOrganization({ token, onNavigate }: JoinOrganization
       });
       const data = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
 
-      if (error || !data) { setStatus('invalid'); return; }
+      if (error) { setStatus('error'); return; }
+      if (!data) { setStatus('invalid'); return; }
       if (new Date(data.expires_at) < new Date()) { setStatus('expired'); return; }
 
       setInvite({
@@ -160,8 +161,8 @@ export default function JoinOrganization({ token, onNavigate }: JoinOrganization
         {(status === 'invalid' || status === 'error') && (
           <>
             <AlertTriangle className="w-8 h-8 mx-auto mb-3" style={{ color: '#dc2626' }} />
-            <h1 className="text-xl font-bold text-slate-900 mb-2">Invalid invite link</h1>
-            <p className="text-sm text-slate-500">This link may have already been used or is incorrect.</p>
+            <h1 className="text-xl font-bold text-slate-900 mb-2">{status === 'error' ? 'Unable to process invitation' : 'Invalid invite link'}</h1>
+            <p className="text-sm text-slate-500">{status === 'error' ? 'Please retry or contact your organization administrator.' : 'This link may have expired, already been used or is incorrect.'}</p>
           </>
         )}
       </div>

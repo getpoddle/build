@@ -1143,7 +1143,7 @@ export default function EnterpriseCommercial() {
             </p>
             <code className="block text-xs bg-white border border-slate-200 rounded p-2 break-all">{'https://poddleme.com'}/#join-org/{inviteInfo.token}</code>
             <button
-              onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/#join-org/${inviteInfo.token}`); setInviteInfo(null); }}
+              onClick={() => { navigator.clipboard.writeText(`https://poddleme.com/#join-org/${inviteInfo.token}`).catch(() => setActionError("Could not copy invitation link.")); }}
               className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-600 hover:bg-green-700"
             >
               <Save className="w-3 h-3" /> Copy invitation link
