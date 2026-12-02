@@ -40,6 +40,14 @@ Deno.serve(async (req: Request) => {
     const p_role = typeof body.role === "string" && ["member", "admin"].includes(body.role) ? body.role : "member";
     const personalMessage = typeof body.message === "string" ? body.message.trim().slice(0, 500) : "";
 
+    // Platform-admin invitation history, excluding secret tokens.
+    if (body.action === "list_customer_invitations") {
+      const { data: allowed, error: checkError } = await supabase.rpc("is_admin");
+      if (checkError || allowed !== true) return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const { data, error } = await createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!).from("organization_invites").select("id, organization_id, invited_email, role, created_at, expires_at, accepted_at, delivery_status").order("created_at", { ascending: false }).limit(200);
+      return new Response(JSON.stringify(error ? { error: "Could not load invitations" } : { invitations: data }), { status: error ? 500 : 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
     if (!Array.isArray(emails) || emails.length === 0) {
       return new Response(JSON.stringify({ error: "Missing required field: emails" }), {
         status: 400,

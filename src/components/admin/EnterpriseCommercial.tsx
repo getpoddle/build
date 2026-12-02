@@ -259,6 +259,17 @@ export default function EnterpriseCommercial() {
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [admins, setAdmins] = useState<AdminOption[]>([]);
 
+  const [invitationHistory, setInvitationHistory] = useState<Array<{id:string;organization_id:string;invited_email:string;role:string;created_at:string;expires_at:string;accepted_at:string|null;delivery_status:string}>>([]);
+  const [historyError, setHistoryError] = useState('');
+  const refreshInvitations = useCallback(async () => {
+    try {
+      const { data, error } = await supabase.functions.invoke('send-workspace-invite', { body: { action: 'list_customer_invitations' } });
+      if (error || !Array.isArray(data?.invitations)) throw new Error('Unavailable');
+      setInvitationHistory(data.invitations);
+      setHistoryError('');
+    } catch { setHistoryError('Could not load invitation history. Refresh to retry.'); }
+  }, []);
+  useEffect(() => { void refreshInvitations(); }, [refreshInvitations]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -357,6 +368,7 @@ export default function EnterpriseCommercial() {
       if (row?.po_invite_token) {
         setInviteInfo({ orgName: row.po_name, email: orgForm.admin_email.trim(), token: row.po_invite_token });
       }
+      await refreshInvitations();
       setSavedKey('org-provisioned');
       setTimeout(() => setSavedKey(null), 4000);
     } catch (e: unknown) {
@@ -384,6 +396,7 @@ export default function EnterpriseCommercial() {
       }
       setInviteForm(null);
       setSavedKey('org-email-sent');
+      await refreshInvitations();
     } catch {
       setActionError('Could not confirm invitation email submission.');
     } finally { setBusy(null); }
@@ -407,6 +420,7 @@ export default function EnterpriseCommercial() {
         setInviteInfo({ orgName: org?.name ?? 'organization', email: row.ou_email, token: row.ou_token });
       }
       await loadAll();
+      await refreshInvitations();
       setSavedKey('org-invited');
       setTimeout(() => setSavedKey(null), 4000);
     } catch (e: unknown) {
@@ -1132,7 +1146,7 @@ export default function EnterpriseCommercial() {
               onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/#join-org/${inviteInfo.token}`); setInviteInfo(null); }}
               className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-600 hover:bg-green-700"
             >
-              <Save className="w-3 h-3" /> Copy link & dismiss
+              <Save className="w-3 h-3" /> Copy invitation link
             </button>
           </div>
         )}
@@ -1150,6 +1164,16 @@ export default function EnterpriseCommercial() {
             <button onClick={inviteOrgAdmin} disabled={busy !== null || !inviteForm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteForm.email.trim())} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{busy === 'org-invite' ? 'Creating…' : 'Create invitation link'}</button>
             <button onClick={sendCustomerInvitation} disabled={busy !== null || !inviteForm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteForm.email.trim())} className="ml-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{busy === 'org-email' ? 'Sending…' : 'Send invitation email'}</button>
           </>}
+        </section>
+
+        <section className="mb-5 rounded-lg border border-slate-200 p-4">
+          <div className="flex items-center justify-between mb-3"><h4 className="font-bold">Invitation history</h4><button onClick={refreshInvitations} className="text-sm text-blue-700">Refresh invitations</button></div>
+          <p className="text-xs text-slate-500 mb-3">Latest 200 invitations. Acceptance is separate from email submission or copying a link.</p>
+          {historyError && <p className="text-sm text-red-700">{historyError}</p>}
+          <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th>Organization</th><th>Recipient</th><th>Role</th><th>Invitation status</th><th>Email status</th><th>Created</th></tr></thead><tbody>
+          {invitationHistory.map(i => <tr key={i.id} className="border-t border-slate-200"><td className="py-2">{orgName(i.organization_id)}</td><td>{i.invited_email}</td><td>{i.role}</td><td>{i.accepted_at ? 'Accepted' : i.delivery_status === 'cancelled' ? 'Revoked' : new Date(i.expires_at).getTime() <= Date.now() ? 'Expired' : 'Pending acceptance'}</td><td>{i.delivery_status === 'sent' ? 'Submitted to provider' : i.delivery_status === 'pending' ? 'Not sent / manual link' : i.delivery_status}</td><td>{new Date(i.created_at).toLocaleDateString()}</td></tr>)}
+          </tbody></table></div>
+          {!historyError && invitationHistory.length === 0 && <p className="text-sm text-slate-500">No invitations loaded.</p>}
         </section>
 
         {/* Convert enquiries */}
