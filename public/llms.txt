@@ -1,0 +1,19 @@
+# Poddle AI
+
+> Enterprise decision governance and AI accountability. AI-assisted deliberation supports human decisions; it does not confer authorization.
+
+## Product
+- [Enterprise](https://poddleme.com/enterprise)
+- [Decision governance](https://poddleme.com/decision-governance)
+- [AI accountability](https://poddleme.com/ai-accountability)
+- [Decision assurance](https://poddleme.com/decision-assurance)
+
+## Knowledge Centre
+- [Knowledge Centre](https://poddleme.com/knowledge)
+- [What is enterprise decision governance?](https://poddleme.com/knowledge/what-is-decision-governance): Decision governance is the system of rules, responsibilities and records that determines how consequential decisions are reviewed, authorized and revisited.
+- [AI governance vs. decision governance](https://poddleme.com/knowledge/ai-governance-vs-decision-governance): AI governance manages the risks and lifecycle of AI systems; decision governance manages the authority, evidence and accountability of consequential decisions, including AI-assisted ones.
+- [How to establish enterprise AI accountability](https://poddleme.com/knowledge/enterprise-ai-accountability): Enterprise AI accountability connects AI-assisted analysis to identifiable human responsibility, evidence and authorization.
+- [Decision audit trails: a practical guide](https://poddleme.com/knowledge/decision-audit-trails): A decision audit trail records relevant events, evidence, versions and approvals so reviewers can understand how a decision was reached.
+- [Delegation of authority in AI-enabled enterprises](https://poddleme.com/knowledge/delegation-of-authority-guide): Delegation of authority specifies who may authorize a decision within defined limits, categories and validity periods.
+- [Human authorization of AI-assisted decisions](https://poddleme.com/knowledge/human-authorization-of-ai-decisions): Human authorization is an explicit decision by an appropriately empowered person to permit a proposed business action after reviewing relevant evidence.
+- [How to implement a decision governance framework](https://poddleme.com/knowledge/decision-governance-framework): A decision governance framework translates organizational policy into repeatable decision ownership, evidence, review and authorization practices.

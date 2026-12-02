@@ -1,10 +1,11 @@
+import { knowledgePaths } from './render-knowledge-page.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { pages } from './enterprise-pages.mjs';
 const root='https://poddleme.com';
 const sitemap=readFileSync('dist/sitemap.xml','utf8');
 const urls=[...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]);
-assert.equal(urls.length,18);
+assert.equal(urls.length,18+knowledgePaths.length);
 assert.equal(new Set(urls).size,urls.length);
 const titles=new Set();
 for(const url of urls){
@@ -18,12 +19,12 @@ for(const url of urls){
  assert(/<meta name="description" content="[^"]+"/.test(html),'Missing description '+url);
  assert(!/name="robots" content="noindex/i.test(html),'Unexpected noindex '+url);
 }
-for(const p of pages){
+for(const p of [...pages,...knowledgePaths.map(slug=>({slug}))]){
  const html=readFileSync('dist/'+p.slug+'/index.html','utf8');
  assert.equal((html.match(/<h1>/g)||[]).length,1);
  assert(!/<script[^>]+type="module"/.test(html));
  assert(html.includes('https://calendly.com/olu-poddleme/30min'));
- assert(html.includes('href="/pricing"'));
+ if (!p.slug.startsWith('knowledge')) assert(html.includes('href="/pricing"'));
  for(const match of html.matchAll(/href="(\/[^"]*)"/g)){
   const path=match[1];
   assert(existsSync('dist'+path)||existsSync('dist'+path+'/index.html'),'Broken internal link '+path);

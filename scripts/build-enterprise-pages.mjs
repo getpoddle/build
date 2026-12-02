@@ -9,3 +9,9 @@ for(const p of pages){
  mkdirSync('dist/'+p.slug,{recursive:true});writeFileSync('dist/'+p.slug+'/index.html',html);
 }
 console.log('Generated '+pages.length+' fully static enterprise landing pages.');
+
+import { knowledgePaths, renderKnowledgePage } from './render-knowledge-page.mjs';
+for(const path of knowledgePaths){
+ assert(sitemap.includes('<loc>https://poddleme.com/'+path+'</loc>'));
+ mkdirSync('dist/'+path,{recursive:true});writeFileSync('dist/'+path+'/index.html',renderKnowledgePage(path));
+}

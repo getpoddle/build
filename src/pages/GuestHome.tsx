@@ -1438,6 +1438,7 @@ function Footer({ onNavigate }: { onNavigate: (p: string) => void }) {
               <button onClick={() => onNavigate('blog')} className="text-sm transition-colors hover:text-white text-left" style={{ color: '#94a3b8' }}>Blog</button>
               <a href="/enterprise" className="text-sm transition-colors hover:text-white" style={{ color: '#94a3b8' }}>Enterprise solutions</a>
               <a href="/decision-governance" className="text-sm transition-colors hover:text-white" style={{ color: '#94a3b8' }}>Decision governance</a>
+                <a href="/knowledge" className="hover:underline">Knowledge Centre</a>
               <a href="/contact" className="text-sm transition-colors hover:text-white" style={{ color: '#94a3b8' }}>Contact Us</a>
               <a {...DEMO_LINK_PROPS} className="text-sm transition-colors hover:text-white" style={{ color: '#94a3b8' }}>Book a Demo</a>
             </div>

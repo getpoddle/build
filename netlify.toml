@@ -113,6 +113,46 @@ from = "/advisory"
 to = "/advisory/index.html"
 status = 200
 
+[[redirects]]
+from = "/knowledge"
+to = "/knowledge/index.html"
+status = 200
+
+[[redirects]]
+from = "/knowledge/what-is-decision-governance"
+to = "/knowledge/what-is-decision-governance/index.html"
+status = 200
+
+[[redirects]]
+from = "/knowledge/ai-governance-vs-decision-governance"
+to = "/knowledge/ai-governance-vs-decision-governance/index.html"
+status = 200
+
+[[redirects]]
+from = "/knowledge/enterprise-ai-accountability"
+to = "/knowledge/enterprise-ai-accountability/index.html"
+status = 200
+
+[[redirects]]
+from = "/knowledge/decision-audit-trails"
+to = "/knowledge/decision-audit-trails/index.html"
+status = 200
+
+[[redirects]]
+from = "/knowledge/delegation-of-authority-guide"
+to = "/knowledge/delegation-of-authority-guide/index.html"
+status = 200
+
+[[redirects]]
+from = "/knowledge/human-authorization-of-ai-decisions"
+to = "/knowledge/human-authorization-of-ai-decisions/index.html"
+status = 200
+
+[[redirects]]
+from = "/knowledge/decision-governance-framework"
+to = "/knowledge/decision-governance-framework/index.html"
+status = 200
+
 # React application fallback
 [[redirects]]
 from = "/*"
