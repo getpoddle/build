@@ -1,3 +1,4 @@
+import { classifyAIReferral } from './aiReferral';
 import posthog from 'posthog-js';
 import { supabase } from './supabase';
 import { parseOwnProfileSensitive } from './profileSensitive';
@@ -38,6 +39,10 @@ export function initPostHog() {
   });
 
   initialized = true;
+  const source = classifyAIReferral(document.referrer);
+  if (source && /^\/(?:$|about\/?$|enterprise\/?$|pricing\/?$|contact\/?$|knowledge(?:\/|$)|research\/?$|decision-[a-z-]+\/?$|ai-[a-z-]+\/?$|human-authorization\/?$|evidence-verification\/?$|delegation-of-authority\/?$|risk-compliance\/?$|finance-decisions\/?$|procurement-decisions\/?$|executive-decisions\/?$)/.test(window.location.pathname)) {
+    posthog.capture('ai_referral_landing', { ai_engine: source, landing_path: window.location.pathname });
+  }
 }
 
 export function isPostHogReady(): boolean {
@@ -45,7 +50,7 @@ export function isPostHogReady(): boolean {
 }
 
 export function phCapture(event: string, properties?: Record<string, unknown>) {
-  if (!isPostHogReady()) return;
+  if (!isPostHogReady() || !hasAnalyticsConsent()) return;
   posthog.capture(event, properties);
 }
 
