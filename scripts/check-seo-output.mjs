@@ -22,7 +22,11 @@ for(const url of urls){
 for(const p of [...pages,...knowledgePaths.map(slug=>({slug}))]){
  const html=readFileSync('dist/'+p.slug+'/index.html','utf8');
  assert.equal((html.match(/<h1>/g)||[]).length,1);
- assert(!/<script[^>]+type="module"/.test(html));
+ const modules=[...html.matchAll(/<script[^>]+type="module"[^>]*>/g)];
+ assert.equal(modules.length,1);
+ assert(modules[0][0].includes('data-public-analytics'));
+ const src=modules[0][0].match(/src="([^"]+)"/)?.[1];
+ assert(src&&existsSync('dist'+src));
  assert(html.includes('https://calendly.com/olu-poddleme/30min'));
  if (pages.some(page=>page.slug===p.slug)) assert(html.includes('href="/pricing"'));
  for(const match of html.matchAll(/href="(\/[^"]*)"/g)){

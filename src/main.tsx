@@ -1,3 +1,4 @@
+import { initPublicAnalytics } from './lib/publicAnalytics';
 import { renderPublicLandingFallback } from './lib/publicLandingFallback';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,7 +16,7 @@ import { queryClient } from './lib/queryClient';
 // so initial render is not blocked by Sentry/PostHog network calls.
 window.addEventListener('load', () => {
   initSentry();
-  initPostHog();
+  if (!staticLanding) initPostHog();
 });
 
 // After a new deploy, a browser tab that's already open may try to fetch an
@@ -58,7 +59,9 @@ window.addEventListener('unhandledrejection', (event) => {
   logGlobalError('unhandledrejection', msg, stack);
 });
 
-if (!renderPublicLandingFallback()) {
+const staticLanding = renderPublicLandingFallback();
+if (staticLanding) initPublicAnalytics();
+if (!staticLanding) {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

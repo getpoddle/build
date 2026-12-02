@@ -9,8 +9,10 @@ export default defineConfig({
   },
   build: {
     target: 'es2020',
+    manifest: true,
     sourcemap: false,
     rollupOptions: {
+      input: { main: 'index.html', publicAnalytics: 'src/lib/publicAnalytics.ts' },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
