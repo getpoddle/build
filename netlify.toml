@@ -98,6 +98,21 @@ from = "/enterprise"
 to = "/enterprise/index.html"
 status = 200
 
+[[redirects]]
+from = "/about"
+to = "/about/index.html"
+status = 200
+
+[[redirects]]
+from = "/team"
+to = "/team/index.html"
+status = 200
+
+[[redirects]]
+from = "/advisory"
+to = "/advisory/index.html"
+status = 200
+
 # React application fallback
 [[redirects]]
 from = "/*"

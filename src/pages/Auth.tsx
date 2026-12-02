@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { Mail, Lock, ArrowLeft, Eye, EyeOff, Calendar, Building2, UserPlus } from 'lucide-react';
 import PoddleMark from '../components/PoddleMark';
-import { supabase } from '../lib/supabase';
 import { DEMO_LINK_PROPS } from '../lib/demoBooking';
 
 type View = 'signin' | 'forgot' | 'signup';

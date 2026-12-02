@@ -1008,7 +1008,7 @@ const STAGE_PREVIEWS: Record<StageKey, { label: string; component: React.ReactNo
 
 // ─── Workflow section ────────────────────────────────────────────────────────
 
-function WorkflowSection({ onNavigate }: { onNavigate: (p: string) => void }) {
+function WorkflowSection() {
   const [activeStage, setActiveStage] = useState<StageKey>(0);
 
   return (
@@ -1471,7 +1471,7 @@ export default function GuestHome({ onNavigate }: GuestHomeProps) {
       <HeroSection />
       <TrustedBySection />
       <ProblemSection />
-      <WorkflowSection onNavigate={onNavigate} />
+      <WorkflowSection />
       <CapabilitiesSection />
       <UpcomingGovernanceSection />
       <DecisionReplaySection />
