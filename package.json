@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/build-seo.mjs",
+    "build": "vite build && node scripts/build-seo.mjs && npm run seo:verify",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "predeploy": "bash scripts/predeploy-verify.sh",
-    "cap:init": "npx cap init Poddle com.poddle.app --web-dir dist"
+    "cap:init": "npx cap init Poddle com.poddle.app --web-dir dist",
+    "seo:verify": "node scripts/check-seo-output.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^8.0.1",
