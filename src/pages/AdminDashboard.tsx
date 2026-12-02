@@ -15,7 +15,9 @@ import EnterpriseEnquiries from '../components/admin/EnterpriseEnquiries';
 import EnterpriseCommercial from '../components/admin/EnterpriseCommercial';
 import ContactEnquiries from '../components/admin/ContactEnquiries';
 
-type AdminView = 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset' | 'enquiries' | 'commercial' | 'contact-enquiries';
+import GrowthIntelligence from '../components/admin/GrowthIntelligence';
+
+type AdminView = 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset' | 'enquiries' | 'commercial' | 'contact-enquiries' | 'growth';
 
 interface UpgradeRequest {
   id: string;
@@ -449,7 +451,7 @@ export default function AdminDashboard() {
     <div className="min-h-screen bg-slate-100">
       <div className="bg-white border-b border-slate-200 sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap gap-3 items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center">
                 <Shield className="w-5 h-5 text-white" />
@@ -461,7 +463,7 @@ export default function AdminDashboard() {
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden">
+              <div className="flex items-center flex-wrap border border-slate-200 rounded-lg overflow-hidden">
                 <button
                   onClick={() => setAdminView('users')}
                   className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors ${
@@ -556,6 +558,10 @@ export default function AdminDashboard() {
                   Contact
                 </button>
                 <button
+                  onClick={() => setAdminView('growth')}
+                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-l border-slate-200 ${adminView === 'growth' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+                ><TrendingUp className="w-4 h-4" /> Growth</button>
+                <button
                   onClick={() => { setAdminView('dataset'); loadDataset(); }}
                   className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
                     adminView === 'dataset'
@@ -602,6 +608,7 @@ export default function AdminDashboard() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        {adminView === 'growth' && <GrowthIntelligence />}
         {adminView === 'domains' && (
           <DomainManagement />
         )}
