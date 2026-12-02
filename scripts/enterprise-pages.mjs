@@ -16,6 +16,10 @@ export const pages = [
       [
         "Preserve accountability",
         "Retain the decision record and approval history for subsequent review."
+      ],
+      [
+        "Decision ownership in Poddle",
+        "Assign domain owners and backup owners by decision category; ownership is distinct from approval authority."
       ]
     ],
     "example": "A proposed supplier contract can be reviewed against evidence, ownership and approval requirements before the organization commits.",
@@ -85,6 +89,10 @@ export const pages = [
       [
         "Revisit the rationale",
         "Use decision versions and replay to understand how information changed."
+      ],
+      [
+        "Auditable decision records in Poddle",
+        "Review decision events, evidence revisions, decision versions and approval history. Auditability does not itself establish compliance."
       ]
     ],
     "example": "When a commercial commitment is questioned later, reviewers can consult the recorded decision history instead of reconstructing it from scattered messages.",
@@ -108,6 +116,10 @@ export const pages = [
       [
         "Follow obligations",
         "Review overdue obligations and unresolved items as part of governance oversight."
+      ],
+      [
+        "Decision assurance in Poddle",
+        "Distinguish outstanding prerequisites, pending authorization, authorization blockers, overdue obligations, confirmed governance exceptions and unavailable evaluation."
       ]
     ],
     "example": "A proposed investment may have outstanding evidence or authorization requirements that need resolution before approval.",
@@ -118,22 +130,18 @@ export const pages = [
     "slug": "delegation-of-authority",
     "title": "Delegation of authority",
     "description": "Align decision authorization with assigned organizational authority.",
-    "intro": "Delegation of authority defines the scope within which a person may authorize a decision. Poddle supports authority grants and checks based on configured decision categories, financial limits, currencies and validity periods.",
+    "intro": "Delegation of authority defines the scope within which a person may authorize a decision. Poddle has developed configurable institutional authority grants; this capability is not enabled in the current release configuration.",
     "sections": [
       [
         "Define authority",
-        "Configure grants within the organization's delegation policy."
+        "The developed grant model includes decision categories, financial ceilings, currencies and validity periods."
       ],
       [
-        "Evaluate scope",
-        "Check whether relevant authority covers the proposed commitment."
-      ],
-      [
-        "Review authorization",
-        "Make authority requirements visible during decision submission and approval."
+        "Availability",
+        "Institutional authority enforcement is not enabled in the current release configuration. Confirm availability before relying on it."
       ]
     ],
-    "example": "A proposed capital expenditure can be assessed against the applicable authority grant rather than relying solely on job title.",
+    "example": "An illustrative future enabled workflow could evaluate a capital expenditure against a configured authority grant.",
     "q": "Does the platform define our authority policy?",
     "a": "No. Organizations define their own authority rules and remain responsible for their appropriateness."
   },
@@ -154,6 +162,10 @@ export const pages = [
       [
         "Preserve context",
         "Keep evidence associated with the decision record and its versions."
+      ],
+      [
+        "Evidence verification in Poddle",
+        "Link supporting files to individual claims, record verification status and retain evidence revisions. Attaching evidence does not verify its factual accuracy."
       ]
     ],
     "example": "A procurement review can reference supplier assessments and commercial documentation alongside the proposed commitment.",
@@ -177,6 +189,10 @@ export const pages = [
       [
         "Record the outcome",
         "Capture approval or rejection in the decision history."
+      ],
+      [
+        "Human authorization in Poddle",
+        "Submit decision records for designated human review, track approval cycles, and record approval or rejection. Eligibility and configured governance requirements determine authorization."
       ]
     ],
     "example": "An AI-assisted vendor recommendation can be reviewed by designated approvers before the organization authorizes a commitment.",
@@ -200,6 +216,14 @@ export const pages = [
       [
         "Maintain institutional records",
         "Review decision trails, evidence and governance reports across authorized workspaces."
+      ],
+      [
+        "Decision assurance and exposure",
+        "Distinguish outstanding prerequisites, pending authorization, authorization blockers, overdue obligations, confirmed governance exceptions and unavailable evaluation. Group recorded financial commitments by currency and separate pending, authorized and rejected commitments. Review largest pending commitments and recorded outcome measurements; missing amounts are not estimated."
+      ],
+      [
+        "Institutional authority availability",
+        "Institutional authority grant functionality is developed but not enabled in the current release configuration. It is designed to evaluate decision categories, financial ceilings, currency and validity periods; production enforcement is not confirmed."
       ]
     ],
     "example": "Enterprise teams can evaluate a pilot around a defined decision workflow and assess fit against their governance and security requirements.",
@@ -264,11 +288,15 @@ export const pages = [
       ],
       [
         "Review authority",
-        "Evaluate configured financial ceilings, categories and currencies."
+        "Institutional authority grant checks are developed but not enabled in the current release configuration."
       ],
       [
         "Review exposure",
         "Inspect recorded commitments grouped by currency and authorization status."
+      ],
+      [
+        "Decision exposure in Poddle",
+        "Group recorded financial commitments by currency and separate pending, authorized and rejected commitments. Review largest pending commitments and recorded outcome measurements; missing amounts are not estimated."
       ]
     ],
     "example": "A finance team reviews a proposed capital investment against its authority policy and supporting evidence.",
