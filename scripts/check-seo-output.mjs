@@ -42,3 +42,9 @@ const set=schemas.find(s=>s['@type']==='DefinedTermSet');
 assert(set&&set.hasDefinedTerm.length===18);
 assert.equal(new Set(set.hasDefinedTerm.map(t=>t['@id'])).size,18);
 for(const term of set.hasDefinedTerm) assert(glossary.includes('id="'+term['@id'].split('#')[1]+'"'));
+
+for(const path of ['/',...pages.map(p=>'/'+p.slug),...knowledgePaths.map(p=>'/'+p)]){
+ const html=readFileSync('dist'+(path==='/'?'':path)+'/index.html','utf8');
+ const nodes=[...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].flatMap(m=>{const s=JSON.parse(m[1]);return s['@graph']||[s];});
+ for(const id of ['organization','website','software']) assert.equal(nodes.filter(n=>n['@id']===root+'/#'+id).length,1,'Missing or duplicate identity '+id+' on '+path);
+}

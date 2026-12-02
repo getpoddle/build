@@ -1,3 +1,4 @@
+import { graphFor, organization, website } from './site-identity.mjs';
 import { terms } from './governance-terms.mjs';
 import { articles } from './knowledge-articles.mjs';
 const base='https://poddleme.com';
@@ -10,8 +11,8 @@ export function renderKnowledgePage(path){
  const title=glossary?'Decision Governance Glossary':a?a.title:'Poddle Knowledge Centre';
  const description=glossary?'Definitions of enterprise decision governance, authorization, evidence and AI accountability terminology.':a?a.description:'Practical guides to enterprise decision governance, AI accountability, evidence and human authorization.';
  const url=base+'/'+path;
- const org={'@type':'Organization','@id':base+'/#organization',name:'Poddle AI',url:base};
- const schema={'@context':'https://schema.org','@type':a?'Article':'CollectionPage',headline:title,name:title,description,url,publisher:org,...(a?{author:org,mainEntityOfPage:url}:{})};
+ const org=organization;
+ const schema=graphFor({'@type':a?'Article':'CollectionPage','@id':url+(a?'#article':'#webpage'),headline:title,name:title,description,url,publisher:org,isPartOf:website,...(a?{author:org,mainEntityOfPage:url}:{})});
  const crumbs={'@context':'https://schema.org','@type':'BreadcrumbList',itemListElement:[{ '@type':'ListItem',position:1,name:'Home',item:base+'/'},{'@type':'ListItem',position:2,name:'Knowledge Centre',item:base+'/knowledge'},...((a||glossary)?[{'@type':'ListItem',position:3,name:title,item:url}]:[])]};
  const json=x=>JSON.stringify(x).replace(/</g,'\\u003c');
  const listing=articles.filter(x=>x.slug!==path).map(x=>'<article><h3><a href="/'+x.slug+'">'+esc(x.title)+'</a></h3><p>'+esc(x.description)+'</p></article>').join('');

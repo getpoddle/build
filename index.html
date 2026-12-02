@@ -56,47 +56,10 @@
     <meta name="twitter:site" content="@poddleai" />
 
     <!-- Structured Data - WebApplication -->
-    <script type="application/ld+json">
+    <script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@graph": [
     {
-      "@context": "https://schema.org",
-      "@type": "WebApplication",
-      "name": "Poddle AI",
-      "applicationCategory": "BusinessApplication",
-      "operatingSystem": "Web Browser, iOS, Android",
-      "offers": {
-        "@type": "Offer",
-        "priceSpecification": {
-          "@type": "PriceSpecification",
-          "valueAddedIncludedInPrice": false
-        },
-        "description": "Per-organization enterprise licensing. Contact sales for a quote."
-      },
-      "description": "Poddle AI is Enterprise Decision Governance Infrastructure: intelligent deliberation, policy-driven authorization, auditable evidence, and outcome accountability for consequential decisions.",
-      "url": "https://poddleme.com",
-      "image": "https://poddleme.com/images/logos/poddle-logo%20copy.png",
-      "author": {
-        "@type": "Organization",
-        "name": "Poddle AI"
-      },
-      "featureList": [
-        "Intelligent Deliberation",
-        "Seven-agent War Room",
-        "Decision Policy Engine",
-        "Human Authorization & Multi-approver Workflows",
-        "Decision Ledger & Decision Trail",
-        "Evidence ID & Version Fingerprinting",
-        "Outcome Intelligence & Benefits Realization",
-        "Institutional Intelligence",
-        "Executive Decision Brief & Board Brief Reports",
-        "Organizational Governance Report"
-      ]
-    }
-    </script>
-
-    <!-- Structured Data - Organization -->
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
       "@type": "Organization",
       "name": "Poddle AI",
       "url": "https://poddleme.com",
@@ -110,9 +73,55 @@
         "@type": "ContactPoint",
         "contactType": "Customer Support",
         "email": "support@poddleme.com"
+      },
+      "@id": "https://poddleme.com/#organization",
+      "legalName": "Poddle, Inc."
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://poddleme.com/#website",
+      "url": "https://poddleme.com/",
+      "name": "Poddle AI",
+      "publisher": {
+        "@id": "https://poddleme.com/#organization"
+      }
+    },
+    {
+      "@type": [
+        "SoftwareApplication",
+        "WebApplication"
+      ],
+      "name": "Poddle AI",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Web browser",
+      "description": "Poddle AI is Enterprise Decision Governance Infrastructure: intelligent deliberation, policy-driven authorization, auditable evidence, and outcome accountability for consequential decisions.",
+      "url": "https://poddleme.com",
+      "image": "https://poddleme.com/images/logos/poddle-logo%20copy.png",
+      "author": {
+        "@id": "https://poddleme.com/#organization"
+      },
+      "featureList": [
+        "Intelligent Deliberation",
+        "Seven-agent War Room",
+        "Decision Policy Engine",
+        "Human Authorization & Multi-approver Workflows",
+        "Decision Ledger & Decision Trail",
+        "Evidence ID & Version Fingerprinting",
+        "Outcome Intelligence & Benefits Realization",
+        "Institutional Intelligence",
+        "Executive Decision Brief & Board Brief Reports",
+        "Organizational Governance Report"
+      ],
+      "@id": "https://poddleme.com/#software",
+      "publisher": {
+        "@id": "https://poddleme.com/#organization"
       }
     }
-    </script>
+  ]
+}</script>
+
+    <!-- Structured Data - Organization -->
+    
 
     <!-- Preconnect to Supabase for faster API -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
