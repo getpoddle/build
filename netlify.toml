@@ -1,44 +1,36 @@
 
 [[redirects]]
-from = "/sitemap.xml"
-to = "https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/generate-sitemap"
-status = 200
-force = true
-
-[redirects.headers]
-X-From = "netlify"
-
-[[redirects]]
 from = "/terms"
-to = "/index.html"
+to = "/terms/index.html"
 status = 200
 
 [[redirects]]
 from = "/privacy"
-to = "/index.html"
+to = "/privacy/index.html"
 status = 200
 
 [[redirects]]
 from = "/subprocessors"
-to = "/index.html"
+to = "/subprocessors/index.html"
 status = 200
 
 [[redirects]]
 from = "/pricing"
-to = "/index.html"
+to = "/pricing/index.html"
 status = 200
 
 # Contact Us page (new canonical path)
 [[redirects]]
 from = "/contact"
-to = "/index.html"
+to = "/contact/index.html"
 status = 200
 
 # Legacy contact path — kept working so existing links do not break
 [[redirects]]
 from = "/contact-us"
-to = "/index.html"
-status = 200
+to = "/contact"
+status = 301
+force = true
 
 [[redirects]]
 from = "/slack"
@@ -61,6 +53,51 @@ from = "/teams/capture"
 to = "/index.html"
 status = 200
 
+[[redirects]]
+from = "/decision-governance"
+to = "/decision-governance/index.html"
+status = 200
+
+[[redirects]]
+from = "/ai-accountability"
+to = "/ai-accountability/index.html"
+status = 200
+
+[[redirects]]
+from = "/decision-intelligence"
+to = "/decision-intelligence/index.html"
+status = 200
+
+[[redirects]]
+from = "/decision-trail"
+to = "/decision-trail/index.html"
+status = 200
+
+[[redirects]]
+from = "/decision-assurance"
+to = "/decision-assurance/index.html"
+status = 200
+
+[[redirects]]
+from = "/delegation-of-authority"
+to = "/delegation-of-authority/index.html"
+status = 200
+
+[[redirects]]
+from = "/evidence-verification"
+to = "/evidence-verification/index.html"
+status = 200
+
+[[redirects]]
+from = "/human-authorization"
+to = "/human-authorization/index.html"
+status = 200
+
+[[redirects]]
+from = "/enterprise"
+to = "/enterprise/index.html"
+status = 200
+
 # React application fallback
 [[redirects]]
 from = "/*"
@@ -68,9 +105,11 @@ to = "/index.html"
 status = 200
 
 [build]
-command = "npx vite build"
+command = "npm run build"
 publish = "dist"
 
-[[edge_functions]]
-function = "seo-inject"
-path = "/reasoning/*"
+
+[[headers]]
+for = "/reasoning/*"
+[headers.values]
+X-Robots-Tag = "noindex, nofollow"
