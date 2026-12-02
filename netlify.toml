@@ -193,6 +193,11 @@ from = "/knowledge/decision-automation-vs-human-authorization"
 to = "/knowledge/decision-automation-vs-human-authorization/index.html"
 status = 200
 
+[[redirects]]
+from = "/research"
+to = "/research/index.html"
+status = 200
+
 # React application fallback
 [[redirects]]
 from = "/*"

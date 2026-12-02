@@ -24,7 +24,7 @@ for(const p of [...pages,...knowledgePaths.map(slug=>({slug}))]){
  assert.equal((html.match(/<h1>/g)||[]).length,1);
  assert(!/<script[^>]+type="module"/.test(html));
  assert(html.includes('https://calendly.com/olu-poddleme/30min'));
- if (!p.slug.startsWith('knowledge')) assert(html.includes('href="/pricing"'));
+ if (pages.some(page=>page.slug===p.slug)) assert(html.includes('href="/pricing"'));
  for(const match of html.matchAll(/href="(\/[^"]*)"/g)){
   const path=match[1];
   assert(existsSync('dist'+path)||existsSync('dist'+path+'/index.html'),'Broken internal link '+path);

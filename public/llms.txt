@@ -30,3 +30,6 @@
 ## Buyer guides
 - [How to evaluate enterprise decision governance software](https://poddleme.com/knowledge/decision-governance-software-buyers-guide): A buyer’s guide to evaluating decision records, evidence, human authorization and governance controls.
 - [Decision automation versus human authorization](https://poddleme.com/knowledge/decision-automation-vs-human-authorization): Understand when enterprise decisions can be automated and when accountable human authorization is appropriate.
+
+## Research
+- [Poddle Research](https://poddleme.com/research): Editorial research agenda and existing educational resources.
