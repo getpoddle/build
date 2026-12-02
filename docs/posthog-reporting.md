@@ -1,0 +1,2 @@
+# PostHog reporting
+Set POSTHOG_PERSONAL_API_KEY (query:read, restricted project), POSTHOG_PROJECT_ID (numeric), POSTHOG_API_HOST (https://us.posthog.com or https://eu.posthog.com) in Frankfurt Edge Function secrets. Deploy ai-referral-report with JWT verification. Refresh in Growth Intelligence. Counts are landing events, not unique visits. Never expose the key in VITE variables. Missing configuration is an error, not zero.
