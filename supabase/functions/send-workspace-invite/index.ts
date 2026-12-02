@@ -194,7 +194,7 @@ Deno.serve(async (req: Request) => {
           const emailBody = {
             from: "Poddle <hello@poddleme.com>",
             to: [email],
-            subject: `You've been invited to join ${escapeHtml(organization.name)} on Poddle AI`,
+            subject: `You've been invited to join ${organization.name} on Poddle AI`,
             html: `
               <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 24px; background: #f8fafc;">
                 <div style="background: #fff; border-radius: 16px; padding: 40px; border: 1px solid rgba(15,23,42,0.08); box-shadow: 0 2px 8px rgba(15,23,42,0.04);">
