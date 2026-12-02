@@ -89,7 +89,9 @@ Deno.serve(async (req: Request) => {
         uid: user.id,
       });
 
-      if (!orgRole || !["owner", "admin"].includes(orgRole)) {
+      const { data: platformAdmin, error: adminError } = await supabase.rpc("is_admin");
+      const isPlatformAdmin = !adminError && platformAdmin === true;
+      if (!isPlatformAdmin && (!orgRole || !["owner", "admin"].includes(orgRole))) {
         return new Response(JSON.stringify({ error: "Only organization owners and admins can invite members" }), {
           status: 403,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -98,7 +100,7 @@ Deno.serve(async (req: Request) => {
 
       // Only owners can invite admins (admins invite members). The DB function
       // enforces the same rule — this is the user-facing message.
-      if (p_role === "admin" && orgRole !== "owner") {
+      if (!isPlatformAdmin && p_role === "admin" && orgRole !== "owner") {
         return new Response(JSON.stringify({ error: "Only organization owners can invite admins" }), {
           status: 403,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -131,7 +133,8 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      const inviterName = inviterProfile?.full_name || inviterProfile?.email || "A team member";
+      const escapeHtml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      const inviterName = escapeHtml(isPlatformAdmin ? "Poddle AI" : inviterProfile?.full_name || inviterProfile?.email || "A team member");
 
       const results: { email: string; success: boolean; error?: string }[] = [];
 
@@ -147,7 +150,8 @@ Deno.serve(async (req: Request) => {
               p_role: p_role,
             });
 
-          const inviteRow = Array.isArray(inviteRows) ? inviteRows[0] : inviteRows;
+          const rawRow = Array.isArray(inviteRows) ? inviteRows[0] : inviteRows;
+          const inviteRow = rawRow?.ou_id && rawRow?.ou_token ? { id: rawRow.ou_id, token: rawRow.ou_token } : null;
 
           if (inviteError || !inviteRow) {
             const raw = typeof inviteError === "object" && inviteError !== null && "message" in inviteError
@@ -173,7 +177,7 @@ Deno.serve(async (req: Request) => {
             p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "created", p_details: { email, role: p_role },
           }).catch(() => {});
 
-          const inviteUrl = `${appUrl}/#join-org/${inviteRow.token}`;
+          const inviteUrl = `https://poddleme.com/#join-org/${inviteRow.token}`;
 
           if (!resendKey) {
             await serviceSupabase.from("organization_invites").update({
@@ -190,17 +194,17 @@ Deno.serve(async (req: Request) => {
           const emailBody = {
             from: "Poddle <hello@poddleme.com>",
             to: [email],
-            subject: `You've been invited to join ${organization.name} on Poddle AI`,
+            subject: `You've been invited to join ${escapeHtml(organization.name)} on Poddle AI`,
             html: `
               <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 24px; background: #f8fafc;">
                 <div style="background: #fff; border-radius: 16px; padding: 40px; border: 1px solid rgba(15,23,42,0.08); box-shadow: 0 2px 8px rgba(15,23,42,0.04);">
                   <div style="width: 48px; height: 48px; background: linear-gradient(135deg,#1e3a5f,#0f2040); border-radius: 12px; display: flex; align-items: center; justify-content: center; margin-bottom: 24px;">
                     <span style="color: white; font-size: 20px; font-weight: 900;">P</span>
                   </div>
-                  <h1 style="font-size: 22px; font-weight: 800; color: #0f172a; margin: 0 0 8px;">You've been invited to join ${organization.name} on Poddle AI</h1>
+                  <h1 style="font-size: 22px; font-weight: 800; color: #0f172a; margin: 0 0 8px;">You've been invited to join ${escapeHtml(organization.name)} on Poddle AI</h1>
                   <p style="color: #64748b; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
                     <strong style="color: #0f172a;">${inviterName}</strong> has invited you to join
-                    <strong style="color: #0f172a;">${organization.name}</strong> on Poddle — an AI-powered
+                    <strong style="color: #0f172a;">${escapeHtml(organization.name)}</strong> on Poddle — an AI-powered
                     decision governance platform where teams pressure-test decisions before they commit.
                   </p>
                   ${personalMessage ? `<div style="background: #f1f5f9; border-left: 3px solid #1e3a5f; padding: 12px 16px; margin: 0 0 24px; font-size: 14px; color: #334155; line-height: 1.6;">${personalMessage.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>` : ""}
@@ -208,7 +212,7 @@ Deno.serve(async (req: Request) => {
                     Accept invitation
                   </a>
                   <p style="color: #94a3b8; font-size: 12px; margin: 0 0 8px;">
-                    This invitation is for <strong>${email}</strong> and expires on <strong>${new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</strong>.
+                    This invitation is for <strong>${escapeHtml(email)}</strong> and expires on <strong>${new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</strong>.
                   </p>
                   <p style="color: #94a3b8; font-size: 12px; margin: 0;">
                     If you didn't expect this email, you can safely ignore it — no account will be created without your confirmation. Need help? Contact <a href="mailto:hello@poddleme.com" style="color: #1e3a5f;">hello@poddleme.com</a>.

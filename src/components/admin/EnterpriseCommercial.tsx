@@ -369,6 +369,26 @@ export default function EnterpriseCommercial() {
     }
   }
 
+  async function sendCustomerInvitation() {
+    if (!inviteForm || !inviteForm.email.trim() || busy) return;
+    setBusy('org-email');
+    setActionError(null);
+    setSavedKey(null);
+    try {
+      const { data, error } = await supabase.functions.invoke('send-workspace-invite', {
+        body: { organization_id: inviteForm.organization_id, emails: [inviteForm.email.trim()], role: inviteForm.role },
+      });
+      if (error || !data?.results?.[0]?.success) {
+        setActionError(data?.results?.[0]?.error || 'Could not send invitation. Check the email service and invitation status before retrying.');
+        return;
+      }
+      setInviteForm(null);
+      setSavedKey('org-email-sent');
+    } catch {
+      setActionError('Could not confirm invitation email submission.');
+    } finally { setBusy(null); }
+  }
+
   async function inviteOrgAdmin() {
     if (!inviteForm || !inviteForm.email.trim()) return;
     setBusy('org-invite');
@@ -1119,7 +1139,8 @@ export default function EnterpriseCommercial() {
 
         <section className="rounded-lg border border-blue-200 bg-blue-50 p-4 mb-5 space-y-3">
           <h4 className="font-bold text-slate-900">Customer invitations</h4>
-          <p className="text-sm text-slate-600">Invite the first customer administrator or an employee to an existing organization. Create a secure link and share it directly with the recipient. Automatic email delivery is not enabled for this platform-admin flow.</p>
+          <p className="text-sm text-slate-600">Invite the first customer administrator or an employee to an existing organization. Create a secure link and share it directly with the recipient. Send an invitation by email, or create a secure link for manual sharing.</p>
+          {savedKey === 'org-email-sent' && <p role="status" className="text-sm text-green-700">Invitation accepted by the email service. Inbox delivery is not yet confirmed.</p>}
           {orgs.length === 0 ? <p className="text-sm text-slate-600">No organizations available. Provision a customer organization in Accounts first.</p> : <>
             <div className="grid gap-2 sm:grid-cols-3">
               <label className="text-xs font-semibold">Organization<select className={inputCls} value={inviteForm?.organization_id ?? ''} onChange={e => setInviteForm(e.target.value ? { organization_id: e.target.value, email: '', role: 'admin' } : null)}><option value="">Select organization</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
@@ -1127,6 +1148,7 @@ export default function EnterpriseCommercial() {
               <label className="text-xs font-semibold">Role<select className={inputCls} disabled={!inviteForm} value={inviteForm?.role ?? 'admin'} onChange={e => setInviteForm(old => old ? {...old,role:e.target.value as 'admin' | 'member'} : null)}><option value="admin">Administrator</option><option value="member">Member</option></select></label>
             </div>
             <button onClick={inviteOrgAdmin} disabled={busy !== null || !inviteForm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteForm.email.trim())} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{busy === 'org-invite' ? 'Creating…' : 'Create invitation link'}</button>
+            <button onClick={sendCustomerInvitation} disabled={busy !== null || !inviteForm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteForm.email.trim())} className="ml-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{busy === 'org-email' ? 'Sending…' : 'Send invitation email'}</button>
           </>}
         </section>
 
