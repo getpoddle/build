@@ -1,0 +1,209 @@
+export const pages = [
+  {
+    "slug": "decision-governance",
+    "title": "Enterprise decision governance",
+    "description": "Establish accountability before consequential business decisions are authorized.",
+    "intro": "Decision governance defines who may make a decision, what evidence is required and how authorization is recorded. It connects deliberation to organizational policy rather than treating an AI recommendation as permission to act.",
+    "sections": [
+      [
+        "Define the decision",
+        "Record the proposal, alternatives, assumptions and intended outcomes before review."
+      ],
+      [
+        "Apply governance controls",
+        "Assign ownership and approval responsibilities; evaluate applicable requirements before authorization."
+      ],
+      [
+        "Preserve accountability",
+        "Retain the decision record and approval history for subsequent review."
+      ]
+    ],
+    "example": "A proposed supplier contract can be reviewed against evidence, ownership and approval requirements before the organization commits.",
+    "q": "How does decision governance differ from decision intelligence?",
+    "a": "Decision intelligence helps evaluate options; governance establishes who can authorize a decision and what must be documented."
+  },
+  {
+    "slug": "ai-accountability",
+    "title": "Enterprise AI accountability",
+    "description": "Connect AI-assisted recommendations to accountable human decisions.",
+    "intro": "AI accountability requires organizations to distinguish generated analysis from authorized business commitments. Poddle supports a decision-level record of evidence, deliberation and human review.",
+    "sections": [
+      [
+        "Separate advice from authority",
+        "Use AI agents to surface perspectives without treating their outputs as approvals."
+      ],
+      [
+        "Document the rationale",
+        "Capture assumptions, evidence and competing viewpoints in a decision record."
+      ],
+      [
+        "Identify accountable people",
+        "Assign decision ownership and route decisions through human approval workflows."
+      ]
+    ],
+    "example": "A team evaluating an AI-generated expansion recommendation can document its rationale and seek authorization before committing resources.",
+    "q": "Does Poddle replace AI model governance?",
+    "a": "No. Decision governance complements model evaluation, monitoring and other AI governance controls; it does not replace them."
+  },
+  {
+    "slug": "decision-intelligence",
+    "title": "AI decision intelligence",
+    "description": "Pressure-test consequential decisions with multiple analytical perspectives.",
+    "intro": "Decision intelligence brings structured analysis to uncertain business choices. Poddle's multi-agent War Room helps teams examine competing perspectives before a human makes or authorizes a decision.",
+    "sections": [
+      [
+        "Frame the question",
+        "Define the decision and relevant constraints."
+      ],
+      [
+        "Challenge assumptions",
+        "Consider risk, financial, market, execution and other specialist perspectives."
+      ],
+      [
+        "Connect analysis to review",
+        "Preserve relevant findings as part of the decision record and review process."
+      ]
+    ],
+    "example": "A leadership team evaluating a market entry can compare assumptions and downside scenarios before seeking approval.",
+    "q": "Do AI agents make the final decision?",
+    "a": "No. AI-assisted analysis supports human judgment; authorization remains a human governance responsibility."
+  },
+  {
+    "slug": "decision-trail",
+    "title": "Auditable decision trails",
+    "description": "Understand how a decision evolved, who reviewed it and what was recorded.",
+    "intro": "A decision trail is a chronological record of decision-related events. It supports retrospective review by connecting the decision to its recorded evidence, versions and approval history.",
+    "sections": [
+      [
+        "Record changes",
+        "Maintain a timeline of relevant decision events."
+      ],
+      [
+        "Review authorization history",
+        "Inspect recorded submissions and approvals alongside the decision record."
+      ],
+      [
+        "Revisit the rationale",
+        "Use decision versions and replay to understand how information changed."
+      ]
+    ],
+    "example": "When a commercial commitment is questioned later, reviewers can consult the recorded decision history instead of reconstructing it from scattered messages.",
+    "q": "Is a decision trail the same as a compliance certification?",
+    "a": "No. A decision trail supports auditability but does not by itself establish regulatory compliance."
+  },
+  {
+    "slug": "decision-assurance",
+    "title": "Enterprise decision assurance",
+    "description": "Identify unresolved governance requirements before authorization.",
+    "intro": "Decision assurance makes outstanding prerequisites, authorization blockers and other governance exceptions visible to reviewers. It helps teams distinguish unresolved requirements from completed review.",
+    "sections": [
+      [
+        "Surface prerequisites",
+        "Identify outstanding requirements associated with the decision."
+      ],
+      [
+        "Review blockers",
+        "Distinguish pending authorization from confirmed exceptions or unavailable evaluation."
+      ],
+      [
+        "Follow obligations",
+        "Review overdue obligations and unresolved items as part of governance oversight."
+      ]
+    ],
+    "example": "A proposed investment may have outstanding evidence or authorization requirements that need resolution before approval.",
+    "q": "Does assurance guarantee a good outcome?",
+    "a": "No. It helps assess governance readiness; business outcomes remain uncertain."
+  },
+  {
+    "slug": "delegation-of-authority",
+    "title": "Delegation of authority",
+    "description": "Align decision authorization with assigned organizational authority.",
+    "intro": "Delegation of authority defines the scope within which a person may authorize a decision. Poddle supports authority grants and checks based on configured decision categories, financial limits, currencies and validity periods.",
+    "sections": [
+      [
+        "Define authority",
+        "Configure grants within the organization's delegation policy."
+      ],
+      [
+        "Evaluate scope",
+        "Check whether relevant authority covers the proposed commitment."
+      ],
+      [
+        "Review authorization",
+        "Make authority requirements visible during decision submission and approval."
+      ]
+    ],
+    "example": "A proposed capital expenditure can be assessed against the applicable authority grant rather than relying solely on job title.",
+    "q": "Does the platform define our authority policy?",
+    "a": "No. Organizations define their own authority rules and remain responsible for their appropriateness."
+  },
+  {
+    "slug": "evidence-verification",
+    "title": "Decision evidence management",
+    "description": "Connect consequential decisions to supporting evidence.",
+    "intro": "Evidence management helps reviewers distinguish documented support from unsupported assertions. Poddle connects evidence records and attachments to decisions so reviewers can examine the basis for a proposal.",
+    "sections": [
+      [
+        "Identify evidence",
+        "Record the material supporting a decision and relevant assumptions."
+      ],
+      [
+        "Review supporting material",
+        "Examine attachments and evidence references during review."
+      ],
+      [
+        "Preserve context",
+        "Keep evidence associated with the decision record and its versions."
+      ]
+    ],
+    "example": "A procurement review can reference supplier assessments and commercial documentation alongside the proposed commitment.",
+    "q": "Does evidence verification guarantee factual accuracy?",
+    "a": "No. Evidence records support traceability and review; reviewers must assess accuracy and sufficiency."
+  },
+  {
+    "slug": "human-authorization",
+    "title": "Human authorization of AI-assisted decisions",
+    "description": "Keep approval authority with accountable people.",
+    "intro": "Human authorization separates AI-generated analysis from an organization's permission to commit resources or take action. Poddle supports decision ownership and approval workflows that make this distinction explicit.",
+    "sections": [
+      [
+        "Assign ownership",
+        "Identify the accountable decision owner and relevant reviewers."
+      ],
+      [
+        "Submit for review",
+        "Present the decision record and supporting evidence to authorized approvers."
+      ],
+      [
+        "Record the outcome",
+        "Capture approval or rejection in the decision history."
+      ]
+    ],
+    "example": "An AI-assisted vendor recommendation can be reviewed by designated approvers before the organization authorizes a commitment.",
+    "q": "Can an AI agent approve a decision on behalf of a person?",
+    "a": "The described workflow uses designated human approvers; AI analysis is not a substitute for their authorization."
+  },
+  {
+    "slug": "enterprise",
+    "title": "Poddle Enterprise",
+    "description": "Decision governance infrastructure for organizations.",
+    "intro": "Poddle Enterprise connects AI-assisted deliberation, decision records, evidence, human authorization and governance oversight in an organization-licensed platform.",
+    "sections": [
+      [
+        "Support consequential decisions",
+        "Use structured deliberation and specialist AI perspectives to evaluate business choices."
+      ],
+      [
+        "Establish governance",
+        "Configure ownership, approval workflows and organizational controls."
+      ],
+      [
+        "Maintain institutional records",
+        "Review decision trails, evidence and governance reports across authorized workspaces."
+      ]
+    ],
+    "example": "Enterprise teams can evaluate a pilot around a defined decision workflow and assess fit against their governance and security requirements.",
+    "q": "How is Poddle Enterprise licensed?",
+    "a": "Poddle is licensed per organization under an enterprise agreement. Contact sales for a tailored quote and demonstration."
+  }
+];

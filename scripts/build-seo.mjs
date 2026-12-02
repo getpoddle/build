@@ -72,3 +72,5 @@ for (const [path,title,description] of pages) {
   assert(html.includes('href="'+url+'"'),'Canonical missing: '+path);
 }
 console.log('SEO metadata and sitemap verified for '+pages.length+' public routes.');
+
+await import('./build-enterprise-pages.mjs');
