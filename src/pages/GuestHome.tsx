@@ -640,6 +640,35 @@ function HeroSection() {
 }
 
 
+
+function ProblemSection() {
+  return <section className="py-20 sm:py-24" style={{ background: BG_ALT, borderTop: `1px solid ${BORDER_SOFT}` }}>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid md:grid-cols-2 gap-10 items-center">
+      <div><p className="text-xs font-bold tracking-[0.16em] uppercase mb-4" style={{ color: BLUE }}>The problem</p><h2 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight" style={{ color: INK }}>Intelligence alone is not accountability.</h2></div>
+      <div><p className="text-base leading-8" style={{ color: SLATE }}>Organizations have more intelligence than ever — yet consequential decisions still fail the same tests. Who owns the decision? What evidence supports it? Which policies apply? Who authorized it? And did it deliver what it promised?</p><p className="font-semibold mt-4" style={{ color: BLUE }}>Poddle AI closes that gap — turning intelligence into governed, authorized, accountable decisions.</p></div>
+    </div>
+  </section>;
+}
+
+function DecisionReplaySection() {
+  const [view, setView] = useState<'then' | 'now'>('then');
+  return <section id="decision-replay" className="py-20 sm:py-28" style={{ background: WHITE }}>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-2 gap-12 items-center">
+      <div><p className="text-xs font-bold tracking-[0.16em] uppercase mb-4" style={{ color: BLUE }}>Decision replay</p><h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-5" style={{ color: INK }}>Know what you knew. See what changed.</h2><p className="text-base leading-8 mb-5" style={{ color: SLATE }}>Preserve the evidence, assumptions, rationale and approvals associated with a decision at a point in time. Revisit the record when new information becomes available without rewriting history.</p><p className="text-sm" style={{ color: SLATE_MID }}>Illustrative comparison; real records and snapshots remain in your workspace.</p></div>
+      <div className="rounded-2xl p-6 sm:p-8" style={{ border: `1px solid ${BORDER}`, boxShadow: '0 18px 55px rgba(15,23,42,0.07)' }}>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6"><span className="text-sm font-bold" style={{ color: INK }}>Market expansion · DEC-024</span><span className="text-xs px-3 py-1 rounded-full" style={{ color: C.blue, background: C.blueBg }}>Illustrative record</span></div>
+        <div className="grid grid-cols-2 gap-2 mb-6" role="group" aria-label="Compare decision snapshots"><button aria-pressed={view === 'then'} onClick={() => setView('then')} className="rounded-lg px-3 py-3 text-sm font-semibold" style={{ background: view === 'then' ? BLUE : BG_ALT, color: view === 'then' ? WHITE : SLATE }}>At approval</button><button aria-pressed={view === 'now'} onClick={() => setView('now')} className="rounded-lg px-3 py-3 text-sm font-semibold" style={{ background: view === 'now' ? BLUE : BG_ALT, color: view === 'now' ? WHITE : SLATE }}>After new evidence</button></div>
+        <div className="rounded-xl p-5" style={{ background: BG_ALT, border: `1px solid ${BORDER_SOFT}` }}>
+          <p className="text-xs uppercase font-bold tracking-wider mb-3" style={{ color: SLATE_MID }}>{view === 'then' ? 'Original decision context' : 'Subsequent review context'}</p>
+          <h3 className="font-bold text-lg mb-3" style={{ color: INK }}>{view === 'then' ? 'Proceed with a limited pilot' : 'Reassess the expansion assumptions'}</h3>
+          <div className="space-y-3 text-sm" style={{ color: SLATE }}><p><strong>Evidence:</strong> {view === 'then' ? 'Market demand study and preliminary cost model' : 'Updated operating cost estimates and pilot feedback'}</p><p><strong>Uncertainty:</strong> {view === 'then' ? 'Revenue growth remains an assumption' : 'New evidence changes the projected payback period'}</p><p><strong>Record:</strong> {view === 'then' ? 'Original rationale and approvals preserved' : 'New review linked to the original snapshot'}</p></div>
+        </div>
+        <p className="text-xs mt-4" style={{ color: SLATE_MID }}>Historical context is preserved; new findings do not silently replace earlier reasoning.</p>
+      </div>
+    </div>
+  </section>;
+}
+
 // ─── Workflow stage previews ───────────────────────────────────────────────
 
 type StageKey = 0 | 1 | 2 | 3 | 4 | 5;
