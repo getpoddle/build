@@ -1,3 +1,4 @@
+import { capabilities } from './product-capabilities.mjs';
 export const identity = [
   {
     "@type": "Organization",
@@ -58,6 +59,8 @@ export const identity = [
     }
   }
 ];
+identity[2].featureList = [...new Set([...identity[2].featureList, ...capabilities.filter(c=>c.availability==='implemented_in_source').map(c=>c.name)])];
+identity[2].mainEntityOfPage = {'@id':'https://poddleme.com/enterprise#webpage'};
 export const organization = {'@id':identity[0]['@id']};
 export const website = {'@id':identity[1]['@id']};
 export const software = {'@id':identity[2]['@id']};

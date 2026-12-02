@@ -54,3 +54,13 @@ const full=readFileSync('dist/llms-full.txt','utf8');
 assert.equal(facts.website,root);
 for(const p of facts.publicResources){assert(urls.includes(p.url));assert(full.includes('Source: '+p.url));}
 assert(full.includes('Source: '+root+'/knowledge/glossary'));
+
+for(const c of facts.capabilities){assert(urls.includes(c.source));assert(full.includes(c.description));assert(llms.includes(c.description));}
+const active=facts.capabilities.filter(c=>c.availability==='implemented_in_source');
+for(const path of ['/',...pages.map(p=>'/'+p.slug),...knowledgePaths.map(p=>'/'+p)]){
+ const html=readFileSync('dist'+(path==='/'?'':path)+'/index.html','utf8');
+ const nodes=[...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].flatMap(m=>{const s=JSON.parse(m[1]);return s['@graph']||[s];});
+ const app=nodes.find(n=>n['@id']===root+'/#software');
+ for(const c of active) assert(app.featureList.includes(c.name),'Missing capability '+c.name+' on '+path);
+ for(const c of facts.capabilities.filter(c=>c.availability!=='implemented_in_source')) assert(!app.featureList.includes(c.name),'Unavailable capability advertised: '+c.name);
+}

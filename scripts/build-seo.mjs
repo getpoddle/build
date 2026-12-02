@@ -1,3 +1,4 @@
+import { graphFor } from './site-identity.mjs';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -62,6 +63,10 @@ for (const [path,title,description] of pages) {
     const pattern=new RegExp('(<meta '+attr+'="'+name+'" content=")[^"]*(")');
     assert(pattern.test(html),'Missing metadata: '+key);
     html=html.replace(pattern,(_,a,b)=>a+escape(value)+b);
+  }
+  if(path==='/') {
+    html=html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g,'');
+    html=html.replace('</head>',()=>'<script type="application/ld+json">'+JSON.stringify(graphFor()).replace(/</g,'\\u003c')+'</script></head>');
   }
   if(path!=='/') {
     html=html.replace(/<noscript>[\s\S]*?<\/noscript>/gi,()=>'<noscript><main><h1>'+escape(title)+'</h1><p>'+escape(description)+'</p><p>Enable JavaScript to view the full page.</p><a href="/">Home</a> · <a href="/contact">Contact</a></main></noscript>');
