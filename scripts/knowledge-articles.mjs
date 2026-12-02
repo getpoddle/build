@@ -201,7 +201,7 @@ export const articles = [
   },
   {
     "slug": "knowledge/human-authorization-of-ai-decisions",
-    "title": "Human authorization of AI-assisted decisions",
+    "title": "How human authorization of AI-assisted decisions works",
     "description": "Human authorization is an explicit decision by an appropriately empowered person to permit a proposed business action after reviewing relevant evidence.",
     "related": "human-authorization",
     "sections": [
