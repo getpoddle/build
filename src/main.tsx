@@ -1,3 +1,4 @@
+import { renderPublicLandingFallback } from './lib/publicLandingFallback';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
@@ -57,6 +58,7 @@ window.addEventListener('unhandledrejection', (event) => {
   logGlobalError('unhandledrejection', msg, stack);
 });
 
+if (!renderPublicLandingFallback()) {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
@@ -68,6 +70,7 @@ createRoot(document.getElementById('root')!).render(
 );
 
 initCapacitor();
+}
 
 if (!isNative && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
