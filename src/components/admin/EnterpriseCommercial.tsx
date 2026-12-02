@@ -261,6 +261,21 @@ export default function EnterpriseCommercial() {
 
   const [invitationHistory, setInvitationHistory] = useState<Array<{id:string;organization_id:string;invited_email:string;role:string;created_at:string;expires_at:string;accepted_at:string|null;delivery_status:string}>>([]);
   const [historyError, setHistoryError] = useState('');
+  const [revoking, setRevoking] = useState<string | null>(null);
+  const [showRevoked, setShowRevoked] = useState(false);
+  const formatInviteTime = (value: string | null) => value ? new Date(value).toLocaleString(undefined, {year:'numeric',month:'short',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'short'}) : '—';
+  async function revokeInvitation(id: string) {
+    if (!window.confirm('Revoke this invitation? Its link will stop working. The audit record will be retained.')) return;
+    setRevoking(id);
+    try {
+      const {data,error} = await supabase.functions.invoke('send-workspace-invite',{body:{action:'revoke_customer_invitation',invitation_id:id}});
+      if (error || data?.success !== true) throw new Error('Revocation failed');
+      setInviteInfo(null);
+      await refreshInvitations();
+    } catch { setHistoryError('Could not revoke invitation. Refresh and retry.'); }
+    finally { setRevoking(null); }
+  }
+
   const refreshInvitations = useCallback(async () => {
     try {
       const { data, error } = await supabase.functions.invoke('send-workspace-invite', { body: { action: 'list_customer_invitations' } });
@@ -1168,10 +1183,10 @@ export default function EnterpriseCommercial() {
 
         <section className="mb-5 rounded-lg border border-slate-200 p-4">
           <div className="flex items-center justify-between mb-3"><h4 className="font-bold">Invitation history</h4><button onClick={refreshInvitations} className="text-sm text-blue-700">Refresh invitations</button></div>
-          <p className="text-xs text-slate-500 mb-3">Latest 200 invitations. Acceptance is separate from email submission or copying a link.</p>
+          <p className="text-xs text-slate-500 mb-3">Latest 200 invitations. Acceptance is separate from email submission or copying a link.</p><label className="text-xs"><input type="checkbox" checked={showRevoked} onChange={event => setShowRevoked(event.target.checked)} /> Show revoked invitations</label>
           {historyError && <p className="text-sm text-red-700">{historyError}</p>}
-          <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th>Organization</th><th>Recipient</th><th>Role</th><th>Invitation status</th><th>Email status</th><th>Created</th></tr></thead><tbody>
-          {invitationHistory.map(i => <tr key={i.id} className="border-t border-slate-200"><td className="py-2">{orgName(i.organization_id)}</td><td>{i.invited_email}</td><td>{i.role}</td><td>{i.accepted_at ? 'Accepted' : i.delivery_status === 'cancelled' ? 'Revoked' : new Date(i.expires_at).getTime() <= Date.now() ? 'Expired' : 'Pending acceptance'}</td><td>{i.delivery_status === 'sent' ? 'Submitted to provider' : i.delivery_status === 'pending' ? 'Not sent / manual link' : i.delivery_status}</td><td>{new Date(i.created_at).toLocaleDateString()}</td></tr>)}
+          <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th>Organization</th><th>Recipient</th><th>Role</th><th>Invitation status</th><th>Email status</th><th>Created at</th><th>Expires at</th><th>Accepted at</th><th>Actions</th></tr></thead><tbody>
+          {invitationHistory.filter(i => showRevoked || i.delivery_status !== "cancelled").map(i => <tr key={i.id} className="border-t border-slate-200"><td className="py-2">{orgName(i.organization_id)}</td><td>{i.invited_email}</td><td>{i.role}</td><td>{i.accepted_at ? 'Accepted' : i.delivery_status === 'cancelled' ? 'Revoked' : new Date(i.expires_at).getTime() <= Date.now() ? 'Expired' : 'Pending acceptance'}</td><td>{i.delivery_status === 'sent' ? 'Submitted to provider' : i.delivery_status === 'pending' ? 'Not sent / manual link' : i.delivery_status}</td><td>{formatInviteTime(i.created_at)}</td><td>{formatInviteTime(i.expires_at)}</td><td>{formatInviteTime(i.accepted_at)}</td><td>{!i.accepted_at && i.delivery_status !== "cancelled" && <button disabled={revoking !== null} onClick={() => revokeInvitation(i.id)} className="text-red-700 text-xs font-semibold disabled:opacity-50">{revoking === i.id ? "Revoking…" : "Revoke"}</button>}</td></tr>)}
           </tbody></table></div>
           {!historyError && invitationHistory.length === 0 && <p className="text-sm text-slate-500">No invitations loaded.</p>}
         </section>

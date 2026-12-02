@@ -40,6 +40,14 @@ Deno.serve(async (req: Request) => {
     const p_role = typeof body.role === "string" && ["member", "admin"].includes(body.role) ? body.role : "member";
     const personalMessage = typeof body.message === "string" ? body.message.trim().slice(0, 500) : "";
 
+    if (body.action === "revoke_customer_invitation") {
+      const { data: allowed, error: checkError } = await supabase.rpc("is_admin");
+      if (checkError || allowed !== true) return new Response(JSON.stringify({error:"Forbidden"}), {status:403,headers:{...corsHeaders,"Content-Type":"application/json"}});
+      if (req.method !== "POST" || typeof body.invitation_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.invitation_id)) return new Response(JSON.stringify({error:"Invalid request"}), {status:400,headers:{...corsHeaders,"Content-Type":"application/json"}});
+      const {data,error} = await supabase.rpc("revoke_customer_invitation", {p_invitation_id:body.invitation_id});
+      return new Response(JSON.stringify({success:!error && data === true}), {status:error || data !== true ? 409 : 200,headers:{...corsHeaders,"Content-Type":"application/json"}});
+    }
+
     // Platform-admin invitation history, excluding secret tokens.
     if (body.action === "list_customer_invitations") {
       const { data: allowed, error: checkError } = await supabase.rpc("is_admin");
