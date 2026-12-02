@@ -26,3 +26,7 @@
 - [Decision governance for finance and capital allocation](https://poddleme.com/finance-decisions): Review financial commitments, delegated authority and decision exposure.
 - [Decision governance for enterprise procurement](https://poddleme.com/procurement-decisions): Connect supplier selection and commercial commitments to evidence and human authorization.
 - [Strategic decision governance for executive teams](https://poddleme.com/executive-decisions): Pressure-test strategic proposals and retain accountable executive decision records.
+
+## Buyer guides
+- [How to evaluate enterprise decision governance software](https://poddleme.com/knowledge/decision-governance-software-buyers-guide): A buyer’s guide to evaluating decision records, evidence, human authorization and governance controls.
+- [Decision automation versus human authorization](https://poddleme.com/knowledge/decision-automation-vs-human-authorization): Understand when enterprise decisions can be automated and when accountable human authorization is appropriate.

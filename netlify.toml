@@ -183,6 +183,16 @@ from = "/executive-decisions"
 to = "/executive-decisions/index.html"
 status = 200
 
+[[redirects]]
+from = "/knowledge/decision-governance-software-buyers-guide"
+to = "/knowledge/decision-governance-software-buyers-guide/index.html"
+status = 200
+
+[[redirects]]
+from = "/knowledge/decision-automation-vs-human-authorization"
+to = "/knowledge/decision-automation-vs-human-authorization/index.html"
+status = 200
+
 # React application fallback
 [[redirects]]
 from = "/*"

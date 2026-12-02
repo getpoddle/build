@@ -278,5 +278,61 @@ export const articles = [
         "Use retrospective reviews to identify recurring gaps in evidence or authority. Change policy deliberately, communicate revisions and retain the version that applied to each decision. Do not infer causation from a small number of favorable outcomes."
       ]
     ]
+  },
+  {
+    "slug": "knowledge/decision-governance-software-buyers-guide",
+    "title": "How to evaluate enterprise decision governance software",
+    "description": "A buyer’s guide to evaluating decision records, evidence, human authorization and governance controls.",
+    "related": "enterprise",
+    "sections": [
+      [
+        "Start with the decision",
+        "Identify the business commitments that require oversight, the people who own them and the policies that apply. Distinguish oversight of an AI system from authorization of a business action."
+      ],
+      [
+        "Evaluate the record",
+        "Ask vendors to demonstrate version history, evidence references, actor attribution and the ability to reconstruct a completed review."
+      ],
+      [
+        "Test authorization controls",
+        "Use a realistic example involving financial thresholds, expired authority and a changed proposal. Verify how exceptions are handled rather than relying on a feature checklist."
+      ],
+      [
+        "Assess the operating model",
+        "Consider integration needs, access control, data handling, retention and deployment requirements. Obtain evidence for security and compliance claims."
+      ],
+      [
+        "Run a bounded pilot",
+        "Choose one material decision category and measure review time, evidence completeness and authorization exceptions. Agree on acceptance criteria before implementation."
+      ]
+    ]
+  },
+  {
+    "slug": "knowledge/decision-automation-vs-human-authorization",
+    "title": "Decision automation versus human authorization",
+    "description": "Understand when enterprise decisions can be automated and when accountable human authorization is appropriate.",
+    "related": "human-authorization",
+    "sections": [
+      [
+        "Separate the decision from execution",
+        "An analytical recommendation, an authorization and an executed action are distinct events. Systems may support one or more of these stages."
+      ],
+      [
+        "Set autonomy boundaries",
+        "Routine actions may be suitable for automation within approved limits. Material commitments or uncertain cases may require explicit human judgment, depending on organizational policy and applicable law."
+      ],
+      [
+        "Preserve context",
+        "Record the proposal, relevant evidence and applicable rules so human reviewers can understand what they are being asked to authorize."
+      ],
+      [
+        "Test exceptions",
+        "Consider missing evidence, changing assumptions and expired authority. Define when automated processing must stop or escalate."
+      ],
+      [
+        "Evaluate complementary tools",
+        "Decision automation infrastructure and human-led decision governance can address different needs. Assess the actual workflow and integration requirements rather than assuming either replaces the other."
+      ]
+    ]
   }
 ];
