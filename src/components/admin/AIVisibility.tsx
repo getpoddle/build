@@ -1,17 +1,26 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 const engines=['ChatGPT','Claude','Gemini','Perplexity','Copilot'];
 const prompts=['What is enterprise decision governance?','Which platforms support human authorization of AI-assisted decisions?','How can enterprises audit decision evidence?','How does decision governance differ from AI governance?','What tools support delegated decision authority?'];
 const resources=['/robots.txt','/llms.txt','/llms-full.txt','/product-facts.json'];
 type Observation={date:string;engine:string;prompt:string;outcome:string;citation:string;competitors:string;notes:string};
 type Health={path:string;ok:boolean;detail:string};
 const initial=():Observation=>({date:new Date().toISOString().slice(0,10),engine:engines[0],prompt:prompts[0],outcome:'Not mentioned',citation:'',competitors:'',notes:''});
+const storageKey='poddle-ai-visibility-v1';
+type Snapshot={observations:Observation[];manualReferralSessions:Record<string,string>};
+function loadSnapshot():Snapshot {
+ try {const v=JSON.parse(localStorage.getItem(storageKey)||'null');if(v&&Array.isArray(v.observations)&&v.manualReferralSessions&&typeof v.manualReferralSessions==='object')return v;}catch{/* Storage may be unavailable. */}
+ return {observations:[],manualReferralSessions:{}};
+}
 export default function AIVisibility(){
  const [health,setHealth]=useState<Health[]>([]);
  const [busy,setBusy]=useState(false);
  const [checked,setChecked]=useState('');
  const [draft,setDraft]=useState<Observation>(initial);
- const [rows,setRows]=useState<Observation[]>([]);
- const [referrals,setReferrals]=useState<Record<string,string>>({});
+ const [rows,setRows]=useState<Observation[]>(()=>loadSnapshot().observations);
+ const [referrals,setReferrals]=useState<Record<string,string>>(()=>loadSnapshot().manualReferralSessions);
+ const [storageError,setStorageError]=useState(false);
+ useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify({observations:rows,manualReferralSessions:referrals}));setStorageError(false);}catch{setStorageError(true);}},[rows,referrals]);
+ const months=[...new Set(rows.map(r=>r.date.slice(0,7)))].sort();
  const check=async()=>{setBusy(true);try{const results=await Promise.all(resources.map(async path=>{try{const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(15000)});const body=await r.text();const valid=path.endsWith('.json')?JSON.parse(body).website==='https://poddleme.com':path==='/robots.txt'?body.includes('Sitemap: https://poddleme.com/sitemap.xml'):body.startsWith('# Poddle AI');return {path,ok:r.ok&&valid,detail:'HTTP '+r.status+(valid?' · expected content':' · unexpected content')};}catch{return {path,ok:false,detail:'Unavailable or invalid response'};}}));setHealth(results);setChecked(new Date().toLocaleString());}finally{setBusy(false);}};
  const mentioned=rows.filter(r=>r.outcome!=='Not mentioned').length;
  const cited=rows.filter(r=>r.outcome==='Cited'||r.outcome==='Recommended with citation').length;
@@ -23,9 +32,11 @@ export default function AIVisibility(){
  return <section className="rounded-xl border bg-white p-5 space-y-5">
  <div><h3 className="text-lg font-semibold">AI Visibility Intelligence</h3><p className="text-sm text-slate-500">GEO health and manually observed search visibility. No automated engine queries or inferred citations.</p></div>
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[['Observed queries',rows.length],['Brand mention rate',rows.length?Math.round(100*mentioned/rows.length)+'%':'Unavailable'],['Cited responses',cited],['Recommendations',recommended]].map(([label,value])=><div key={label} className="rounded-lg border p-3"><p className="text-sm text-slate-500">{label}</p><p className="text-xl font-bold">{value}</p></div>)}</div>
+ {storageError&&<p role="alert" className="text-sm text-red-700">Browser storage unavailable. Export your observations before leaving.</p>}
+ <div><h4 className="font-semibold">Monthly visibility trends</h4><div className="overflow-auto"><table className="w-full text-sm text-left"><thead><tr>{['Month','Queries','Mention rate','Citation rate','Recommendation rate'].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead><tbody>{months.map(month=>{const group=rows.filter(r=>r.date.startsWith(month));const rate=(n:number)=>Math.round(n*100/group.length)+'%';return <tr key={month} className="border-t"><td className="p-2">{month}</td><td>{group.length}</td><td>{rate(group.filter(r=>r.outcome!=='Not mentioned').length)}</td><td>{rate(group.filter(r=>r.outcome==='Cited'||r.outcome==='Recommended with citation').length)}</td><td>{rate(group.filter(r=>r.outcome.startsWith('Recommended')).length)}</td></tr>;})}</tbody></table></div></div>
  <div><div className="flex flex-wrap justify-between items-center gap-2"><h4 className="font-semibold">Live GEO resource health</h4><button className="rounded-lg border px-3 py-2" disabled={busy} onClick={()=>void check()}>{busy?'Checking…':'Check GEO resources'}</button></div><p className="text-xs text-slate-500">Browser accessibility only; crawler-specific diagnostics require npm run geo:live. {checked&&'Last checked: '+checked}</p>{resources.map(path=>{const h=health.find(r=>r.path===path);return <div key={path} className="flex flex-wrap justify-between border-b py-2 text-sm"><a className="text-blue-700" href={path} target="_blank" rel="noreferrer">{path}</a><span>{h?(h.ok?'Available — ':'Failed — ')+h.detail:'Not checked'}</span></div>;})}</div>
  <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(!draft.date||!draft.prompt.trim()||(needsCitation&&!validCitation()))return;setRows(old=>[...old,{...draft,citation:needsCitation?draft.citation:''}]);setDraft(initial());}}>
- <h4 className="font-semibold">Record an AI search observation</h4><p className="text-xs text-slate-500">Use fresh search-enabled sessions and neutral prompts. Observations are manual and session-only; export before leaving.</p>
+ <h4 className="font-semibold">Record an AI search observation</h4><p className="text-xs text-slate-500">Use fresh search-enabled sessions and neutral prompts. Observations are manual and saved in this browser only. Do not enter confidential information. Export for backup; history is not synchronized across devices.</p>
  <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Date<input required type="date" className="block w-full border rounded p-2" value={draft.date} onChange={e=>field('date',e.target.value)}/></label><label className="text-sm">Engine<select className="block w-full border rounded p-2" value={draft.engine} onChange={e=>field('engine',e.target.value)}>{engines.map(x=><option key={x}>{x}</option>)}</select></label></div>
  <label className="block text-sm">Benchmark question<select className="block w-full border rounded p-2" value={draft.prompt} onChange={e=>field('prompt',e.target.value)}>{prompts.map(x=><option key={x}>{x}</option>)}</select></label>
  <label className="block text-sm">Observed outcome<select className="block w-full border rounded p-2" value={draft.outcome} onChange={e=>field('outcome',e.target.value)}>{['Not mentioned','Mentioned','Cited','Recommended','Recommended with citation'].map(x=><option key={x}>{x}</option>)}</select></label>
@@ -33,6 +44,7 @@ export default function AIVisibility(){
  <label className="block text-sm">Competitors observed<input className="block w-full border rounded p-2" value={draft.competitors} onChange={e=>field('competitors',e.target.value)}/></label><label className="block text-sm">Accuracy and context notes<textarea className="block w-full border rounded p-2" value={draft.notes} onChange={e=>field('notes',e.target.value)}/></label><button type="submit" disabled={needsCitation&&!validCitation()} className="rounded-lg bg-slate-900 text-white px-4 py-2 disabled:opacity-50">Add observation</button></form>
  <div className="overflow-auto"><table className="w-full text-left text-sm"><thead><tr>{['Engine','Question','Observations','Mentions','Citations','Recommendations'].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead><tbody>{engines.flatMap(engine=>prompts.map(prompt=>{const group=rows.filter(r=>r.engine===engine&&r.prompt===prompt);return group.length?<tr key={engine+prompt} className="border-t"><td className="p-2">{engine}</td><td className="p-2">{prompt}</td><td>{group.length}</td><td>{group.filter(r=>r.outcome!=='Not mentioned').length}</td><td>{group.filter(r=>r.outcome.includes('citation')||r.outcome==='Cited').length}</td><td>{group.filter(r=>r.outcome.startsWith('Recommended')).length}</td></tr>:null;}))}</tbody></table>{!rows.length&&<p className="text-sm text-slate-500 py-2">No observations recorded.</p>}</div>
  <div><h4 className="font-semibold">AI referral sessions · last 28 days</h4><p className="text-xs text-slate-500">Manual aggregate analytics input. Blank means unknown, not zero. No new tracking installed.</p><div className="grid gap-2 sm:grid-cols-3">{engines.map(x=><label key={x} className="text-sm">{x}<input type="number" min="0" step="1" className="block w-full border rounded p-2" value={referrals[x]??''} placeholder="Unavailable" onChange={e=>{const v=e.target.value;if(v===''||Number.isSafeInteger(Number(v))&&Number(v)>=0)setReferrals(old=>({...old,[x]:v}));}}/></label>)}</div></div>
+ <div><h4 className="font-semibold">Observation history</h4><div className="overflow-auto"><table className="w-full text-sm text-left"><thead><tr>{['Date','Engine','Question','Outcome','Citation','Competitors','Notes'].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead><tbody>{[...rows].sort((a,b)=>b.date.localeCompare(a.date)).map((r,i)=><tr key={i} className="border-t">{[r.date,r.engine,r.prompt,r.outcome,r.citation,r.competitors,r.notes].map((v,j)=><td key={j} className="p-2 break-words">{v||'—'}</td>)}</tr>)}</tbody></table></div></div>
  <button onClick={exportRows} className="rounded-lg border px-4 py-2">Export visibility snapshot (JSON)</button>
  </section>;
 }
