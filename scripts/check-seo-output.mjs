@@ -35,7 +35,7 @@ assert(existsSync('dist/enterprise-pages.css'));
 console.log('Verified '+urls.length+' public documents, unique titles, canonical URLs, static landing pages and internal links.');
 
 const llms=readFileSync('dist/llms.txt','utf8');
-for(const [,url] of llms.matchAll(/\]\((https:\/\/poddleme\.com\/[^)]+)\)/g)) assert(urls.includes(url),'Unlisted llms.txt URL '+url);
+for(const [,url] of llms.matchAll(/\]\((https:\/\/poddleme\.com\/[^)]+)\)/g)) assert(urls.includes(url)||['/llms-full.txt','/product-facts.json'].some(p=>url===root+p&&existsSync('dist'+p)),'Unlisted llms.txt URL '+url);
 const glossary=readFileSync('dist/knowledge/glossary/index.html','utf8');
 const schemas=[...glossary.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m=>JSON.parse(m[1]));
 const set=schemas.find(s=>s['@type']==='DefinedTermSet');
@@ -48,3 +48,9 @@ for(const path of ['/',...pages.map(p=>'/'+p.slug),...knowledgePaths.map(p=>'/'+
  const nodes=[...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].flatMap(m=>{const s=JSON.parse(m[1]);return s['@graph']||[s];});
  for(const id of ['organization','website','software']) assert.equal(nodes.filter(n=>n['@id']===root+'/#'+id).length,1,'Missing or duplicate identity '+id+' on '+path);
 }
+
+const facts=JSON.parse(readFileSync('dist/product-facts.json','utf8'));
+const full=readFileSync('dist/llms-full.txt','utf8');
+assert.equal(facts.website,root);
+for(const p of facts.publicResources){assert(urls.includes(p.url));assert(full.includes('Source: '+p.url));}
+assert(full.includes('Source: '+root+'/knowledge/glossary'));

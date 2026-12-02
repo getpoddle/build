@@ -74,3 +74,5 @@ for (const [path,title,description] of pages) {
 console.log('SEO metadata and sitemap verified for '+pages.length+' public routes.');
 
 await import('./build-enterprise-pages.mjs');
+
+await import('./build-geo.mjs');

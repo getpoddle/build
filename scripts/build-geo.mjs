@@ -1,0 +1,12 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { pages } from './enterprise-pages.mjs';
+import { articles } from './knowledge-articles.mjs';
+import { terms } from './governance-terms.mjs';
+const root='https://poddleme.com';
+const url=slug=>root+'/'+slug;
+const facts={name:'Poddle AI',legalName:'Poddle, Inc.',website:root,category:'Enterprise decision governance and AI accountability',description:'AI-assisted deliberation, evidence management, decision ownership, human authorization and auditable decision records for consequential private-sector enterprise decisions.',licensing:'Custom enterprise licensing; invitation-based access',demo:'https://calendly.com/olu-poddleme/30min',limitations:['AI recommendations do not confer authorization.','Decision governance complements rather than replaces AI model governance.'],publicResources:[...pages,...articles].map(p=>({title:p.title,url:url(p.slug)}))};
+writeFileSync('dist/product-facts.json',JSON.stringify(facts,null,2)+'\n');
+const full=['# Poddle AI — public reference text',facts.description,'Public editorial content, not independent validation or customer evidence. Examples are illustrative.',...pages.map(p=>['## '+p.title,'Source: '+url(p.slug),p.description,p.intro,...p.sections.map(([h,t])=>'### '+h+'\n'+t),'Illustrative example: '+p.example,'### '+p.q,p.a].join('\n\n')),...articles.map(a=>['## '+a.title,'Source: '+url(a.slug),a.description,...a.sections.map(([h,t])=>'### '+h+'\n'+t)].join('\n\n')),'## Glossary','Source: '+url('knowledge/glossary'),...terms.map(([n,d])=>'- '+n+': '+d),'## Research','Research agenda: '+url('research')+' — working papers are subject to editorial approval.'].join('\n\n');
+writeFileSync('dist/llms-full.txt',full+'\n');
+const index=readFileSync('dist/llms.txt','utf8');
+writeFileSync('dist/llms.txt',index+'\n## Machine-readable resources\n- [Full public reference text]('+url('llms-full.txt')+')\n- [Product fact sheet]('+url('product-facts.json')+')\n');
