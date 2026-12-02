@@ -103,8 +103,8 @@ describe('Enterprise customer engagement journeys', () => {
     it('/contact is a routed page with a Netlify redirect and legacy path preserved', () => {
       expect(read('src/App.tsx')).toContain("pathname === '/contact-us' || pathname === '/contact'");
       const toml = read('netlify.toml');
-      expect(toml).toMatch(/\[\[redirects\]\]\nfrom = "\/contact"\nto = "\/index\.html"/);
-      expect(toml).toMatch(/from = "\/contact-us"/);
+      expect(toml).toMatch(/\[\[redirects\]\]\nfrom = "\/contact"\nto = "\/contact\/index\.html"\nstatus = 200/);
+      expect(toml).toMatch(/\[\[redirects\]\]\nfrom = "\/contact-us"\nto = "\/contact"\nstatus = 301\nforce = true/);
     });
 
     it('edge function validates all fields, enforces rate limits and spam protection', () => {
