@@ -1,0 +1,17 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const host='poddleme.com';
+const key='a7d4e83b6c912f50d8a34e7c2b965f01';
+const root='https://'+host;
+const keyLocation=root+'/'+key+'.txt';
+const sitemap=readFileSync('public/sitemap.xml','utf8');
+const allowed=new Set([...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]));
+const urlList=[...new Set(process.argv.slice(2))];
+assert(urlList.length,'Supply explicitly changed, published sitemap URLs as arguments.');
+for(const url of urlList){assert(allowed.has(url),'Not a public sitemap URL: '+url);assert.equal(new URL(url).hostname,host);}
+const liveKey=await fetch(keyLocation,{redirect:'error',signal:AbortSignal.timeout(15000)});
+assert(liveKey.ok && (await liveKey.text()).trim()===key,'Deploy and verify the IndexNow key first');
+for(const url of urlList){const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000)});assert(response.ok,'Live page unavailable: '+url);const html=await response.text();assert(html.includes('href="'+url+'"'),'Canonical not verified in live HTML: '+url);}
+const response=await fetch('https://api.indexnow.org/indexnow',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host,key,keyLocation,urlList}),signal:AbortSignal.timeout(15000)});
+assert([200,202].includes(response.status),'IndexNow submission failed: '+response.status);
+console.log('IndexNow accepted '+urlList.length+' notification(s); HTTP '+response.status+'. Indexing is not guaranteed.');

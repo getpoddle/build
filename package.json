@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "predeploy": "bash scripts/predeploy-verify.sh",
     "cap:init": "npx cap init Poddle com.poddle.app --web-dir dist",
-    "seo:verify": "node scripts/check-seo-output.mjs"
+    "seo:verify": "node scripts/check-seo-output.mjs",
+    "seo:notify": "node scripts/submit-indexnow.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^8.0.1",
