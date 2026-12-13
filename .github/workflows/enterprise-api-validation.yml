@@ -24,3 +24,33 @@ jobs:
       - run: deno test supabase/functions/_shared/enterprise-api-contract_test.ts
       - run: deno check --node-modules-dir=auto supabase/functions/enterprise-api-war-room/index.ts supabase/functions/enterprise-api-session/index.ts supabase/functions/enterprise-api-admin-credential/index.ts
       - run: python3 -c "import tomllib; tomllib.load(open('supabase/config.toml','rb'))"
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: enterprise_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: local_test_only
+      PGDATABASE: enterprise_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply isolated prerequisite schema and API migrations
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_fixture.sql
+          for migration in supabase/migrations/20261213*_enterprise_api_*.sql; do
+            psql -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_release_gate.sql
