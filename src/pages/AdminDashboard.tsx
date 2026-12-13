@@ -13,11 +13,12 @@ import DomainManagement from '../components/admin/DomainManagement';
 import BlogAdmin from '../components/admin/BlogAdmin';
 import EnterpriseEnquiries from '../components/admin/EnterpriseEnquiries';
 import EnterpriseCommercial from '../components/admin/EnterpriseCommercial';
+import EnterpriseApi from '../components/admin/EnterpriseApi';
 import ContactEnquiries from '../components/admin/ContactEnquiries';
 
 import GrowthIntelligence from '../components/admin/GrowthIntelligence';
 
-type AdminView = 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset' | 'enquiries' | 'commercial' | 'contact-enquiries' | 'growth';
+type AdminView = 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset' | 'enquiries' | 'commercial' | 'enterprise-api' | 'contact-enquiries' | 'growth';
 
 interface UpgradeRequest {
   id: string;
@@ -535,6 +536,7 @@ export default function AdminDashboard() {
                   <Building2 className="w-4 h-4" />
                   Enquiries
                 </button>
+                <button onClick={() => setAdminView('enterprise-api')} className={`px-3 py-2 text-sm font-medium border-l border-slate-200 ${adminView === 'enterprise-api' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>Enterprise API</button>
                 <button
                   onClick={() => setAdminView('commercial')}
                   className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
@@ -616,6 +618,8 @@ export default function AdminDashboard() {
         {adminView === 'enquiries' && (
           <EnterpriseEnquiries />
         )}
+
+        {adminView === 'enterprise-api' && <EnterpriseApi />}
 
         {adminView === 'commercial' && (
           <EnterpriseCommercial />

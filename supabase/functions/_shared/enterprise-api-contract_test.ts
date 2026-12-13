@@ -1,0 +1,19 @@
+import {parseWarRoomInput,parseWarRoomSynthesis} from "./enterprise-war-room-contract.ts";
+import {reserveEnterpriseRequest} from "./enterprise-api-gateway.ts";
+function assert(ok:unknown){if(!ok)throw Error("Assertion failed");}
+Deno.test("strict input contract",()=>{assert(parseWarRoomInput({question:" test "}).question==="test");for(const value of [{question:""},{question:"x".repeat(4001)},{question:"x",context:"x".repeat(12001)},{question:"x",account_id:"foreign"},null]){let rejected=false;try{parseWarRoomInput(value);}catch{rejected=true;}assert(rejected);}});
+Deno.test("gateway rejects missing credentials and invalid id before RPC",async()=>{let calls=0;const client={rpc:async()=>{calls++;return {data:null,error:null};}};assert((await reserveEnterpriseRequest(client,new Request("https://example.invalid"),"war_room")).http===401);assert((await reserveEnterpriseRequest(client,new Request("https://example.invalid",{headers:{authorization:"Bearer pdl_live_"+"a".repeat(64)}}),"war_room")).http===400);assert(calls===0);});
+Deno.test("gateway hashes credentials and maps reservation outcomes",async()=>{const req=new Request("https://example.invalid",{headers:{authorization:"Bearer pdl_live_"+"a".repeat(64),"idempotency-key":"12345678-1234-1234-1234-123456789abc"}});for(const [status,http] of [["accepted",200],["duplicate",409],["quota_exceeded",429],["rate_limited",429],["unauthorized",401],["unknown",503]] as const){const client={rpc:async(name:string,args:Record<string,unknown>)=>{assert(name==="enterprise_api_reserve_request");assert(typeof args.p_digest==="string"&&/^[a-f0-9]{64}$/.test(args.p_digest));assert(args.p_product==="war_room");return {data:{status,account_id:"a",key_id:"k"},error:null};}};assert((await reserveEnterpriseRequest(client,req,"war_room")).http===http);}});
+
+Deno.test("synthesis accepts structured JSON and fenced JSON, rejects incomplete output",()=>{
+ const valid={executive_summary:"Summary",recommendation:"Review",consensus:[],conflicts:[],blind_spots:[],actions:[]};
+ assert(parseWarRoomSynthesis(JSON.stringify(valid)).recommendation==="Review");
+ assert(parseWarRoomSynthesis("\x60\x60\x60json\n"+JSON.stringify(valid)+"\n\x60\x60\x60").executive_summary==="Summary");
+ for(const bad of ["{}", "not JSON", JSON.stringify({...valid,actions:[1]}),JSON.stringify({...valid,recommendation:" "})]){let rejected=false;try{parseWarRoomSynthesis(bad);}catch{rejected=true;}assert(rejected);}
+});
+
+Deno.test("combined reservation requires atomic session identifier",async()=>{
+ const req=new Request("https://example.invalid",{headers:{authorization:"Bearer pdl_live_"+"a".repeat(64),"idempotency-key":"12345678-1234-1234-1234-123456789abc"}});
+ const client={rpc:async(name:string,args:Record<string,unknown>)=>{assert(name==="enterprise_api_begin_war_room");assert(!("p_product" in args));return {data:{status:"accepted",account_id:"a",key_id:"k",session_id:"s"},error:null};}};
+ assert((await reserveEnterpriseRequest(client,req,"war_room",true)).http===200);
+});
