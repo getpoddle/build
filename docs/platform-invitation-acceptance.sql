@@ -6,6 +6,8 @@ DECLARE
  v_email text;
  v_inv public.platform_invitations%ROWTYPE;
  v_org uuid;
+ v_account uuid;
+ v_licence uuid;
 BEGIN
  IF v_uid IS NULL OR p_token_hash IS NULL OR p_token_hash !~ '^[0-9a-f]{64}$' THEN RAISE EXCEPTION 'Invalid invitation'; END IF;
  SELECT lower(btrim(email)) INTO v_email FROM auth.users WHERE id=v_uid AND email_confirmed_at IS NOT NULL;
@@ -18,8 +20,18 @@ BEGIN
  END IF;
  IF v_inv.revoked_at IS NOT NULL OR v_inv.expires_at<=now() OR v_inv.delivery_status<>'submitted' THEN RAISE EXCEPTION 'Invalid invitation'; END IF;
  IF p_company_name IS NULL OR length(btrim(p_company_name)) NOT BETWEEN 1 AND 120 THEN RAISE EXCEPTION 'Invalid company name'; END IF;
- -- Fail closed until the entitlement provisioning function is implemented and reviewed.
- RAISE EXCEPTION 'Platform invitation provisioning is not enabled';
+ -- Provision all records atomically; activation remains separately controlled.
+ IF NOT EXISTS (SELECT 1 FROM public.admins WHERE id=v_inv.invited_by) THEN RAISE EXCEPTION 'Invitation authorization withdrawn'; END IF;
+ SELECT id INTO STRICT v_org FROM public.create_organization(btrim(p_company_name));
+ INSERT INTO public.enterprise_accounts(legal_company_name,primary_contact_email,organization_id,account_owner,status)
+ VALUES(btrim(p_company_name),v_email,v_org,v_inv.invited_by,'onboarding') RETURNING id INTO v_account;
+ -- Pending activation is intentional: no unapproved capability or quota is granted.
+ INSERT INTO public.enterprise_licences(account_id,organization_id,licence_type,status,authorized_users,max_workspaces,max_departments,ai_session_limit,governance_capabilities,notes)
+ VALUES(v_account,v_org,'demonstration','pending_activation',1,1,1,0,'{}'::jsonb,'Platform invitation: '||v_inv.access_type) RETURNING id INTO v_licence;
+ INSERT INTO public.enterprise_commercial_audit(entity_type,entity_id,account_id,admin_id,action,details)
+ VALUES('licence',v_licence,v_account,v_inv.invited_by,'platform_invitation_provisioned',jsonb_build_object('invitation_id',v_inv.id,'access_type',v_inv.access_type));
+ UPDATE public.platform_invitations SET accepted_at=now(),accepted_by=v_uid,organization_id=v_org WHERE id=v_inv.id;
+ RETURN jsonb_build_object('organization_id',v_org,'licence_id',v_licence,'licence_status','pending_activation','replayed',false);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.accept_platform_invitation(text,text) FROM PUBLIC, anon, authenticated;
