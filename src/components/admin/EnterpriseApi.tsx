@@ -6,7 +6,7 @@ import EnterpriseApiCommercial from './EnterpriseApiCommercial';
 
 type Product = {code:string; enabled:boolean; family:string; display_name:string; runtime_ready:boolean};
 type Credential = {id:string; account_id:string; expires_at:string; revoked_at:string|null};
-type Entitlement = {account_id:string; contract_id:string; product_code:string; enabled:boolean; monthly_limit:number; valid_from:string; valid_until:string};
+type Entitlement = {account_id:string; contract_id:string; product_code:string; enabled:boolean; monthly_limit:number; requests_per_minute:number; valid_from:string; valid_until:string};
 type Snapshot = {products:Product[]; keys:Credential[]; entitlements:Entitlement[]; scopes:{key_id:string; product_code:string}[]; usage:{account_id:string; product_code:string; period_start:string; consumed:number}[]};
 type Account = {id:string; legal_company_name:string; status:string};
 type Contract = {id:string; account_id:string; status:string; start_date:string|null; end_date:string|null};
@@ -21,6 +21,7 @@ export default function EnterpriseApi() {
  const [contract,setContract]=useState('');
  const [product,setProduct]=useState('');
  const [limit,setLimit]=useState('1000');
+ const [rate,setRate]=useState('30');
  const [from,setFrom]=useState('');
  const [until,setUntil]=useState('');
  const [enabled,setEnabled]=useState(false);
@@ -45,7 +46,7 @@ export default function EnterpriseApi() {
  }
  async function rpc(name:string,args:Record<string,unknown>) {const {error}=await supabase.rpc(name,args);if(error)throw error;}
  function selectAccount(id:string){setAccount(id);setContract('');setProduct('');setScopes([]);setRotate(null);setSecret('');setEnabled(false);setFrom('');setUntil('');}
- function edit(e:Entitlement){selectAccount(e.account_id);setContract(e.contract_id);setProduct(e.product_code);setLimit(String(e.monthly_limit));setFrom(localDate(e.valid_from));setUntil(localDate(e.valid_until));setEnabled(e.enabled);}
+ function edit(e:Entitlement){selectAccount(e.account_id);setContract(e.contract_id);setProduct(e.product_code);setLimit(String(e.monthly_limit));setRate(String(e.requests_per_minute??30));setFrom(localDate(e.valid_from));setUntil(localDate(e.valid_until));setEnabled(e.enabled);}
  const eligible=(data?.entitlements||[]).filter(e=>e.account_id===account&&e.enabled&&new Date(e.valid_from)<=new Date()&&new Date(e.valid_until)>new Date()&&data?.products.some(p=>p.code===e.product_code&&p.enabled));
  const name=(id:string)=>accounts.find(a=>a.id===id)?.legal_company_name||id;
  return <section className="space-y-5 rounded-xl bg-white p-6 text-slate-900">
@@ -68,7 +69,12 @@ export default function EnterpriseApi() {
  <label className="block">Valid until (local time)<input required type="datetime-local" className={field} value={until} onChange={e=>setUntil(e.target.value)}/></label>
  <label><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/> Enable entitlement</label>
  <div><button className={button} type="submit">Save entitlement</button></div></fieldset></form>
- {data.entitlements.filter(e=>!account||e.account_id===account).map(e=><div key={e.account_id+e.product_code} className="border-b py-2">{name(e.account_id)} · {e.product_code} · {e.enabled?'Enabled':'Disabled'} · {e.monthly_limit}/month <button disabled={busy} className={button} onClick={()=>edit(e)}>Edit</button></div>)}
+ {data.entitlements.filter(e=>!account||e.account_id===account).map(e=><div key={e.account_id+e.product_code} className="border-b py-2">{name(e.account_id)} · {e.product_code} · {e.enabled?'Enabled':'Disabled'} · {e.monthly_limit}/month · {e.requests_per_minute??30}/minute <button disabled={busy} className={button} onClick={()=>edit(e)}>Edit</button></div>)}
+ <h3 className="font-semibold">Customer rate limit</h3>
+ <form className="space-y-2" onSubmit={e=>{e.preventDefault();const n=Number(rate);if(!Number.isInteger(n)||n<1||n>10000||!account||!product)return;void run(()=>rpc('enterprise_api_admin_set_rate',{p_account:account,p_product:product,p_rate:n}));}}>
+ <p className="text-sm">Select a customer and product above. Changes apply to an existing entitlement.</p>
+ <label className="block">Requests per minute<input className={field} type="number" min="1" max="10000" step="1" required value={rate} onChange={e=>setRate(e.target.value)}/></label>
+ <button className={button} disabled={busy||!data.entitlements.some(e=>e.account_id===account&&e.product_code===product)} type="submit">Save rate limit</button></form>
  <h3 className="font-semibold">Issue or rotate credential</h3>
  <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(secret||!scopes.length||!expiry)return;if(rotate&&!window.confirm('Rotate and immediately revoke the old key?'))return;void run(async()=>{const {data,error}=await supabase.functions.invoke('enterprise-api-admin-credential',{body:{account_id:account,products:scopes,expires_at:new Date(expiry).toISOString(),rotate_key_id:rotate}});if(error||typeof data?.credential!=='string')throw new Error('Issuance failed');setSecret(data.credential);setRotate(null);});}}>
  <fieldset disabled={busy||!account||!!secret} className="space-y-2"><p>{rotate?'Rotating '+rotate:'New credential'}</p>
