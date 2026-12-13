@@ -5,6 +5,7 @@ import FeatureGuide from '../components/FeatureGuide';
 import { useAuth } from '../contexts/AuthContext';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 import { useAssuranceDataset } from '../hooks/useAssurance';
+import { parseOutcomeMetrics, assessMetricAgainstMeasurement, type VersionedMetric } from '../lib/assuranceLogic';
 import { FLAGS } from '../lib/featureFlags';
 import CrossWorkspacePatternCard from '../components/CrossWorkspacePatternCard';
 import { PatternPanel } from './GovernanceDashboardPage';
@@ -128,6 +129,31 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
       [name, row.plan_objective ?? '', ...row.metrics.map(m => m.name)].join(' ').toLowerCase().includes(outcomeSearch.trim().toLowerCase());
   }).sort((a,b) => Number(reviewDue(b))-Number(reviewDue(a)) || (a.review_date ?? '9999').localeCompare(b.review_date ?? '9999'));
 
+  const performance = useQuery({
+    queryKey: ['user', user?.id, 'outcome-performance', workspaces.map(w => w.id).sort()],
+    enabled: !!user && !workspaceLoading && !workspaceError && tab === 'outcomes',
+    queryFn: async () => {
+      const result: { workspaceId: string; metric: VersionedMetric; actual: number | null; measuredAt: string | null; assessment: ReturnType<typeof assessMetricAgainstMeasurement> }[] = [];
+      // Fetch only the latest measurement per authorized metric; no truncated history scan.
+      for (const w of workspaces) {
+        const lifecycle = await supabase.from('decision_lifecycles').select('status,current_version_id').eq('workspace_id',w.id).maybeSingle();
+        if (lifecycle.error) throw lifecycle.error;
+        const l = lifecycle.data;
+        if (!l?.current_version_id || !['approved','owner_signed_off'].includes(l.status)) continue;
+        const version = await supabase.from('decision_versions').select('content').eq('workspace_id',w.id).eq('id',l.current_version_id).single();
+        if (version.error) throw version.error;
+        for (const metric of parseOutcomeMetrics(version.data.content)) {
+          const latest = await supabase.from('decision_outcome_measurements').select('actual_value,actual_text,milestone_completed,measured_at').eq('workspace_id',w.id).eq('version_id',l.current_version_id).filter('metric_snapshot->>metric_id','eq',metric.metric_id).order('measured_at',{ascending:false}).order('recorded_at',{ascending:false}).order('id',{ascending:false}).limit(1).maybeSingle();
+          if (latest.error) throw latest.error;
+          result.push({workspaceId:w.id,metric,actual:latest.data?.actual_value ?? null,measuredAt:latest.data?.measured_at ?? null,assessment:assessMetricAgainstMeasurement(metric,latest.data ?? undefined)});
+        }
+      }
+      return result;
+    },
+  });
+  const assessed = performance.data ?? [];
+  const met = assessed.filter(m=>m.assessment.assessment==='met').length;
+  const missed = assessed.filter(m=>m.assessment.assessment==='below').length;
   const tabButton = (t: Tab, label: string) => (
     <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}
       className="rounded-lg border px-4 py-2 text-sm"
@@ -250,13 +276,16 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
           <section className="space-y-4">
             <div className="rounded-xl border p-5" style={surface}>
               <h2 className="font-semibold text-lg">Outcome Intelligence overview</h2>
-              <p className="text-xs mt-1" style={muted}>Available outcome commitments, review dates and measurement recency across your authorized workspaces. Aggregate outcome scores are not computed — record-level detail and measurement entry live on each Decision Record.</p>
+              <p className="text-xs mt-1" style={muted}>Available outcome commitments, review dates and measurement recency across your authorized workspaces. Performance is assessed against the current authorized decision version. Record-level measurement entry remains on each Decision Record.</p>
             </div>
             {outcomes.isPending && <p style={muted}>Loading outcome commitments…</p>}
             {outcomes.isError && <div className="rounded-xl border p-5" style={surface}><p role="alert">Outcome commitments are unavailable. <button className="underline" onClick={() => void outcomes.refetch()}>Retry</button></p></div>}
             {outcomes.data && outcomes.data.length === 0 && (
               <div className="rounded-xl border p-5" style={surface}><p className="text-sm" style={muted}>No outcome commitments recorded yet. Outcome commitments are defined on a decision record's Outcomes tab while the decision is still a draft: name the success metrics, set targets and schedule the post-implementation review. Authorized decisions then appear here with their review dates and measurement history.</p></div>
             )}
+            {performance.isPending && !workspaceError && <p style={muted}>Loading authorized metric performance…</p>}
+            {performance.isError && <p role="alert">Performance unavailable. <button className="underline" onClick={()=>void performance.refetch()}>Retry</button></p>}
+            {performance.isSuccess && !workspaceError && <div className="rounded-xl border p-5 space-y-3" style={surface}><h3 className="font-semibold">Authorized target performance</h3><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[['Targets met',met],['Targets not met',missed],['Unmeasured',assessed.filter(m=>m.assessment.assessment==='unmeasured').length],['Requires review',assessed.filter(m=>m.assessment.assessment==='review').length]].map(([label,count])=><div key={label}><p className="text-xs" style={muted}>{label}</p><p className="text-2xl font-bold">{count}</p></div>)}</div><p className="text-sm">{met+missed ? Math.round(100*met/(met+missed))+'% of '+(met+missed)+' deterministically assessed metrics meet their target.' : 'No deterministically assessed metrics yet.'}</p><p className="text-xs" style={muted}>Metric-level results, not decision success or causal impact. Measurements are reported, not independently verified. Missing and qualitative results are excluded from the achievement denominator.</p></div>}
             {outcomes.isSuccess && !workspaceError && <><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {[
                 ['Tracked decisions', outcomeRows.length],
@@ -264,7 +293,7 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
                 ['Overdue first reviews', outcomeRows.filter(reviewDue).length],
                 ['Reviewed decisions', outcomeRows.filter(r => r.reviews > 0).length],
               ].map(([label, count]) => <div key={label} className="rounded-xl border p-4" style={surface}><p className="text-xs" style={muted}>{label}</p><p className="text-2xl font-bold mt-1">{count}</p></div>)}
-            </div><div className="flex flex-wrap gap-3"><input aria-label="Search outcomes" placeholder="Search decisions, objectives or metrics" className="rounded-lg border p-3 flex-1 min-w-0" style={surface} value={outcomeSearch} onChange={e=>setOutcomeSearch(e.target.value)}/><select aria-label="Filter outcomes" className="rounded-lg border p-3" style={surface} value={outcomeFilter} onChange={e=>setOutcomeFilter(e.target.value)}><option value="all">All commitments</option><option value="due">Overdue first review</option><option value="unmeasured">No measurements</option><option value="reviewed">Reviewed</option></select><button className="btn-secondary" disabled={outcomes.isFetching} onClick={()=>void outcomes.refetch()}>Refresh</button></div><p role="status" className="text-xs" style={muted}>Showing {outcomeVisible.length} of {outcomeRows.length} tracked decisions. Overdue counts cover approved decisions with a past review date and no recorded review.</p></>}
+            </div><div className="flex flex-wrap gap-3"><input aria-label="Search outcomes" placeholder="Search decisions, objectives or metrics" className="rounded-lg border p-3 flex-1 min-w-0" style={surface} value={outcomeSearch} onChange={e=>setOutcomeSearch(e.target.value)}/><select aria-label="Filter outcomes" className="rounded-lg border p-3" style={surface} value={outcomeFilter} onChange={e=>setOutcomeFilter(e.target.value)}><option value="all">All commitments</option><option value="due">Overdue first review</option><option value="unmeasured">No measurements</option><option value="reviewed">Reviewed</option></select><button className="btn-secondary" disabled={outcomes.isFetching} onClick={()=>{void outcomes.refetch();void performance.refetch();}}>Refresh</button></div><p role="status" className="text-xs" style={muted}>Showing {outcomeVisible.length} of {outcomeRows.length} tracked decisions. Overdue counts cover approved decisions with a past review date and no recorded review.</p></>}
             {outcomes.isSuccess && !workspaceError && outcomeVisible.map(row => (
               <article key={row.workspace_id} className="rounded-xl border p-5 space-y-2" style={surface}>
                 <div className="flex flex-wrap justify-between gap-2">
@@ -287,6 +316,7 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
                     ))}
                   </ul>
                 )}
+                {performance.isSuccess && assessed.filter(m=>m.workspaceId===row.workspace_id).map(m=><div key={m.metric.metric_id} className="border rounded-lg p-3 text-sm" style={surface}><strong>{m.metric.name}</strong><p style={muted}>Target: {m.metric.measurement_type==='target_range' ? (m.metric.target_min ?? '—')+' – '+(m.metric.target_max ?? '—') : m.metric.target_value ?? 'See success criteria'} {m.metric.unit ?? ''} · Actual: {m.actual ?? 'No numeric result'} {m.actual!==null ? m.metric.unit ?? '' : ''}</p><p>{m.assessment.assessment==='met'?'Met':m.assessment.assessment==='below'?'Not met':m.assessment.assessment==='unmeasured'?'Unmeasured':'Requires review'} · {m.assessment.detail}</p></div>)}
                 <button className="btn-secondary mt-1" onClick={() => onNavigate('decision-record', row.workspace_id)}>Open Decision Record</button>
               </article>
             ))}
