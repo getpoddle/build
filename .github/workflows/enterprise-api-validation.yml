@@ -5,6 +5,7 @@ on:
       - 'supabase/functions/**'
       - 'supabase/migrations/**'
       - 'supabase/config.toml'
+      - 'supabase/tests/**'
       - '.github/workflows/enterprise-api-validation.yml'
   workflow_dispatch:
 permissions:
@@ -54,3 +55,4 @@ jobs:
             psql -v ON_ERROR_STOP=1 -f "$migration"
           done
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_release_gate.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_behavior.sql
