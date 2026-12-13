@@ -1,0 +1,26 @@
+name: Enterprise API validation
+on:
+  pull_request:
+    paths:
+      - 'supabase/functions/**'
+      - 'supabase/migrations/**'
+      - 'supabase/config.toml'
+      - '.github/workflows/enterprise-api-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: enterprise-api-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno test supabase/functions/_shared/enterprise-api-contract_test.ts
+      - run: deno check supabase/functions/enterprise-api-war-room/index.ts supabase/functions/enterprise-api-session/index.ts supabase/functions/enterprise-api-admin-credential/index.ts
+      - run: python3 -c "import tomllib; tomllib.load(open('supabase/config.toml','rb'))"
