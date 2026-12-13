@@ -89,7 +89,16 @@ Deno.serve(async (req: Request) => {
           .limit(1),
       ]);
 
-      const hasLiveInvite = !!(wsInviteRes.data?.length || orgInviteRes.data?.length);
+      // Platform registration is gated separately until onboarding is released.
+      let platformAllowed = false;
+      if (Deno.env.get("PLATFORM_INVITATIONS_ENABLED") === "true") {
+        const { data, error } = await supabaseAdmin.from("platform_invitations")
+          .select("id").eq("invited_email", emailLower)
+          .is("accepted_at", null).is("revoked_at", null)
+          .eq("delivery_status", "submitted").gt("expires_at", nowIso).limit(1);
+        platformAllowed = !error && !!data?.length;
+      }
+      const hasLiveInvite = !!(wsInviteRes.data?.length || orgInviteRes.data?.length || platformAllowed);
 
       if (!hasLiveInvite) {
         return new Response(
