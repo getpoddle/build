@@ -36,7 +36,9 @@ const muted = { color: 'var(--app-text-secondary)' };
 
 export default function IntelligencePage({ onNavigate, initialTab }: { onNavigate: (page: string, id?: string) => void; initialTab?: string }) {
   const { user } = useAuth();
-  const { workspaces } = useUserWorkspaces();
+  const { workspaces, loading: workspaceLoading, error: workspaceError } = useUserWorkspaces();
+  const [outcomeSearch, setOutcomeSearch] = useState('');
+  const [outcomeFilter, setOutcomeFilter] = useState('all');
   const [tab, setTab] = useState<Tab>(() => (TAB_IDS.includes(initialTab as Tab) ? (initialTab as Tab) : 'overview'));
   const [days, setDays] = useState('all');
 
@@ -82,9 +84,10 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
   // detail lives on each Decision Record (no org-wide aggregate is invented).
   const outcomes = useQuery({
     queryKey: ['user', user?.id, 'intelligence-outcomes', workspaces.map(w => w.id).join(',')],
-    enabled: !!user && workspaces.length > 0,
+    enabled: !!user && !workspaceLoading && !workspaceError,
     queryFn: async () => {
       const ids = workspaces.map(w => w.id);
+      if (!ids.length) return [] as OutcomeRow[];
       const [plans, metrics, measurements, reviews, lifecycles] = await Promise.all([
         supabase.from('decision_outcome_plans').select('workspace_id, objective, review_date').in('workspace_id', ids),
         supabase.from('decision_outcome_metrics').select('id, workspace_id, name, target_date, is_primary').in('workspace_id', ids),
@@ -104,7 +107,7 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
           const wsMetrics = (metrics.data ?? []).filter(m => m.workspace_id === w.id);
           return {
             workspace_id: w.id,
-            status: statusByWs.get(w.id) ?? 'draft',
+            status: statusByWs.get(w.id) ?? 'not_recorded',
             review_date: plans.data?.find(p => p.workspace_id === w.id)?.review_date ?? null,
             plan_objective: plans.data?.find(p => p.workspace_id === w.id)?.objective ?? null,
             metrics: wsMetrics.map(m => ({ id: m.id, name: m.name, target_date: m.target_date, is_primary: m.is_primary })),
@@ -114,6 +117,16 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
         });
     },
   });
+
+  const outcomeRows = outcomes.data ?? [];
+  const today = new Date();
+  const localDate = [today.getFullYear(), String(today.getMonth()+1).padStart(2,'0'), String(today.getDate()).padStart(2,'0')].join('-');
+  const reviewDue = (row: OutcomeRow) => row.status === 'approved' && !!row.review_date && row.review_date < localDate && row.reviews === 0;
+  const outcomeVisible = outcomeRows.filter(row => {
+    const name = workspaces.find(w => w.id === row.workspace_id)?.name ?? '';
+    return (outcomeFilter === 'all' || (outcomeFilter === 'due' && reviewDue(row)) || (outcomeFilter === 'unmeasured' && !row.latest_measurement_at) || (outcomeFilter === 'reviewed' && row.reviews > 0)) &&
+      [name, row.plan_objective ?? '', ...row.metrics.map(m => m.name)].join(' ').toLowerCase().includes(outcomeSearch.trim().toLowerCase());
+  }).sort((a,b) => Number(reviewDue(b))-Number(reviewDue(a)) || (a.review_date ?? '9999').localeCompare(b.review_date ?? '9999'));
 
   const tabButton = (t: Tab, label: string) => (
     <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}
@@ -164,8 +177,8 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
             </section>
             <section className="rounded-xl border p-5" style={surface}>
               <h2 className="font-semibold text-lg">Outcome commitments</h2>
-              {outcomes.isPending && <p className="mt-3 text-sm" style={muted}>Loading outcome commitments…</p>}
-              {outcomes.isError && <p role="alert" className="mt-3 text-sm">Outcome commitments are unavailable. <button className="underline" onClick={() => void outcomes.refetch()}>Retry</button></p>}
+              {(workspaceLoading || (!workspaceError && outcomes.isPending)) && <p className="mt-3 text-sm" style={muted}>Loading outcome commitments…</p>}
+              {(workspaceError || outcomes.isError) && <p role="alert" className="mt-3 text-sm">Outcome commitments are unavailable. <button className="underline" onClick={() => void outcomes.refetch()}>Retry</button></p>}
               {outcomes.data && <p className="mt-3 text-sm">{outcomes.data.length === 0 ? 'No outcome commitments recorded in your workspaces yet.' : `${outcomes.data.length} decision${outcomes.data.length === 1 ? '' : 's'} with recorded outcome commitments.`}
                 {outcomes.data.length > 0 && <button className="btn-secondary mt-2 block" onClick={() => setTab('outcomes')}>View outcome overview</button>}</p>}
             </section>
@@ -244,7 +257,15 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
             {outcomes.data && outcomes.data.length === 0 && (
               <div className="rounded-xl border p-5" style={surface}><p className="text-sm" style={muted}>No outcome commitments recorded yet. Outcome commitments are defined on a decision record's Outcomes tab while the decision is still a draft: name the success metrics, set targets and schedule the post-implementation review. Authorized decisions then appear here with their review dates and measurement history.</p></div>
             )}
-            {outcomes.data?.map(row => (
+            {outcomes.isSuccess && !workspaceError && <><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                ['Tracked decisions', outcomeRows.length],
+                ['With measurements', outcomeRows.filter(r => r.latest_measurement_at).length],
+                ['Overdue first reviews', outcomeRows.filter(reviewDue).length],
+                ['Reviewed decisions', outcomeRows.filter(r => r.reviews > 0).length],
+              ].map(([label, count]) => <div key={label} className="rounded-xl border p-4" style={surface}><p className="text-xs" style={muted}>{label}</p><p className="text-2xl font-bold mt-1">{count}</p></div>)}
+            </div><div className="flex flex-wrap gap-3"><input aria-label="Search outcomes" placeholder="Search decisions, objectives or metrics" className="rounded-lg border p-3 flex-1 min-w-0" style={surface} value={outcomeSearch} onChange={e=>setOutcomeSearch(e.target.value)}/><select aria-label="Filter outcomes" className="rounded-lg border p-3" style={surface} value={outcomeFilter} onChange={e=>setOutcomeFilter(e.target.value)}><option value="all">All commitments</option><option value="due">Overdue first review</option><option value="unmeasured">No measurements</option><option value="reviewed">Reviewed</option></select><button className="btn-secondary" disabled={outcomes.isFetching} onClick={()=>void outcomes.refetch()}>Refresh</button></div><p role="status" className="text-xs" style={muted}>Showing {outcomeVisible.length} of {outcomeRows.length} tracked decisions. Overdue counts cover approved decisions with a past review date and no recorded review.</p></>}
+            {outcomes.isSuccess && !workspaceError && outcomeVisible.map(row => (
               <article key={row.workspace_id} className="rounded-xl border p-5 space-y-2" style={surface}>
                 <div className="flex flex-wrap justify-between gap-2">
                   <button className="font-semibold text-left break-words underline-offset-2 hover:underline" onClick={() => onNavigate('decision-record', row.workspace_id)}>
@@ -254,7 +275,7 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
                 </div>
                 {row.plan_objective && <p className="text-sm break-words">{row.plan_objective}</p>}
                 <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs" style={muted}>
-                  <span>Review date: {row.review_date ?? 'Not scheduled'}</span>
+                  <span>Review date: {row.review_date ?? 'Not scheduled'}{reviewDue(row) ? ' · Overdue first review' : ''}</span>
                   <span>Success metrics: {row.metrics.length}</span>
                   <span>Latest measurement: {row.latest_measurement_at ? new Date(row.latest_measurement_at).toLocaleDateString() : 'None recorded'}</span>
                   <span>Post-implementation reviews: {row.reviews}</span>
