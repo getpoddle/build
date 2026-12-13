@@ -26,7 +26,26 @@ Deno.serve(async req => {
  return error||!data?reply(409,{error:"Invitation cannot be revoked"}):reply(200,{success:true});
  }
  // Sending remains disabled until registration and atomic provisioning pass the release gate.
- if(body.action==="send"||body.action==="resend") return reply(503,{error:"Platform invitation onboarding is not enabled yet"});
+ if(body.action==="send"){
+ if(Deno.env.get("PLATFORM_INVITATIONS_ENABLED")!=="true") return reply(503,{error:"Platform invitation onboarding is not enabled yet"});
+ const email=typeof body.email==="string"?body.email.trim().toLowerCase():"";
+ if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!["complimentary","demonstration"].includes(body.access_type)) return reply(400,{error:"Invalid recipient or access type"});
+ const key=Deno.env.get("RESEND_API_KEY");
+ if(!key) return reply(503,{error:"Email service unavailable"});
+ const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,"0")).join("");
+ const {data:inv,error}=await service.rpc("create_platform_invitation",{p_email:email,p_token_hash:hash,p_access_type:body.access_type,p_admin_id:user.id});
+ if(error||!inv) return reply(409,{error:"Unable to create invitation"});
+ let submitted=false;
+ try {
+ const res=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"platform-invite/"+inv},body:JSON.stringify({from:"Poddle <hello@poddleme.com>",to:[email],subject:"You're invited to join Poddle",html:'<h1>Welcome to Poddle</h1><p>You have been invited to register and set up your company on Poddle.</p><p><a href="https://poddleme.com/#join-platform/'+token+'">Accept invitation</a></p><p>This invitation expires in seven days. If unexpected, ignore this email.</p>'})});
+ submitted=res.ok;
+ }catch{/* record failed submission */}
+ const {error:saveError}=await service.from("platform_invitations").update({delivery_status:submitted?"submitted":"failed"}).eq("id",inv);
+ if(saveError) return reply(503,{error:"Email submission status could not be recorded"});
+ return submitted?reply(200,{success:true,delivery_status:"submitted"}):reply(502,{error:"Email submission failed"});
+ }
+ if(body.action==="resend") return reply(503,{error:"Resend not enabled yet"});
  return reply(400,{error:"Unknown action"});
  }catch{return reply(500,{error:"Invitation request failed"});}
 });
