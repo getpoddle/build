@@ -1,0 +1,1 @@
+ALTER TABLE public.guest_ask_sessions ADD COLUMN IF NOT EXISTS owner_user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE; CREATE INDEX IF NOT EXISTS guest_ask_sessions_owner_created_idx ON public.guest_ask_sessions(owner_user_id,created_at DESC);
