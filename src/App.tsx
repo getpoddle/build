@@ -15,6 +15,7 @@ import { ToastContainer, useToast } from './components/Toast';
 import { useUserWorkspaces, workspaceMetadataQuery } from './hooks/useWorkspaceAccess';
 import { useQueryClient } from '@tanstack/react-query';
 
+const EnterpriseDeveloper = lazy(() => import('./pages/EnterpriseDeveloper'));
 const Home = lazy(() => import('./pages/Home'));
 const Profile = lazy(() => import('./pages/Profile'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
@@ -963,6 +964,7 @@ if (persistentPages.has(hash)) {
   // Admin portal must be reachable signed out: it carries its own
   // admin-credential sign-in gate (AdminAuth).
   if (currentPage === 'admin-panel') return wrap(<AdminPanel />);
+  if (window.location.pathname === '/developers') return user ? wrap(<EnterpriseDeveloper key={user.id} />) : <Auth />;
 
   if (!user && isTeamsTab) {
     if (window.self === window.top) return <Auth />;

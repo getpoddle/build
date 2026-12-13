@@ -1,0 +1,8 @@
+import {useEffect,useState} from 'react';
+import {supabase} from '../lib/supabase';
+type Account={account_id:string;company:string;products:{code:string;name:string;monthly_limit:number;requests_per_minute:number;consumed:number;available:boolean}[]};
+export default function EnterpriseDeveloper(){
+ const [accounts,setAccounts]=useState<Account[]>([]);const [error,setError]=useState('');const [busy,setBusy]=useState(true);
+ useEffect(()=>{let active=true;void (async()=>{try{const {data,error}=await supabase.rpc('enterprise_api_developer_snapshot');if(error)throw error;if(active)setAccounts(data as Account[]);}catch{if(active)setError('Unable to load developer access.');}finally{if(active)setBusy(false);}})();return()=>{active=false;};},[]);
+ return <main className="max-w-5xl mx-auto p-6 space-y-6"><header className="flex justify-between"><h1 className="text-2xl font-bold">Poddle Developer Portal</h1><a href="/">Back to Poddle</a></header>{busy&&<p>Loading…</p>}{error&&<p role="alert">{error}</p>}{!busy&&!error&&!accounts.length&&<p>No active developer access. Contact your Poddle account representative.</p>}{accounts.map(a=><section key={a.account_id} className="border rounded-xl p-4 space-y-4"><h2 className="text-xl font-semibold">{a.company}</h2>{!a.products.length&&<p>No active API entitlements.</p>}{a.products.map(p=><article key={p.code} className="border rounded p-3"><h3 className="font-semibold">{p.name}</h3><p>{p.available?'Available':'Not yet available'}</p><p>Monthly usage: {p.consumed} / {p.monthly_limit}</p><p>Rate limit: {p.requests_per_minute} requests/minute</p></article>)}</section>)}</main>;
+}
