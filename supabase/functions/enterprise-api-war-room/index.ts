@@ -45,7 +45,7 @@ const content=body.choices?.[0]?.message?.content;
   if(!parsed||typeof parsed.executive_summary!=="string"||!parsed.executive_summary.trim()||typeof parsed.recommendation!=="string"||!parsed.recommendation.trim()||["consensus","conflicts","blind_spots","actions"].some(k=>!Array.isArray(parsed[k])||parsed[k].some((x:unknown)=>typeof x!=="string")))throw Error("invalid_synthesis");
   const synthesis={executive_summary:parsed.executive_summary,recommendation:parsed.recommendation,consensus:parsed.consensus,conflicts:parsed.conflicts,blind_spots:parsed.blind_spots,actions:parsed.actions};
   const result={schema_version:"2",agents,synthesis};
-  const {error:saveError}=await client.from("enterprise_api_war_room_sessions").update({status:"completed",result,completed_at:new Date().toISOString()}).eq("id",session).eq("account_id",account).eq("status","running");
+  const {error:saveError}=await client.from("enterprise_api_war_room_sessions").update({status:"completed",result,completed_at:new Date().toISOString()}).eq("id",session).eq("account_id",account).eq("status","running").select("id").single();
   if(saveError)throw new Error("storage_failure");
   return reply(200,{session_id:session,...result});
  }catch{
