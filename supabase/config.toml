@@ -126,3 +126,16 @@ verify_jwt = true
 
 [functions.workspace-usage]
 verify_jwt = true
+
+# Enterprise API uses opaque product-scoped credentials, checked inside handlers.
+[functions.enterprise-api-war-room]
+verify_jwt = false
+
+[functions.enterprise-api-session]
+verify_jwt = false
+
+[functions.enterprise-api-war-room-synthesis]
+verify_jwt = false
+
+[functions.enterprise-api-admin-credential]
+verify_jwt = true

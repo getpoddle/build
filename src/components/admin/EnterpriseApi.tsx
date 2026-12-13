@@ -48,7 +48,7 @@ export default function EnterpriseApi() {
   finally {setBusy(false);}
  }
  async function rpc(name:string,args:Record<string,unknown>) {const {error}=await supabase.rpc(name,args);if(error)throw error;}
- function selectAccount(id:string){setAccount(id);setContract('');setProduct('');setScopes([]);setRotate(null);setSecret('');setEnabled(false);setFrom('');setUntil('');}
+ function selectAccount(id:string){setAccount(id);setContract('');setProduct('');setRate('30');setScopes([]);setRotate(null);setSecret('');setEnabled(false);setFrom('');setUntil('');}
  function edit(e:Entitlement){selectAccount(e.account_id);setContract(e.contract_id);setProduct(e.product_code);setLimit(String(e.monthly_limit));setRate(String(e.requests_per_minute??30));setFrom(localDate(e.valid_from));setUntil(localDate(e.valid_until));setEnabled(e.enabled);}
  const eligible=(data?.entitlements||[]).filter(e=>e.account_id===account&&e.enabled&&new Date(e.valid_from)<=new Date()&&new Date(e.valid_until)>new Date()&&data?.products.some(p=>p.code===e.product_code&&p.enabled));
  const name=(id:string)=>accounts.find(a=>a.id===id)?.legal_company_name||id;
@@ -66,7 +66,7 @@ export default function EnterpriseApi() {
  <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(!Number.isSafeInteger(Number(limit))||Number(limit)<1||new Date(until)<=new Date(from)){setError('Enter a positive integer quota and valid date range.');return;}void run(()=>rpc('enterprise_api_admin_set_entitlement',{p_account:account,p_contract:contract,p_product:product,p_enabled:enabled,p_limit:Number(limit),p_from:new Date(from).toISOString(),p_until:new Date(until).toISOString()}));}}>
  <fieldset disabled={busy||!account} className="space-y-3">
  <label className="block">Contract<select required className={field} value={contract} onChange={e=>setContract(e.target.value)}><option value="">Select contract</option>{contracts.filter(c=>c.account_id===account).map(c=><option key={c.id} value={c.id}>{c.status} · {c.start_date||'No start'} to {c.end_date||'No end'} · {c.id.slice(0,8)}</option>)}</select></label>
- <label className="block">Product<select required className={field} value={product} onChange={e=>setProduct(e.target.value)}><option value="">Select product</option>{data.products.map(p=><option key={p.code} value={p.code}>{p.display_name || p.code} {!p.runtime_ready?'(planned)':''}</option>)}</select></label>
+ <label className="block">Product<select required className={field} value={product} onChange={e=>{setProduct(e.target.value);setRate(String(data.entitlements.find(x=>x.account_id===account&&x.product_code===e.target.value)?.requests_per_minute??30));}}><option value="">Select product</option>{data.products.map(p=><option key={p.code} value={p.code}>{p.display_name || p.code} {!p.runtime_ready?'(planned)':''}</option>)}</select></label>
  <label className="block">Monthly requests<input required type="number" min="1" step="1" className={field} value={limit} onChange={e=>setLimit(e.target.value)}/></label>
  <label className="block">Valid from (local time)<input required type="datetime-local" className={field} value={from} onChange={e=>setFrom(e.target.value)}/></label>
  <label className="block">Valid until (local time)<input required type="datetime-local" className={field} value={until} onChange={e=>setUntil(e.target.value)}/></label>
