@@ -1,0 +1,51 @@
+import { useState } from 'react';
+import { supabase } from '../../lib/supabase';
+
+interface Invitation {
+ id: string; invited_email: string; access_type: string; created_at: string;
+ expires_at: string; revoked_at: string | null; accepted_at: string | null;
+ delivery_status: string;
+}
+
+export default function PlatformInvitations() {
+ const [email,setEmail]=useState('');
+ const [access,setAccess]=useState('demonstration');
+ const [rows,setRows]=useState<Invitation[]>([]);
+ const [busy,setBusy]=useState(false);
+ const [message,setMessage]=useState('');
+ async function request(action:string,id?:string) {
+  setBusy(true); setMessage('');
+  try {
+   const {data,error}=await supabase.functions.invoke('platform-invitations',{body:{action,id}});
+   if(error||data?.error) throw new Error('Request failed');
+   if(action==='list') {
+    if(!Array.isArray(data?.invitations)) throw new Error('Invalid response');
+    setRows(data.invitations);
+   } else {
+    if(data?.success!==true) throw new Error('Revocation not confirmed');
+    setRows(old=>old.map(row=>row.id===id?{...row,revoked_at:new Date().toISOString()}:row));
+    setMessage('Invitation revoked. Refresh to confirm current status.');
+   }
+  } catch {setMessage('Invitation service unavailable or request failed. Please refresh and retry.');}
+  finally {setBusy(false);}
+ }
+ return <section className="border border-slate-200 rounded-xl p-4 mb-5 space-y-3">
+  <h4 className="font-bold text-slate-900">Invite someone to Poddle</h4>
+  <p className="text-sm text-slate-600">Recipients register with their invited email and create their own company. No existing organization is required.</p>
+  <label className="block text-sm font-medium">Recipient email
+   <input type="email" value={email} onChange={e=>setEmail(e.target.value)} className="block w-full border rounded p-2" placeholder="name@company.com"/>
+  </label>
+  <label className="block text-sm font-medium">Access type
+   <select value={access} onChange={e=>setAccess(e.target.value)} className="block w-full border rounded p-2">
+    <option value="demonstration">Demonstration</option><option value="complimentary">Complimentary</option>
+   </select>
+  </label>
+  <button type="button" disabled className="rounded bg-blue-700 text-white px-4 py-2 opacity-50">Send invitation email</button>
+  <p className="text-xs text-slate-500">Sending is disabled until secure registration, company provisioning and access enforcement are validated.</p>
+  <button type="button" disabled={busy} onClick={()=>void request('list')} className="text-sm text-blue-700">Refresh platform invitations</button>
+  {message && <p role="status" className="text-sm">{message}</p>}
+  <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th>Recipient</th><th>Access</th><th>Status</th><th>Email</th><th>Expires</th><th>Actions</th></tr></thead><tbody>
+   {rows.map(row=><tr key={row.id} className="border-t"><td>{row.invited_email}</td><td>{row.access_type}</td><td>{row.accepted_at?'Accepted':row.revoked_at?'Revoked':Date.parse(row.expires_at)<=Date.now()?'Expired':'Pending'}</td><td>{row.delivery_status==='submitted'?'Submitted to provider':row.delivery_status}</td><td>{new Date(row.expires_at).toLocaleString()}</td><td>{!row.accepted_at&&!row.revoked_at&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm('Revoke this invitation?')) void request('revoke',row.id);}} className="text-red-700">Revoke</button>}</td></tr>)}
+  </tbody></table></div>
+ </section>;
+}
