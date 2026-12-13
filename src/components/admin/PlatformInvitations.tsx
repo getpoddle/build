@@ -16,11 +16,17 @@ export default function PlatformInvitations() {
  async function request(action:string,id?:string) {
   setBusy(true); setMessage('');
   try {
-   const {data,error}=await supabase.functions.invoke('platform-invitations',{body:{action,id}});
+   const {data,error}=await supabase.functions.invoke('platform-invitations',{body:{action,id,email:email.trim(),access_type:access}});
    if(error||data?.error) throw new Error('Request failed');
    if(action==='list') {
     if(!Array.isArray(data?.invitations)) throw new Error('Invalid response');
     setRows(data.invitations);
+   } else if(action==='send') {
+    if(data?.success!==true||data?.delivery_status!=='submitted') throw new Error('Submission not confirmed');
+    setEmail('');
+    setMessage('Invitation submitted to email provider. Delivery is not yet confirmed.');
+    const refreshed=await supabase.functions.invoke('platform-invitations',{body:{action:'list'}});
+    if(!refreshed.error&&Array.isArray(refreshed.data?.invitations)) setRows(refreshed.data.invitations);
    } else {
     if(data?.success!==true) throw new Error('Revocation not confirmed');
     setRows(old=>old.map(row=>row.id===id?{...row,revoked_at:new Date().toISOString()}:row));
@@ -40,8 +46,8 @@ export default function PlatformInvitations() {
     <option value="demonstration">Demonstration</option><option value="complimentary">Complimentary</option>
    </select>
   </label>
-  <button type="button" disabled className="rounded bg-blue-700 text-white px-4 py-2 opacity-50">Send invitation email</button>
-  <p className="text-xs text-slate-500">Sending is disabled until secure registration, company provisioning and access enforcement are validated.</p>
+  <button type="button" disabled={busy||!email.trim()||import.meta.env.VITE_PLATFORM_INVITATIONS_ENABLED!=='true'} onClick={()=>void request('send')} className="rounded bg-blue-700 text-white px-4 py-2 disabled:opacity-50">Send invitation email</button>
+  <p className="text-xs text-slate-500">Sending requires the platform invitation release to be enabled. Provider submission does not confirm delivery.</p>
   <button type="button" disabled={busy} onClick={()=>void request('list')} className="text-sm text-blue-700">Refresh platform invitations</button>
   {message && <p role="status" className="text-sm">{message}</p>}
   <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th>Recipient</th><th>Access</th><th>Status</th><th>Email</th><th>Expires</th><th>Actions</th></tr></thead><tbody>
