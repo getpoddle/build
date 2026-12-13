@@ -41,6 +41,7 @@ const IntelligencePage = lazy(() => import('./pages/IntelligencePage'));
 const DecisionLedgerPage = lazy(() => import('./pages/DecisionLedgerPage'));
 const MyApprovalsPage = lazy(() => import('./pages/MyApprovalsPage'));
 const Overview = lazy(() => import('./pages/Overview'));
+const JoinPlatform = lazy(() => import('./pages/JoinPlatform'));
 const JoinOrganization = lazy(() => import('./pages/JoinOrganization'));
 const Advisory = lazy(() => import('./pages/Advisory'));
 const About = lazy(() => import('./pages/About'));
@@ -459,6 +460,14 @@ if (persistentPages.has(hash)) {
         return;
       }
 
+      if (hash.startsWith('join-platform/')) {
+        const token = hash.split('/')[1];
+        if (token && /^[a-f0-9]{64}$/.test(token)) {
+          setJoinToken(token);
+          setCurrentPage('join-platform');
+        }
+        return;
+      }
       if (hash.startsWith('join-org/')) {
         const token = hash.split('/')[1];
         if (token && token.trim()) {
@@ -529,6 +538,15 @@ if (persistentPages.has(hash)) {
         return;
       }
       const pendingOrgToken = sessionStorage.getItem('pendingOrgInviteToken');
+      const pendingPlatformToken = sessionStorage.getItem('pendingPlatformInviteToken');
+      if (pendingPlatformToken && /^[a-f0-9]{64}$/.test(pendingPlatformToken)) {
+        sessionStorage.removeItem('pendingPlatformInviteToken');
+        onboardingCheckedRef.current = true;
+        setJoinToken(pendingPlatformToken);
+        setCurrentPage('join-platform');
+        history.replaceState(null, '', `#join-platform/${pendingPlatformToken}`);
+        return;
+      }
       if (pendingOrgToken) {
         sessionStorage.removeItem('pendingOrgInviteToken');
         onboardingCheckedRef.current = true;
@@ -929,6 +947,9 @@ if (persistentPages.has(hash)) {
     return wrap(<JoinWorkspace token={joinToken} onNavigate={handleNavigate} />);
   }
 
+  if (currentPage === 'join-platform' && joinToken) {
+    return wrap(<JoinPlatform token={joinToken} onNavigate={handleNavigate} />);
+  }
   if (currentPage === 'join-organization' && joinToken) {
     return wrap(<JoinOrganization token={joinToken} onNavigate={handleNavigate} />);
   }
