@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
-type Product = {code:string; enabled:boolean};
+type Product = {code:string; enabled:boolean; family:string; display_name:string; runtime_ready:boolean};
 type Credential = {id:string; account_id:string; expires_at:string; revoked_at:string|null};
 type Entitlement = {account_id:string; contract_id:string; product_code:string; enabled:boolean; monthly_limit:number; valid_from:string; valid_until:string};
 type Snapshot = {products:Product[]; keys:Credential[]; entitlements:Entitlement[]; scopes:{key_id:string; product_code:string}[]; usage:{account_id:string; product_code:string; period_start:string; consumed:number}[]};
@@ -53,13 +53,13 @@ export default function EnterpriseApi() {
  {!data&&!error&&<p>Loading…</p>}
  {data&&<>
  <h3 className="font-semibold">Products</h3>
- {data.products.map(p=><div key={p.code} className="flex items-center justify-between border-b py-2"><span>{p.code} — {p.enabled?'Enabled':'Disabled'}</span><button disabled={busy} className={button} onClick={()=>{if(window.confirm('Change global product availability?'))void run(()=>rpc('enterprise_api_admin_set_product',{p_code:p.code,p_enabled:!p.enabled}));}}>{p.enabled?'Disable':'Enable'}</button></div>)}
+ {data.products.map(p=><div key={p.code} className="flex items-center justify-between border-b py-2"><span>{p.display_name || p.code} · {p.family} — {!p.runtime_ready?'Not ready':p.enabled?'Enabled':'Disabled'}</span><button disabled={busy||!p.runtime_ready} className={button} onClick={()=>{if(window.confirm('Change global product availability?'))void run(()=>rpc('enterprise_api_admin_set_product',{p_code:p.code,p_enabled:!p.enabled}));}}>{p.enabled?'Disable':'Enable'}</button></div>)}
  <label className="block">Customer<select className={field} disabled={busy} value={account} onChange={e=>selectAccount(e.target.value)}><option value="">Select customer</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.legal_company_name} ({a.status})</option>)}</select></label>
  <h3 className="font-semibold">Configure customer entitlement</h3>
  <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(!Number.isSafeInteger(Number(limit))||Number(limit)<1||new Date(until)<=new Date(from)){setError('Enter a positive integer quota and valid date range.');return;}void run(()=>rpc('enterprise_api_admin_set_entitlement',{p_account:account,p_contract:contract,p_product:product,p_enabled:enabled,p_limit:Number(limit),p_from:new Date(from).toISOString(),p_until:new Date(until).toISOString()}));}}>
  <fieldset disabled={busy||!account} className="space-y-3">
  <label className="block">Contract<select required className={field} value={contract} onChange={e=>setContract(e.target.value)}><option value="">Select contract</option>{contracts.filter(c=>c.account_id===account).map(c=><option key={c.id} value={c.id}>{c.status} · {c.start_date||'No start'} to {c.end_date||'No end'} · {c.id.slice(0,8)}</option>)}</select></label>
- <label className="block">Product<select required className={field} value={product} onChange={e=>setProduct(e.target.value)}><option value="">Select product</option>{data.products.map(p=><option key={p.code} value={p.code}>{p.code}</option>)}</select></label>
+ <label className="block">Product<select required className={field} value={product} onChange={e=>setProduct(e.target.value)}><option value="">Select product</option>{data.products.map(p=><option key={p.code} value={p.code}>{p.display_name || p.code} {!p.runtime_ready?'(planned)':''}</option>)}</select></label>
  <label className="block">Monthly requests<input required type="number" min="1" step="1" className={field} value={limit} onChange={e=>setLimit(e.target.value)}/></label>
  <label className="block">Valid from (local time)<input required type="datetime-local" className={field} value={from} onChange={e=>setFrom(e.target.value)}/></label>
  <label className="block">Valid until (local time)<input required type="datetime-local" className={field} value={until} onChange={e=>setUntil(e.target.value)}/></label>
