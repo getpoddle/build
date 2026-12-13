@@ -1,0 +1,10 @@
+BEGIN;
+UPDATE public.enterprise_api_products SET enabled=false,runtime_ready=false WHERE code='war_room_synthesis';
+ALTER TABLE public.enterprise_api_products ADD CONSTRAINT enterprise_api_synthesis_internal CHECK(code<>'war_room_synthesis' OR (NOT enabled AND NOT runtime_ready));
+UPDATE public.enterprise_api_products SET display_name='War Room + Synthesis' WHERE code='war_room';
+ALTER TABLE public.enterprise_api_entitlements ADD CONSTRAINT enterprise_api_no_standalone_synthesis CHECK(product_code<>'war_room_synthesis');
+ALTER TABLE public.enterprise_api_key_scopes ADD CONSTRAINT enterprise_api_no_synthesis_scope CHECK(product_code<>'war_room_synthesis');
+ALTER TABLE public.enterprise_api_prices ADD CONSTRAINT enterprise_api_no_synthesis_price CHECK(product_code<>'war_room_synthesis');
+ALTER TABLE public.enterprise_api_negotiated_prices ADD CONSTRAINT enterprise_api_no_synthesis_negotiated CHECK(product_code<>'war_room_synthesis');
+ALTER TABLE public.enterprise_api_bundle_products ADD CONSTRAINT enterprise_api_no_synthesis_bundle CHECK(product_code<>'war_room_synthesis');
+COMMIT;

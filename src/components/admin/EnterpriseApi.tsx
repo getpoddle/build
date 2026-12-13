@@ -35,7 +35,7 @@ export default function EnterpriseApi() {
  async function load() {
   const [s,a,c]=await Promise.all([supabase.rpc('enterprise_api_admin_snapshot'),supabase.from('enterprise_accounts').select('id,legal_company_name,status').order('legal_company_name'),supabase.from('enterprise_contracts').select('id,account_id,status,start_date,end_date')]);
   if(s.error||a.error||c.error){setData(null);throw new Error('Unable to load API administration.');}
-  setData(s.data as Snapshot);setAccounts(a.data as Account[]);setContracts(c.data as Contract[]);
+  const snapshot=s.data as Snapshot;setData({...snapshot,products:snapshot.products.filter(p=>p.code!=="war_room_synthesis")});setAccounts(a.data as Account[]);setContracts(c.data as Contract[]);
  }
  useEffect(()=>{void load().catch(()=>setError('Unable to load API administration.'));},[]);
  async function run(action:()=>Promise<void>) {
