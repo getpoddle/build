@@ -5,7 +5,7 @@ import FeatureGuide from '../components/FeatureGuide';
 import { useAuth } from '../contexts/AuthContext';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 import { useAssuranceDataset } from '../hooks/useAssurance';
-import { parseOutcomeMetrics, assessMetricAgainstMeasurement, type VersionedMetric } from '../lib/assuranceLogic';
+import { parseOutcomeMetrics, assessMetricAgainstMeasurement, groupExposureByCurrency, type VersionedMetric } from '../lib/assuranceLogic';
 import { FLAGS } from '../lib/featureFlags';
 import CrossWorkspacePatternCard from '../components/CrossWorkspacePatternCard';
 import { PatternPanel } from './GovernanceDashboardPage';
@@ -151,6 +151,26 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
       return result;
     },
   });
+  const financial = useQuery({
+    queryKey: ['user',user?.id,'outcome-financial-commitments',workspaces.map(w=>w.id).sort()],
+    enabled: !!user && tab==='outcomes' && !workspaceLoading && !workspaceError,
+    queryFn: async () => {
+      const rows: {workspaceId:string;amount:string;currency:string}[]=[];
+      const statuses=new Map<string,string>();
+      for(const w of workspaces){
+        const l=await supabase.from('decision_lifecycles').select('status').eq('workspace_id',w.id).maybeSingle();
+        if(l.error) throw l.error;
+        statuses.set(w.id,l.data?.status ?? 'not_recorded');
+        for(let offset=0;;offset+=100){
+          const q=await supabase.from('decision_financial_commitments').select('id,amount,currency').eq('workspace_id',w.id).order('id').range(offset,offset+99);
+          if(q.error) throw q.error;
+          for(const c of q.data ?? []) if(c.amount!=null && c.currency && statuses.get(w.id)!=='not_recorded') rows.push({workspaceId:w.id,amount:String(c.amount),currency:c.currency});
+          if((q.data?.length ?? 0)<100) break;
+        }
+      }
+      return groupExposureByCurrency(rows,statuses);
+    }
+  });
   const assessed = performance.data ?? [];
   const met = assessed.filter(m=>m.assessment.assessment==='met').length;
   const missed = assessed.filter(m=>m.assessment.assessment==='below').length;
@@ -286,6 +306,8 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
             {performance.isPending && !workspaceError && <p style={muted}>Loading authorized metric performance…</p>}
             {performance.isError && <p role="alert">Performance unavailable. <button className="underline" onClick={()=>void performance.refetch()}>Retry</button></p>}
             {performance.isSuccess && !workspaceError && <div className="rounded-xl border p-5 space-y-3" style={surface}><h3 className="font-semibold">Authorized target performance</h3><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[['Targets met',met],['Targets not met',missed],['Unmeasured',assessed.filter(m=>m.assessment.assessment==='unmeasured').length],['Requires review',assessed.filter(m=>m.assessment.assessment==='review').length]].map(([label,count])=><div key={label}><p className="text-xs" style={muted}>{label}</p><p className="text-2xl font-bold">{count}</p></div>)}</div><p className="text-sm">{met+missed ? Math.round(100*met/(met+missed))+'% of '+(met+missed)+' deterministically assessed metrics meet their target.' : 'No deterministically assessed metrics yet.'}</p><p className="text-xs" style={muted}>Metric-level results, not decision success or causal impact. Measurements are reported, not independently verified. Missing and qualitative results are excluded from the achievement denominator.</p></div>}
+            {financial.isError && <p role="alert">Financial commitments unavailable. <button className="underline" onClick={()=>void financial.refetch()}>Retry</button></p>}
+            {financial.isSuccess && <section className="rounded-xl border p-5 space-y-3" style={surface}><h3 className="font-semibold">Financial commitment exposure</h3><p className="text-xs" style={muted}>Recorded commitments by currency and lifecycle status. These are not realized benefits, cash flows or ROI. Records without a lifecycle status are excluded.</p>{!financial.data.length && <p style={muted}>No eligible financial commitments recorded.</p>}{financial.data.map(c=><div key={c.currency} className="border rounded-lg p-3" style={surface}><strong>{c.currency}</strong><div className="grid sm:grid-cols-3 gap-3 mt-2">{[['Authorized',c.authorizedAmount],['Pending / other',c.pendingAmount],['Rejected',c.blockedAmount]].map(([label,amount])=><div key={label}><p className="text-xs" style={muted}>{label}</p><p className="font-semibold">{Number(amount).toLocaleString(undefined,{maximumFractionDigits:2})}</p></div>)}</div></div>)}</section>}
             {outcomes.isSuccess && !workspaceError && <><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {[
                 ['Tracked decisions', outcomeRows.length],
@@ -293,7 +315,7 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
                 ['Overdue first reviews', outcomeRows.filter(reviewDue).length],
                 ['Reviewed decisions', outcomeRows.filter(r => r.reviews > 0).length],
               ].map(([label, count]) => <div key={label} className="rounded-xl border p-4" style={surface}><p className="text-xs" style={muted}>{label}</p><p className="text-2xl font-bold mt-1">{count}</p></div>)}
-            </div><div className="flex flex-wrap gap-3"><input aria-label="Search outcomes" placeholder="Search decisions, objectives or metrics" className="rounded-lg border p-3 flex-1 min-w-0" style={surface} value={outcomeSearch} onChange={e=>setOutcomeSearch(e.target.value)}/><select aria-label="Filter outcomes" className="rounded-lg border p-3" style={surface} value={outcomeFilter} onChange={e=>setOutcomeFilter(e.target.value)}><option value="all">All commitments</option><option value="due">Overdue first review</option><option value="unmeasured">No measurements</option><option value="reviewed">Reviewed</option></select><button className="btn-secondary" disabled={outcomes.isFetching} onClick={()=>{void outcomes.refetch();void performance.refetch();}}>Refresh</button></div><p role="status" className="text-xs" style={muted}>Showing {outcomeVisible.length} of {outcomeRows.length} tracked decisions. Overdue counts cover approved decisions with a past review date and no recorded review.</p></>}
+            </div><div className="flex flex-wrap gap-3"><input aria-label="Search outcomes" placeholder="Search decisions, objectives or metrics" className="rounded-lg border p-3 flex-1 min-w-0" style={surface} value={outcomeSearch} onChange={e=>setOutcomeSearch(e.target.value)}/><select aria-label="Filter outcomes" className="rounded-lg border p-3" style={surface} value={outcomeFilter} onChange={e=>setOutcomeFilter(e.target.value)}><option value="all">All commitments</option><option value="due">Overdue first review</option><option value="unmeasured">No measurements</option><option value="reviewed">Reviewed</option></select><button className="btn-secondary" disabled={outcomes.isFetching} onClick={()=>{void outcomes.refetch();void performance.refetch();void financial.refetch();}}>Refresh</button></div><p role="status" className="text-xs" style={muted}>Showing {outcomeVisible.length} of {outcomeRows.length} tracked decisions. Overdue counts cover approved decisions with a past review date and no recorded review.</p></>}
             {outcomes.isSuccess && !workspaceError && outcomeVisible.map(row => (
               <article key={row.workspace_id} className="rounded-xl border p-5 space-y-2" style={surface}>
                 <div className="flex flex-wrap justify-between gap-2">
