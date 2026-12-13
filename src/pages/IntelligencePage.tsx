@@ -219,6 +219,13 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
   });
   const assessed = performance.data ?? [];
   const monetary=assessed.flatMap(m=>{const metric=m.metric as VersionedMetric & {category?:string;baseline_value?:number|null};const currency=metric.unit?.trim().toUpperCase()??'';if(metric.category!=='financial'||!['USD','EUR','GBP','NGN','CAD','AUD','CHF','JPY','ZAR','INR','SEK','NOK','DKK','PLN','SGD','AED','BRL','MXN','CNY','HKD','NZD','KES','GHS'].includes(currency))return [];const baseline=metric.baseline_value;const actual=m.actual;const change=baseline!=null&&actual!=null&&Number.isFinite(Number(baseline))&&Number.isFinite(Number(actual))?Number(actual)-Number(baseline):null;return [{workspaceId:m.workspaceId,metricId:metric.metric_id,name:metric.name,currency,baseline:baseline??null,target:metric.target_value??null,actual,change,measuredAt:m.measuredAt}];});
+  function downloadOutcomeCsv(){
+    if(!performance.isSuccess)return;
+    const cell=(value:unknown)=>{let v=String(value??'');if(/^[\s\u0000-\u001f]*[=+@-]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
+    const rows:unknown[][]=[['Decision ID','Decision','Metric ID','Metric','Unit','Target type','Target','Minimum','Maximum','Actual','Measured at','Assessment'],...assessed.map(m=>[m.workspaceId,workspaces.find(w=>w.id===m.workspaceId)?.name,m.metric.metric_id,m.metric.name,m.metric.unit,m.metric.measurement_type,m.metric.target_value,m.metric.target_min,m.metric.target_max,m.actual,m.measuredAt,m.assessment.assessment])];
+    const url=URL.createObjectURL(new Blob(['\uFEFF',rows.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+    const link=document.createElement('a');link.href=url;link.download='poddle-outcome-performance.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
   function downloadOutcomeReport(){if(!performance.isSuccess||!financial.isSuccess||!learning.isSuccess||!integrity.isSuccess||!outcomes.isSuccess)return;const report={schemaVersion:1,generatedAt:new Date().toISOString(),scope:'Accessible workspaces; reported measurements and reviews, not independently verified',decisions:outcomes.data,performance:performance.data,financialCommitments:financial.data,monetaryMetrics:monetary,reviews:learning.data,integrity:integrity.data};const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='poddle-outcome-report.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
   const met = assessed.filter(m=>m.assessment.assessment==='met').length;
@@ -347,7 +354,7 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
         {tab === 'outcomes' && (
           <section className="space-y-4">
             <div className="rounded-xl border p-5" style={surface}>
-              <h2 className="font-semibold text-lg">Outcome Intelligence overview</h2><button className="btn-secondary mt-2" disabled={!performance.isSuccess||!financial.isSuccess||!learning.isSuccess||!integrity.isSuccess||!outcomes.isSuccess} onClick={downloadOutcomeReport}>Download outcome report (JSON)</button>
+              <h2 className="font-semibold text-lg">Outcome Intelligence overview</h2><button className="btn-secondary mt-2" disabled={!performance.isSuccess||!financial.isSuccess||!learning.isSuccess||!integrity.isSuccess||!outcomes.isSuccess} onClick={downloadOutcomeReport}>Download outcome report (JSON)</button><button className="btn-secondary mt-2 ml-2" disabled={!performance.isSuccess} onClick={downloadOutcomeCsv}>Download performance CSV</button><button className="btn-secondary mt-2 ml-2 print:hidden" onClick={()=>window.print()}>Print / Save PDF</button>
               <p className="text-xs mt-1" style={muted}>Available outcome commitments, review dates and measurement recency across your authorized workspaces. Performance is assessed against the current authorized decision version. Record-level measurement entry remains on each Decision Record.</p>
             </div>
             {outcomes.isPending && <p style={muted}>Loading outcome commitments…</p>}
