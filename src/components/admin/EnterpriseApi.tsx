@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import EnterpriseApiCredits from './EnterpriseApiCredits';
 import EnterpriseApiCosts from './EnterpriseApiCosts';
 import EnterpriseApiCommercial from './EnterpriseApiCommercial';
 
@@ -79,6 +80,7 @@ export default function EnterpriseApi() {
  {data.keys.filter(k=>!account||k.account_id===account).map(k=><div key={k.id} className="border-b py-2 break-all"><p>{name(k.account_id)} · {k.id}</p><p>{k.revoked_at?'Revoked':new Date(k.expires_at)<=new Date()?'Expired':'Not revoked'} · Expires {k.expires_at}</p><p>{data.scopes.filter(s=>s.key_id===k.id).map(s=>s.product_code).join(', ')}</p>{!k.revoked_at&&<><button disabled={busy||!!secret} className={button} onClick={()=>{selectAccount(k.account_id);setRotate(k.id);setScopes(data.scopes.filter(s=>s.key_id===k.id).map(s=>s.product_code));}}>Rotate</button> <button disabled={busy} className={button} onClick={()=>{if(window.confirm('Revoke this credential permanently?'))void run(()=>rpc('enterprise_api_admin_revoke',{p_key:k.id}));}}>Revoke</button></>}</div>)}
  <EnterpriseApiCommercial products={data.products} accounts={accounts} contracts={contracts} />
  <EnterpriseApiCosts accounts={accounts} />
+ <EnterpriseApiCredits accounts={accounts} />
  <h3 className="font-semibold">Recent usage</h3>
  {data.usage.filter(u=>!account||u.account_id===account).map(u=><div key={u.account_id+u.product_code+u.period_start}>{name(u.account_id)} · {u.product_code} · {u.period_start} · {u.consumed}</div>)}
  </>}
