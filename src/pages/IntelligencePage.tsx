@@ -133,8 +133,8 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
     queryKey: ['user', user?.id, 'outcome-performance', workspaces.map(w => w.id).sort()],
     enabled: !!user && !workspaceLoading && !workspaceError && tab === 'outcomes',
     queryFn: async () => {
-      const result: { workspaceId: string; metric: VersionedMetric; actual: number | null; measuredAt: string | null; assessment: ReturnType<typeof assessMetricAgainstMeasurement> }[] = [];
-      // Fetch only the latest measurement per authorized metric; no truncated history scan.
+      const result: { workspaceId: string; metric: VersionedMetric; actual: number | null; measuredAt: string | null; history: { measuredAt: string; actual: number | null; assessment: ReturnType<typeof assessMetricAgainstMeasurement> }[]; assessment: ReturnType<typeof assessMetricAgainstMeasurement> }[] = [];
+      // Retrieve version-bound measurement histories with deterministic pagination.
       for (const w of workspaces) {
         const lifecycle = await supabase.from('decision_lifecycles').select('status,current_version_id').eq('workspace_id',w.id).maybeSingle();
         if (lifecycle.error) throw lifecycle.error;
@@ -143,9 +143,15 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
         const version = await supabase.from('decision_versions').select('content').eq('workspace_id',w.id).eq('id',l.current_version_id).single();
         if (version.error) throw version.error;
         for (const metric of parseOutcomeMetrics(version.data.content)) {
-          const latest = await supabase.from('decision_outcome_measurements').select('actual_value,actual_text,milestone_completed,measured_at').eq('workspace_id',w.id).eq('version_id',l.current_version_id).filter('metric_snapshot->>metric_id','eq',metric.metric_id).order('measured_at',{ascending:false}).order('recorded_at',{ascending:false}).order('id',{ascending:false}).limit(1).maybeSingle();
-          if (latest.error) throw latest.error;
-          result.push({workspaceId:w.id,metric,actual:latest.data?.actual_value ?? null,measuredAt:latest.data?.measured_at ?? null,assessment:assessMetricAgainstMeasurement(metric,latest.data ?? undefined)});
+          const history: typeof result[number]['history'] = [];
+          for(let offset=0;;offset+=100){
+            const page=await supabase.from('decision_outcome_measurements').select('actual_value,actual_text,milestone_completed,measured_at').eq('workspace_id',w.id).eq('version_id',l.current_version_id).filter('metric_snapshot->>metric_id','eq',metric.metric_id).order('measured_at',{ascending:false}).order('recorded_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+99);
+            if(page.error) throw page.error;
+            for(const m of page.data ?? []) history.push({measuredAt:m.measured_at,actual:m.actual_value,assessment:assessMetricAgainstMeasurement(metric,m)});
+            if((page.data?.length ?? 0)<100) break;
+          }
+          const latest=history[0];
+          result.push({workspaceId:w.id,metric,actual:latest?.actual ?? null,measuredAt:latest?.measuredAt ?? null,history,assessment:latest?.assessment ?? assessMetricAgainstMeasurement(metric,undefined)});
         }
       }
       return result;
@@ -174,6 +180,9 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
   const assessed = performance.data ?? [];
   const met = assessed.filter(m=>m.assessment.assessment==='met').length;
   const missed = assessed.filter(m=>m.assessment.assessment==='below').length;
+  const comparable=assessed.filter(m=>m.history.length>1 && m.history[0].measuredAt!==m.history[m.history.length-1].measuredAt && ['met','below'].includes(m.history[0].assessment.assessment) && ['met','below'].includes(m.history[m.history.length-1].assessment.assessment));
+  const improved=comparable.filter(m=>m.history[0].assessment.assessment==='met' && m.history[m.history.length-1].assessment.assessment==='below').length;
+  const deteriorated=comparable.filter(m=>m.history[0].assessment.assessment==='below' && m.history[m.history.length-1].assessment.assessment==='met').length;
   const tabButton = (t: Tab, label: string) => (
     <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}
       className="rounded-lg border px-4 py-2 text-sm"
@@ -306,6 +315,7 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
             {performance.isPending && !workspaceError && <p style={muted}>Loading authorized metric performance…</p>}
             {performance.isError && <p role="alert">Performance unavailable. <button className="underline" onClick={()=>void performance.refetch()}>Retry</button></p>}
             {performance.isSuccess && !workspaceError && <div className="rounded-xl border p-5 space-y-3" style={surface}><h3 className="font-semibold">Authorized target performance</h3><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[['Targets met',met],['Targets not met',missed],['Unmeasured',assessed.filter(m=>m.assessment.assessment==='unmeasured').length],['Requires review',assessed.filter(m=>m.assessment.assessment==='review').length]].map(([label,count])=><div key={label}><p className="text-xs" style={muted}>{label}</p><p className="text-2xl font-bold">{count}</p></div>)}</div><p className="text-sm">{met+missed ? Math.round(100*met/(met+missed))+'% of '+(met+missed)+' deterministically assessed metrics meet their target.' : 'No deterministically assessed metrics yet.'}</p><p className="text-xs" style={muted}>Metric-level results, not decision success or causal impact. Measurements are reported, not independently verified. Missing and qualitative results are excluded from the achievement denominator.</p></div>}
+            {performance.isSuccess && <section className="rounded-xl border p-5 space-y-3" style={surface}><h3 className="font-semibold">Outcome trends</h3><p className="text-xs" style={muted}>First versus latest recorded assessment within the same authorized metric version. Only metrics with distinct measurement dates and comparable assessments are counted.</p><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[['Comparable metrics',comparable.length],['Moved to target met',improved],['Moved to target not met',deteriorated],['Unchanged assessment',comparable.length-improved-deteriorated]].map(([label,count])=><div key={label}><p className="text-xs" style={muted}>{label}</p><p className="text-2xl font-bold">{count}</p></div>)}</div>{!comparable.length && <p className="text-sm" style={muted}>More comparable measurements are needed to establish trends.</p>}</section>}
             {financial.isError && <p role="alert">Financial commitments unavailable. <button className="underline" onClick={()=>void financial.refetch()}>Retry</button></p>}
             {financial.isSuccess && <section className="rounded-xl border p-5 space-y-3" style={surface}><h3 className="font-semibold">Financial commitment exposure</h3><p className="text-xs" style={muted}>Recorded commitments by currency and lifecycle status. These are not realized benefits, cash flows or ROI. Records without a lifecycle status are excluded.</p>{!financial.data.length && <p style={muted}>No eligible financial commitments recorded.</p>}{financial.data.map(c=><div key={c.currency} className="border rounded-lg p-3" style={surface}><strong>{c.currency}</strong><div className="grid sm:grid-cols-3 gap-3 mt-2">{[['Authorized',c.authorizedAmount],['Pending / other',c.pendingAmount],['Rejected',c.blockedAmount]].map(([label,amount])=><div key={label}><p className="text-xs" style={muted}>{label}</p><p className="font-semibold">{Number(amount).toLocaleString(undefined,{maximumFractionDigits:2})}</p></div>)}</div></div>)}</section>}
             {outcomes.isSuccess && !workspaceError && <><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -338,7 +348,7 @@ export default function IntelligencePage({ onNavigate, initialTab }: { onNavigat
                     ))}
                   </ul>
                 )}
-                {performance.isSuccess && assessed.filter(m=>m.workspaceId===row.workspace_id).map(m=><div key={m.metric.metric_id} className="border rounded-lg p-3 text-sm" style={surface}><strong>{m.metric.name}</strong><p style={muted}>Target: {m.metric.measurement_type==='target_range' ? (m.metric.target_min ?? '—')+' – '+(m.metric.target_max ?? '—') : m.metric.target_value ?? 'See success criteria'} {m.metric.unit ?? ''} · Actual: {m.actual ?? 'No numeric result'} {m.actual!==null ? m.metric.unit ?? '' : ''}</p><p>{m.assessment.assessment==='met'?'Met':m.assessment.assessment==='below'?'Not met':m.assessment.assessment==='unmeasured'?'Unmeasured':'Requires review'} · {m.assessment.detail}</p></div>)}
+                {performance.isSuccess && assessed.filter(m=>m.workspaceId===row.workspace_id).map(m=><div key={m.metric.metric_id} className="border rounded-lg p-3 text-sm" style={surface}><strong>{m.metric.name}</strong><p style={muted}>Target: {m.metric.measurement_type==='target_range' ? (m.metric.target_min ?? '—')+' – '+(m.metric.target_max ?? '—') : m.metric.target_value ?? 'See success criteria'} {m.metric.unit ?? ''} · Actual: {m.actual ?? 'No numeric result'} {m.actual!==null ? m.metric.unit ?? '' : ''}</p><p>{m.assessment.assessment==='met'?'Met':m.assessment.assessment==='below'?'Not met':m.assessment.assessment==='unmeasured'?'Unmeasured':'Requires review'} · {m.assessment.detail}</p>{m.history.length>0 && <details className="mt-2"><summary className="cursor-pointer">Measurement history ({m.history.length})</summary><div className="max-h-64 overflow-auto mt-2"><table className="w-full text-xs text-left"><thead><tr><th>Date</th><th>Actual</th><th>Assessment</th></tr></thead><tbody>{m.history.map((h,i)=><tr key={i}><td>{new Date(h.measuredAt).toLocaleDateString()}</td><td>{h.actual ?? '—'}</td><td>{h.assessment.assessment==='below'?'Not met':h.assessment.assessment==='met'?'Met':'Requires review'}</td></tr>)}</tbody></table></div></details>}</div>)}
                 <button className="btn-secondary mt-1" onClick={() => onNavigate('decision-record', row.workspace_id)}>Open Decision Record</button>
               </article>
             ))}
