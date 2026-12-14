@@ -10,3 +10,6 @@ CREATE TABLE public.decision_outcome_reviews(id uuid PRIMARY KEY,workspace_id uu
 CREATE TABLE public.workspace_decision_links(id uuid PRIMARY KEY,workspace_id uuid,linked_workspace_id uuid,relationship_type text,created_at timestamptz);
 CREATE TABLE public.decision_governance_policies(id uuid PRIMARY KEY,organization_id uuid,name text,is_active boolean,applicable_categories text[],financial_threshold numeric,financial_currency text,risk_classification text,min_independent_approvers integer,require_accountable_owner boolean,require_supporting_evidence boolean,require_outcome_commitments boolean,require_risk_assessment boolean,version_number integer);
 GRANT SELECT ON public.decision_lifecycles,public.decision_policy_evaluations,public.decision_financial_commitments,public.decision_outcome_metrics,public.decision_outcome_measurements,public.decision_outcome_reviews,public.workspace_decision_links,public.decision_governance_policies TO service_role;
+
+CREATE TABLE public.workspace_synthesis(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),workspace_id uuid,cognitive_bias_flags jsonb,risk_signals jsonb,decision_health_score numeric,updated_at timestamptz DEFAULT now());
+GRANT SELECT ON public.workspace_synthesis TO service_role;
