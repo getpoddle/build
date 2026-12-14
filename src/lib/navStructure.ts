@@ -12,7 +12,7 @@ export interface NavLeaf {
 export interface NavGroup {
   id: string;
   label: string;
-  icon: 'layout' | 'book' | 'shield' | 'clipboard' | 'brain' | 'file' | 'settings';
+  icon: 'layout' | 'lock' | 'book' | 'shield' | 'clipboard' | 'brain' | 'file' | 'settings';
   leaves?: NavLeaf[];
   pageId?: string; // for single links
 }
@@ -28,6 +28,7 @@ const intelligenceLeaves: NavLeaf[] = [
 
 export const NAV_STRUCTURE: NavGroup[] = [
   { id: 'overview', label: 'Overview', icon: 'layout', pageId: 'overview' },
+  { id: 'workspaces', label: 'Private Workspaces', icon: 'lock', pageId: 'workspaces' },
   {
     id: 'decisions',
     label: 'Decisions',
@@ -81,6 +82,8 @@ export function resolveNavTarget(
   switch (id) {
     case 'overview':
       return { page: 'overview', activeId: 'overview' };
+    case 'workspaces':
+      return { page: 'workspaces', activeId: 'workspaces' };
     case 'decision-ledger':
       return { page: 'decision-ledger', activeId: 'decision-ledger' };
     case 'decision-map':
