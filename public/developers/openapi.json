@@ -3517,6 +3517,37 @@
               }
             }
           },
+          "202": {
+            "description": "Durably accepted; poll /v1/session with product=war_room and session_id. Available when asynchronous execution is enabled.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Suggested polling delay in seconds"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "session_id",
+                    "status"
+                  ],
+                  "properties": {
+                    "session_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "const": "running"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "400": {
             "description": "Invalid input",
             "content": {
