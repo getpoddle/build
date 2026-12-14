@@ -33,13 +33,13 @@ END $$;
 CREATE FUNCTION public.enterprise_api_claim_war_room_job()
 RETURNS SETOF public.enterprise_api_war_room_jobs LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
  UPDATE public.enterprise_api_war_room_jobs j SET state='claimed',claimed_at=now(),claim_token=gen_random_uuid()
- WHERE j.session_id=(SELECT q.session_id FROM public.enterprise_api_war_room_jobs q JOIN public.enterprise_api_war_room_sessions s ON s.id=q.session_id AND s.account_id=q.account_id WHERE q.state='queued' AND s.status='running' ORDER BY q.created_at,q.session_id LIMIT 1 FOR UPDATE OF q SKIP LOCKED)
+ WHERE j.session_id=(SELECT q.session_id FROM public.enterprise_api_war_room_jobs q JOIN public.enterprise_api_war_room_sessions s ON s.id=q.session_id AND s.account_id=q.account_id WHERE q.state='queued' AND s.status='running' AND EXISTS (SELECT 1 FROM public.enterprise_accounts e JOIN public.enterprise_api_entitlements en ON en.account_id=e.id AND en.product_code='war_room' JOIN public.enterprise_api_products p ON p.code='war_room' AND p.enabled AND p.runtime_ready JOIN public.enterprise_licences l ON l.account_id=e.id AND l.organization_id=e.organization_id AND l.contract_id=en.contract_id WHERE e.id=q.account_id AND e.status='active' AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date) ORDER BY q.created_at,q.session_id LIMIT 1 FOR UPDATE OF q SKIP LOCKED)
  RETURNING j.*;
 $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_enqueue_war_room(text,uuid,jsonb),public.enterprise_api_claim_war_room_job() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_enqueue_war_room(text,uuid,jsonb),public.enterprise_api_claim_war_room_job() TO service_role;
 CREATE FUNCTION public.enterprise_api_finish_war_room_job(p_session uuid,p_claim uuid,p_result jsonb)
-RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $queue$
 DECLARE j public.enterprise_api_war_room_jobs%ROWTYPE; n integer;
 BEGIN
  SELECT * INTO j FROM public.enterprise_api_war_room_jobs WHERE session_id=p_session AND claim_token=p_claim AND state='claimed' FOR UPDATE;
@@ -49,7 +49,7 @@ BEGIN
  GET DIAGNOSTICS n=ROW_COUNT;
  UPDATE public.enterprise_api_war_room_jobs SET state=CASE WHEN n=1 AND p_result IS NOT NULL THEN 'completed' ELSE 'failed' END,input=NULL,claim_token=NULL,finished_at=now() WHERE session_id=j.session_id;
  RETURN n=1;
-END $;
+END $queue$;
 REVOKE ALL ON FUNCTION public.enterprise_api_finish_war_room_job(uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_finish_war_room_job(uuid,uuid,jsonb) TO service_role;
 CREATE FUNCTION public.enterprise_api_recover_war_room_jobs()
