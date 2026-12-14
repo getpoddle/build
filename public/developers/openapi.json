@@ -358,6 +358,36 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "product",
+                    "offset",
+                    "limit",
+                    "data"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -523,6 +553,36 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "product",
+                    "offset",
+                    "limit",
+                    "data"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -688,6 +748,36 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "product",
+                    "offset",
+                    "limit",
+                    "data"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -853,6 +943,36 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "product",
+                    "offset",
+                    "limit",
+                    "data"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -1018,6 +1138,36 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "product",
+                    "offset",
+                    "limit",
+                    "data"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -1183,6 +1333,36 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "product",
+                    "offset",
+                    "limit",
+                    "data"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -1348,6 +1528,36 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "product",
+                    "offset",
+                    "limit",
+                    "data"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -1513,6 +1723,36 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "product",
+                    "offset",
+                    "limit",
+                    "data"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -1678,6 +1918,36 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "product",
+                    "offset",
+                    "limit",
+                    "data"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -1843,6 +2113,36 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "product",
+                    "offset",
+                    "limit",
+                    "data"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -2008,6 +2308,36 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "product": {
+                      "type": "string"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "product",
+                    "offset",
+                    "limit",
+                    "data"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -2326,6 +2656,23 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "analysis": {
+                      "type": "string"
+                    },
+                    "advisory_only": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "request_id",
+                    "analysis",
+                    "advisory_only"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -2494,6 +2841,88 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "schema_version": {
+                      "type": "string"
+                    },
+                    "agents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "role": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "analysis": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "role",
+                          "name",
+                          "analysis"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "synthesis": {
+                      "type": "object",
+                      "properties": {
+                        "executive_summary": {
+                          "type": "string"
+                        },
+                        "recommendation": {
+                          "type": "string"
+                        },
+                        "consensus": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "conflicts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "blind_spots": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "actions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "executive_summary",
+                        "recommendation",
+                        "consensus",
+                        "conflicts",
+                        "blind_spots",
+                        "actions"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "session_id",
+                    "schema_version",
+                    "agents",
+                    "synthesis"
+                  ],
                   "additionalProperties": true
                 }
               }
@@ -2627,7 +3056,21 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "See War Room contract in repository; synchronous response until asynchronous release."
+                "required": [
+                  "question"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "question": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "context": {
+                    "type": "string",
+                    "maxLength": 12000
+                  }
+                }
               }
             }
           }
