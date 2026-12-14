@@ -145,3 +145,39 @@ verify_jwt = false
 
 [functions.enterprise-api-decision-replay]
 verify_jwt = false
+
+[functions.enterprise-api-decision-ledger]
+verify_jwt = false
+
+[functions.enterprise-api-decision-map]
+verify_jwt = false
+
+[functions.enterprise-api-decision-ownership]
+verify_jwt = false
+
+[functions.enterprise-api-decision-assurance]
+verify_jwt = false
+
+[functions.enterprise-api-decision-exposure]
+verify_jwt = false
+
+[functions.enterprise-api-delegation-of-authority]
+verify_jwt = false
+
+[functions.enterprise-api-evidence-identification]
+verify_jwt = false
+
+[functions.enterprise-api-evidence-verification]
+verify_jwt = false
+
+[functions.enterprise-api-outcome-intelligence]
+verify_jwt = false
+
+[functions.enterprise-api-governance-reporting]
+verify_jwt = false
+
+[functions.enterprise-api-pattern-intelligence]
+verify_jwt = false
+
+[functions.enterprise-api-quick-analysis]
+verify_jwt = false

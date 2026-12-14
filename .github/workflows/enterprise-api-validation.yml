@@ -24,6 +24,7 @@ jobs:
           deno-version: v2.9.9
       - run: deno test supabase/functions/_shared/enterprise-api-contract_test.ts supabase/functions/_shared/enterprise-api-package-b_test.ts
       - run: deno check --node-modules-dir=auto supabase/functions/enterprise-api-war-room/index.ts supabase/functions/enterprise-api-session/index.ts supabase/functions/enterprise-api-admin-credential/index.ts supabase/functions/enterprise-api-decision-trail/index.ts supabase/functions/enterprise-api-decision-replay/index.ts
+      - run: deno check --node-modules-dir=auto supabase/functions/enterprise-api-decision-ledger/index.ts supabase/functions/enterprise-api-decision-map/index.ts supabase/functions/enterprise-api-decision-ownership/index.ts supabase/functions/enterprise-api-decision-assurance/index.ts supabase/functions/enterprise-api-decision-exposure/index.ts supabase/functions/enterprise-api-delegation-of-authority/index.ts supabase/functions/enterprise-api-evidence-identification/index.ts supabase/functions/enterprise-api-evidence-verification/index.ts supabase/functions/enterprise-api-outcome-intelligence/index.ts supabase/functions/enterprise-api-governance-reporting/index.ts supabase/functions/enterprise-api-pattern-intelligence/index.ts supabase/functions/enterprise-api-quick-analysis/index.ts
       - run: python3 -c "import tomllib; tomllib.load(open('supabase/config.toml','rb'))"
   database:
     runs-on: ubuntu-latest
@@ -59,3 +60,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_history_fixture.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214120000_enterprise_api_decision_trail.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_history_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_package_c_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-api-package-c.review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_package_c_behavior.sql
