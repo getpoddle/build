@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { User, Users, LogOut, Lock, Home, ChevronDown, ChevronLeft, Settings, LayoutDashboard, CreditCard, Sun, Moon, Building2, BookOpen, ClipboardCheck, Shield, BrainCircuit, FileText, List, BarChart3, Map } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -178,7 +179,7 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
             <button
               key={group.id}
               role="listitem"
-              onClick={() => (group.leaves ? onToggleGroup?.(group.id) : group.pageId && handleLeafClick(group.pageId))}
+              onClick={() => (group.leaves ? (onToggleCollapsed?.(), !isOpen && onToggleGroup?.(group.id)) : group.pageId && handleLeafClick(group.pageId))}
               aria-label={group.label}
               aria-current={groupActive ? 'page' : undefined}
               title={group.label}
@@ -220,7 +221,7 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
               )}
             </button>
             {group.leaves && isOpen && (
-              <div className="mt-0.5 space-y-0.5">
+              <div className="mt-1 mb-2 space-y-0.5">
                 {group.leaves.map(leaf => {
                   const leafActive = activeNavId === leaf.id;
                   return (
@@ -229,7 +230,7 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
                       role="listitem"
                       onClick={() => handleLeafClick(leaf.id)}
                       aria-current={leafActive ? 'page' : undefined}
-                      className="w-full flex items-center gap-2 py-2 pl-10 pr-3 rounded-lg text-[13px] font-medium transition-all duration-150"
+                      className="w-full flex items-center gap-2 py-2.5 pl-10 pr-3 rounded-lg text-[13px] font-medium transition-all duration-150"
                       style={{
                         color: leafActive ? 'var(--nav-active-text)' : 'var(--nav-text-muted, var(--app-text-muted))',
                         background: leafActive ? 'var(--nav-active-bg)' : 'transparent',
@@ -258,6 +259,8 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
     <>
       {user && (
         <style>{`
+          [data-poddle-sidebar] button:focus-visible { outline: 2px solid var(--nav-accent); outline-offset: -2px; }
+          [data-poddle-sidebar] button[aria-current='page'] { font-weight: 650; box-shadow: inset 3px 0 var(--nav-accent); }
           @media (min-width: 1280px) {
             .xl-sidebar-offset { left: ${sidebarWidth} !important; transition: left 220ms cubic-bezier(0.4,0,0.2,1); }
             .xl-sidebar-margin { margin-left: ${sidebarWidth} !important; transition: margin-left 220ms cubic-bezier(0.4,0,0.2,1); }
@@ -268,13 +271,15 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
       {user && (
         <aside
           aria-label="Sidebar navigation"
+          data-poddle-sidebar
           className="hidden xl:flex flex-col fixed top-0 left-0 bottom-0 z-50 overflow-hidden"
           style={{
             width: collapsed ? '4.5rem' : '15rem',
             transition: 'width 220ms cubic-bezier(0.4,0,0.2,1)',
             background: 'var(--nav-bg)',
+            ...(!isDark ? { '--nav-bg': '#ffffff', '--nav-border': '#e5e7eb', '--nav-text': '#253247', '--nav-text-muted': '#475569', '--nav-active-text': '#6d28d9', '--nav-active-bg': '#f3edff', '--nav-hover-bg': '#f5f6f8', '--nav-accent': '#6d28d9' } : {}),
             borderRight: '1px solid var(--nav-border)',
-          }}
+          } as CSSProperties}
         >
           {/* Logo row */}
           <div
@@ -309,7 +314,7 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
           </div>
 
           {/* Nav items */}
-          <nav className="flex-1 py-2 space-y-0.5 overflow-y-auto overflow-x-hidden" style={{ padding: collapsed ? '0.5rem 0.5rem' : '0.5rem 0.75rem' }} role="list">
+          <nav className="flex-1 py-3 space-y-1 overflow-y-auto overflow-x-hidden" style={{ padding: collapsed ? '0.5rem 0.5rem' : '0.5rem 0.75rem' }} role="list">
             {renderGroupedNav()}
 
             {isAdmin && (
