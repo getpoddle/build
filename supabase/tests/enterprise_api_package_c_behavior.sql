@@ -8,6 +8,7 @@ BEGIN
  INSERT INTO public.enterprise_api_keys(id,account_id,key_digest,expires_at) VALUES(k,a,d,now()+interval '1 day');
  INSERT INTO public.workspaces(id,organization_id,is_encrypted,decision_category,decision_status) VALUES(w,o,false,'strategy','approved'),(f,gen_random_uuid(),false,'foreign','approved'),(e,o,true,'encrypted','approved');
  INSERT INTO public.workspace_decision_links(id,workspace_id,linked_workspace_id,relationship_type) VALUES(gen_random_uuid(),w,f,'related'),(gen_random_uuid(),w,e,'related');
+ INSERT INTO public.workspace_synthesis(workspace_id,cognitive_bias_flags,risk_signals,decision_health_score) VALUES(w,'[{"bias_name":"confirmation_bias"}]','[{"severity":"high"},{"severity":"high"}]',80),(f,'[{"bias_name":"foreign_secret"}]','[{"severity":"critical"}]',10),(e,'[{"bias_name":"encrypted_secret"}]','[{"severity":"critical"}]',10);
  FOREACH p IN ARRAY ARRAY['decision_ledger','decision_map','decision_ownership','decision_assurance','decision_exposure','delegation_of_authority','evidence_identification','evidence_verification','outcome_intelligence','governance_report','pattern_intelligence','quick_analysis'] LOOP
  UPDATE public.enterprise_api_products SET runtime_ready=true,enabled=true WHERE code=p;
  IF p<>'quick_analysis' AND public.enterprise_api_read_governance(d,w,p,0,1) IS NOT NULL THEN RAISE EXCEPTION 'Missing scope accepted: %',p; END IF;
@@ -21,6 +22,7 @@ BEGIN
  IF r->>'status' IS DISTINCT FROM 'ok' THEN RAISE EXCEPTION 'Read failed: %',p; END IF;
  IF p='decision_map' AND jsonb_array_length(r->'data'->'links') IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'Map leak'; END IF;
  IF p='pattern_intelligence' AND (r->'data'->'categories'->0->>'category' IS DISTINCT FROM 'strategy' OR jsonb_array_length(r->'data'->'categories') IS DISTINCT FROM 1) THEN RAISE EXCEPTION 'Pattern leak'; END IF;
+ IF p='pattern_intelligence' AND (r->'data'->'behavioral_analytics'->>'sample_size' IS DISTINCT FROM '1' OR r->'data'->'behavioral_analytics'->>'dominant_bias' IS DISTINCT FROM 'confirmation_bias' OR r->'data'->'behavioral_analytics'->>'decision_style' IS DISTINCT FROM 'insufficient_data' OR r->'data'->'behavioral_analytics'->'risk_tolerance'->>'medium' IS DISTINCT FROM '1') THEN RAISE EXCEPTION 'Behavioral analytics mismatch'; END IF;
  IF public.enterprise_api_read_governance(d,f,p,0,1) IS NOT NULL OR public.enterprise_api_read_governance(d,e,p,0,1) IS NOT NULL THEN RAISE EXCEPTION 'Tenant or encryption bypass: %',p; END IF;
  IF public.enterprise_api_read_governance(d,w,p,0,1)->>'status' IS DISTINCT FROM 'quota_exceeded' THEN RAISE EXCEPTION 'Quota bypass: %',p; END IF;
  END IF;
