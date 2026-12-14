@@ -60,3 +60,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_history_fixture.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214120000_enterprise_api_decision_trail.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_history_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_package_c_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-api-package-c.review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_package_c_behavior.sql
