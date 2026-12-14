@@ -23,6 +23,7 @@ BEGIN
  IF p_input IS NULL OR jsonb_typeof(p_input)<>'object' OR jsonb_typeof(p_input->'question') IS DISTINCT FROM 'string' OR length(trim(p_input->>'question')) NOT BETWEEN 1 AND 4000 OR (p_input ? 'context' AND (jsonb_typeof(p_input->'context') IS DISTINCT FROM 'string' OR length(p_input->>'context')>12000)) OR (p_input - 'question' - 'context') <> '{}'::jsonb THEN
  RETURN jsonb_build_object('status','invalid_input');
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.enterprise_api_authorize(p_digest,'war_room') a JOIN public.enterprise_accounts e ON e.id=a.account_id JOIN public.enterprise_api_entitlements en ON en.account_id=e.id AND en.product_code='war_room' JOIN public.enterprise_api_products p ON p.code='war_room' AND p.runtime_ready WHERE EXISTS(SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=e.id AND l.organization_id=e.organization_id AND l.contract_id=en.contract_id AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date)) THEN RETURN jsonb_build_object('status','unauthorized'); END IF;
  r:=public.enterprise_api_begin_war_room(p_digest,p_request);
  IF r->>'status' IS DISTINCT FROM 'accepted' THEN RETURN r; END IF;
  INSERT INTO public.enterprise_api_war_room_jobs(session_id,account_id,request_id,input)
@@ -51,4 +52,18 @@ BEGIN
 END $;
 REVOKE ALL ON FUNCTION public.enterprise_api_finish_war_room_job(uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_finish_war_room_job(uuid,uuid,jsonb) TO service_role;
+CREATE FUNCTION public.enterprise_api_recover_war_room_jobs()
+RETURNS integer LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE n integer;
+BEGIN
+ WITH expired AS (
+ UPDATE public.enterprise_api_war_room_jobs SET state='failed',input=NULL,claim_token=NULL,finished_at=now()
+ WHERE (state='claimed' AND claimed_at<now()-interval '30 minutes') OR (state='queued' AND created_at<now()-interval '24 hours')
+ RETURNING session_id,account_id
+ ) UPDATE public.enterprise_api_war_room_sessions s SET status='failed',completed_at=now()
+ FROM expired e WHERE s.id=e.session_id AND s.account_id=e.account_id AND s.status='running';
+ GET DIAGNOSTICS n=ROW_COUNT; RETURN n;
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_recover_war_room_jobs() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_recover_war_room_jobs() TO service_role;
 COMMIT;
