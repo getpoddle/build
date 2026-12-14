@@ -37,4 +37,18 @@ RETURNS SETOF public.enterprise_api_war_room_jobs LANGUAGE sql SECURITY INVOKER 
 $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_enqueue_war_room(text,uuid,jsonb),public.enterprise_api_claim_war_room_job() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_enqueue_war_room(text,uuid,jsonb),public.enterprise_api_claim_war_room_job() TO service_role;
+CREATE FUNCTION public.enterprise_api_finish_war_room_job(p_session uuid,p_claim uuid,p_result jsonb)
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+DECLARE j public.enterprise_api_war_room_jobs%ROWTYPE; n integer;
+BEGIN
+ SELECT * INTO j FROM public.enterprise_api_war_room_jobs WHERE session_id=p_session AND claim_token=p_claim AND state='claimed' FOR UPDATE;
+ IF NOT FOUND THEN RETURN false; END IF;
+ UPDATE public.enterprise_api_war_room_sessions SET status=CASE WHEN p_result IS NULL THEN 'failed' ELSE 'completed' END,result=p_result,completed_at=now()
+ WHERE id=j.session_id AND account_id=j.account_id AND status='running';
+ GET DIAGNOSTICS n=ROW_COUNT;
+ UPDATE public.enterprise_api_war_room_jobs SET state=CASE WHEN n=1 AND p_result IS NOT NULL THEN 'completed' ELSE 'failed' END,input=NULL,claim_token=NULL,finished_at=now() WHERE session_id=j.session_id;
+ RETURN n=1;
+END $;
+REVOKE ALL ON FUNCTION public.enterprise_api_finish_war_room_job(uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_finish_war_room_job(uuid,uuid,jsonb) TO service_role;
 COMMIT;
