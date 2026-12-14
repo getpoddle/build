@@ -23,9 +23,9 @@ export default function PlatformInvitations() {
    if(action==='list') {
     if(!Array.isArray(data?.invitations)) throw new Error('Invalid response');
     setRows(data.invitations);
-   } else if(action==='send') {
+   } else if(action==='send'||action==='resend') {
     if(data?.success!==true||data?.delivery_status!=='submitted') throw new Error('Submission not confirmed');
-    setEmail('');
+    if(action==='send') setEmail('');
     setMessage('Invitation submitted to email provider. Delivery is not yet confirmed.');
     const refreshed=await supabase.functions.invoke('platform-invitations',{body:{action:'list'}});
     if(!refreshed.error&&Array.isArray(refreshed.data?.invitations)) setRows(refreshed.data.invitations);
@@ -55,7 +55,7 @@ export default function PlatformInvitations() {
   <button type="button" disabled={busy} onClick={()=>void request('list')} className="text-sm text-blue-700">Refresh platform invitations</button>
   {message && <p role="status" className="text-sm">{message}</p>}
   <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th>Recipient</th><th>Access</th><th>Status</th><th>Email</th><th>Expires</th><th>Actions</th></tr></thead><tbody>
-   {rows.map(row=><tr key={row.id} className="border-t"><td>{row.invited_email}</td><td>{row.access_type}</td><td>{row.accepted_at?'Accepted':row.revoked_at?'Revoked':Date.parse(row.expires_at)<=Date.now()?'Expired':'Pending'}</td><td>{row.delivery_status==='submitted'?'Submitted to provider':row.delivery_status}</td><td>{new Date(row.expires_at).toLocaleString()}</td><td>{!row.accepted_at&&!row.revoked_at&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm('Revoke this invitation?')) void request('revoke',row.id);}} className="text-red-700">Revoke</button>}</td></tr>)}
+   {rows.map(row=><tr key={row.id} className="border-t"><td>{row.invited_email}</td><td>{row.access_type}</td><td>{row.accepted_at?'Accepted':row.revoked_at?'Revoked':Date.parse(row.expires_at)<=Date.now()?'Expired':'Pending'}</td><td>{row.delivery_status==='submitted'?'Submitted to provider':row.delivery_status}</td><td>{new Date(row.expires_at).toLocaleString()}</td><td>{!row.accepted_at&&!row.revoked_at&&Date.parse(row.expires_at)>Date.now()&&<button type="button" disabled={busy||import.meta.env.VITE_PLATFORM_INVITATIONS_ENABLED!=='true'} onClick={()=>{if(window.confirm('Resend invitation? The previous link will stop working.')) void request('resend',row.id);}} className="text-blue-700 mr-3">Resend</button>}{!row.accepted_at&&!row.revoked_at&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm('Revoke this invitation?')) void request('revoke',row.id);}} className="text-red-700">Revoke</button>}</td></tr>)}
   </tbody></table></div>
  </section>;
 }
