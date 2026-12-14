@@ -26,30 +26,39 @@ Deno.serve(async req => {
  return error||!data?reply(409,{error:"Invitation cannot be revoked"}):reply(200,{success:true});
  }
  // Sending remains disabled until registration and atomic provisioning pass the release gate.
- if(body.action==="send"){
+ if(body.action==="send"||body.action==="resend"){
  if(Deno.env.get("PLATFORM_INVITATIONS_ENABLED")!=="true") return reply(503,{error:"Platform invitation onboarding is not enabled yet"});
  const email=typeof body.email==="string"?body.email.trim().toLowerCase():"";
- if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!["complimentary","demonstration"].includes(body.access_type)) return reply(400,{error:"Invalid recipient or access type"});
- if(typeof body.enable_war_room!=="boolean") return reply(400,{error:"Explicit capability selection required"});
+ if(body.action==="send"&&(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!["complimentary","demonstration"].includes(body.access_type))) return reply(400,{error:"Invalid recipient or access type"});
+ if(body.action==="send"&&typeof body.enable_war_room!=="boolean") return reply(400,{error:"Explicit capability selection required"});
  const limits=[body.licence_days,body.authorized_users,body.max_workspaces,body.max_departments,body.ai_session_limit];
  const maxima=[365,10000,10000,10000,1000000];
- if(limits.some((n,j)=>!Number.isInteger(n)||n<1||n>maxima[j])) return reply(400,{error:"Explicit licence limits required"});
+ if(body.action==="send"&&limits.some((n,j)=>!Number.isInteger(n)||n<1||n>maxima[j])) return reply(400,{error:"Explicit licence limits required"});
  const key=Deno.env.get("RESEND_API_KEY");
  if(!key) return reply(503,{error:"Email service unavailable"});
  const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,"0")).join("");
- const {data:inv,error}=await service.rpc("create_platform_invitation",{p_email:email,p_token_hash:hash,p_access_type:body.access_type,p_admin_id:user.id,p_days:limits[0],p_users:limits[1],p_workspaces:limits[2],p_departments:limits[3],p_sessions:limits[4],p_war_room:body.enable_war_room});
- if(error||!inv) return reply(409,{error:"Unable to create invitation"});
+ let inv:string; let recipient=email;
+ if(body.action==="resend"){
+ if(typeof body.id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.id)) return reply(400,{error:"Invalid invitation"});
+ const {data,error}=await service.rpc("rotate_platform_invitation",{p_id:body.id,p_token_hash:hash,p_admin_id:user.id});
+ if(error||typeof data!=="string") return reply(409,{error:"Unable to resend invitation"});
+ inv=body.id; recipient=data;
+ }else{
+  const {data:created,error}=await service.rpc("create_platform_invitation",{p_email:email,p_token_hash:hash,p_access_type:body.access_type,p_admin_id:user.id,p_days:limits[0],p_users:limits[1],p_workspaces:limits[2],p_departments:limits[3],p_sessions:limits[4],p_war_room:body.enable_war_room});
+ if(error||!created) return reply(409,{error:"Unable to create invitation"});
+
+ inv=created;
+ }
  let submitted=false;
  try {
- const res=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"platform-invite/"+inv},body:JSON.stringify({from:"Poddle <hello@poddleme.com>",to:[email],subject:"You're invited to join Poddle",html:'<h1>Welcome to Poddle</h1><p>You have been invited to register and set up your company on Poddle.</p><p><a href="https://poddleme.com/#join-platform/'+token+'">Accept invitation</a></p><p>This invitation expires in seven days. If unexpected, ignore this email.</p>'})});
+ const res=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"platform-invite/"+inv+"/"+hash},body:JSON.stringify({from:"Poddle <hello@poddleme.com>",to:[recipient],subject:"You're invited to join Poddle",html:'<h1>Welcome to Poddle</h1><p>You have been invited to register and set up your company on Poddle.</p><p><a href="https://poddleme.com/#join-platform/'+token+'">Accept invitation</a></p><p>Use this link before the invitation expires. If unexpected, ignore this email.</p>'})});
  submitted=res.ok;
  }catch{/* record failed submission */}
- const {error:saveError}=await service.from("platform_invitations").update({delivery_status:submitted?"submitted":"failed"}).eq("id",inv);
- if(saveError) return reply(503,{error:"Email submission status could not be recorded"});
+ const {data:saved,error:saveError}=await service.from("platform_invitations").update({delivery_status:submitted?"submitted":"failed"}).eq("id",inv).eq("token_hash",hash).is("revoked_at",null).is("accepted_at",null).select("id").maybeSingle();
+ if(saveError||!saved) return reply(503,{error:"Email submission status could not be recorded"});
  return submitted?reply(200,{success:true,delivery_status:"submitted"}):reply(502,{error:"Email submission failed"});
  }
- if(body.action==="resend") return reply(503,{error:"Resend not enabled yet"});
  return reply(400,{error:"Unknown action"});
  }catch{return reply(500,{error:"Invitation request failed"});}
 });
