@@ -18,8 +18,18 @@ BEGIN
  r:=public.enterprise_api_read_decision_history(d,w,'decision_trail',1,1);
  IF r->>'status' IS DISTINCT FROM 'ok' OR jsonb_array_length(r->'events') IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'Second page failed'; END IF;
  IF public.enterprise_api_read_decision_history(d,w,'decision_trail',0,1)->>'status' IS DISTINCT FROM 'quota_exceeded' THEN RAISE EXCEPTION 'Quota bypass'; END IF;
+ INSERT INTO public.enterprise_api_entitlements(account_id,contract_id,product_code,enabled,monthly_limit,valid_from,valid_until,requests_per_minute) VALUES(a,c,'decision_replay',true,5,now()-interval '1 hour',now()+interval '1 day',1);
+ INSERT INTO public.enterprise_api_key_scopes(key_id,account_id,product_code) VALUES(k,a,'decision_replay');
+ INSERT INTO public.decision_snapshots(id,workspace_id,decision_question,decision_status,snapshot_timestamp) VALUES(gen_random_uuid(),w,'Test decision','approved',now()),(gen_random_uuid(),foreign_w,'Foreign secret','approved',now());
+ r:=public.enterprise_api_read_decision_history(d,w,'decision_replay',0,1);
+ IF r->>'status' IS DISTINCT FROM 'ok' OR jsonb_array_length(r->'snapshots') IS DISTINCT FROM 1 OR r->'snapshots'->0->>'decision_question' IS DISTINCT FROM 'Test decision' THEN RAISE EXCEPTION 'Replay snapshot retrieval failed'; END IF;
+ IF public.enterprise_api_read_decision_history(d,w,'decision_replay',0,1)->>'status' IS DISTINCT FROM 'rate_limited' THEN RAISE EXCEPTION 'Replay rate limit bypass'; END IF;
  UPDATE public.enterprise_licences SET status='suspended' WHERE account_id=a;
  IF public.enterprise_api_read_decision_history(d,w,'decision_trail',0,1) IS NOT NULL THEN RAISE EXCEPTION 'Suspension bypass'; END IF;
+ IF public.enterprise_api_read_decision_history(d,w,'decision_replay',0,1) IS NOT NULL THEN RAISE EXCEPTION 'Replay suspension bypass'; END IF;
+ UPDATE public.enterprise_licences SET status='active' WHERE account_id=a;
+ UPDATE public.enterprise_api_keys SET revoked_at=now() WHERE id=k;
+ IF public.enterprise_api_read_decision_history(d,w,'decision_replay',0,1) IS NOT NULL THEN RAISE EXCEPTION 'Replay revoked key accepted'; END IF;
  IF has_function_privilege('anon','public.enterprise_api_read_decision_history(text,uuid,text,integer,integer)','EXECUTE') OR has_function_privilege('authenticated','public.enterprise_api_read_decision_history(text,uuid,text,integer,integer)','EXECUTE') THEN RAISE EXCEPTION 'Public RPC exposure'; END IF;
 END $$;
 ROLLBACK;
