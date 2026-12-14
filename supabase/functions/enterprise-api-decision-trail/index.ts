@@ -5,7 +5,10 @@ Deno.serve(async req => {
   if(req.method !== "GET") return reply(405,{error:"method_not_allowed"});
   const token = req.headers.get("authorization")?.match(/^Bearer (pdl_live_[0-9a-f]{64})$/)?.[1];
   if(!token) return reply(401,{error:"unauthorized"});
-  const decision = new URL(req.url).searchParams.get("decision_id");
+  const params = new URL(req.url).searchParams;
+  const decision = params.get("decision_id");
+  const offset = Number(params.get("offset") ?? "0"), limit = Number(params.get("limit") ?? "100");
+  if(!Number.isInteger(offset)||offset<0||offset>100000||!Number.isInteger(limit)||limit<1||limit>100) return reply(400,{error:"invalid_pagination"});
   if(!decision || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decision))
     return reply(400,{error:"invalid_input"});
   if(Deno.env.get("ENTERPRISE_DECISION_TRAIL_API_ENABLED") !== "true")
@@ -15,7 +18,7 @@ Deno.serve(async req => {
     const digest = Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
     const client = createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
     // RPC must atomically authorize, meter and read only tenant-owned records.
-    const {data,error} = await client.rpc("enterprise_api_read_decision_trail",{p_digest:digest,p_decision:decision});
+    const {data,error} = await client.rpc("enterprise_api_read_decision_history",{p_digest:digest,p_decision:decision,p_product:"decision_trail",p_offset:offset,p_limit:limit});
     if(error) return reply(503,{error:"unavailable"});
     if(!data) return reply(404,{error:"decision_not_found"});
     if(data.status==="quota_exceeded" || data.status==="rate_limited") return reply(429,{error:data.status});
