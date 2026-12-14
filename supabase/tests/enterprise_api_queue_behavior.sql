@@ -18,7 +18,7 @@ BEGIN
  UPDATE public.enterprise_licences SET status='active' WHERE account_id=a;
  UPDATE public.enterprise_api_keys SET revoked_at=now() WHERE id=k;
  IF EXISTS(SELECT 1 FROM public.enterprise_api_claim_war_room_job()) THEN RAISE EXCEPTION 'revoked key claimed'; END IF;
- UPDATE public.enterprise_api_keys SET revoked_at=NULL,expires_at=now()-interval '1 second' WHERE id=k;
+ UPDATE public.enterprise_api_keys SET revoked_at=NULL,created_at=now()-interval '2 days',expires_at=now()-interval '1 second' WHERE id=k;
  IF EXISTS(SELECT 1 FROM public.enterprise_api_claim_war_room_job()) THEN RAISE EXCEPTION 'expired key claimed'; END IF;
  UPDATE public.enterprise_api_keys SET expires_at=now()+interval '1 day' WHERE id=k;
  DELETE FROM public.enterprise_api_key_scopes WHERE key_id=k AND product_code='war_room';
@@ -27,7 +27,7 @@ BEGIN
  UPDATE public.enterprise_api_entitlements SET enabled=false WHERE account_id=a AND product_code='war_room';
  IF EXISTS(SELECT 1 FROM public.enterprise_api_claim_war_room_job()) THEN RAISE EXCEPTION 'disabled entitlement claimed'; END IF;
  UPDATE public.enterprise_api_entitlements SET enabled=true WHERE account_id=a AND product_code='war_room';
- UPDATE public.enterprise_contracts SET end_date=current_date-1 WHERE id=c;
+ UPDATE public.enterprise_contracts SET start_date=current_date-30,end_date=current_date-1 WHERE id=c;
  IF EXISTS(SELECT 1 FROM public.enterprise_api_claim_war_room_job()) THEN RAISE EXCEPTION 'expired contract claimed'; END IF;
  UPDATE public.enterprise_contracts SET end_date=current_date+30 WHERE id=c;
  SELECT * INTO j FROM public.enterprise_api_claim_war_room_job();
