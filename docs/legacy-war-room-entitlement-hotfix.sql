@@ -43,19 +43,6 @@ IF p_idempotency_key IS NULL OR btrim(p_idempotency_key) = '' THEN
 RETURN jsonb_build_object('allowed', false, 'reason', 'missing_idempotency_key');
 END IF;
 
--- Replay protection: return the recorded decision without consuming again.
-SELECT id, request_id, outcome INTO v_existing
-FROM public.enterprise_ai_consumption
-WHERE reservation_key = p_idempotency_key;
-IF FOUND THEN
-RETURN jsonb_build_object(
-'allowed', v_existing.outcome IN ('reserved','finalized'),
-'reservation_id', v_existing.id,
-'request_id', v_existing.request_id,
-'replayed', true
-);
-END IF;
-
 IF p_organization_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.organizations WHERE id = p_organization_id) AND NOT EXISTS (SELECT 1 FROM public.enterprise_accounts WHERE organization_id = p_organization_id) AND NOT EXISTS (SELECT 1 FROM public.enterprise_licences WHERE organization_id = p_organization_id) THEN
 RETURN jsonb_build_object('allowed', true, 'reason', 'legacy_non_enterprise');
 END IF;
@@ -67,6 +54,24 @@ v_limit := (v_ent ->> 'ai_session_limit')::integer;
 
 -- Serialize per-organization against concurrent reservations.
 PERFORM pg_advisory_xact_lock(hashtext('ent_ai_' || COALESCE(p_organization_id::text, 'none')));
+
+-- Replay protection: return the recorded decision without consuming again.
+SELECT id, request_id, outcome, organization_id, workspace_id, user_id, operation_type INTO v_existing
+FROM public.enterprise_ai_consumption
+WHERE reservation_key = p_idempotency_key;
+IF FOUND THEN
+IF v_existing.organization_id IS DISTINCT FROM p_organization_id OR v_existing.workspace_id IS DISTINCT FROM p_workspace_id OR v_existing.user_id IS DISTINCT FROM p_user_id OR v_existing.operation_type IS DISTINCT FROM p_operation_type THEN
+RETURN jsonb_build_object('allowed',false,'reason','idempotency_conflict');
+END IF;
+RETURN jsonb_build_object(
+'allowed', v_existing.outcome IN ('reserved','finalized'),
+'reservation_id', v_existing.id,
+'request_id', v_existing.request_id,
+'replayed', true
+);
+END IF;
+
+
 
 INSERT INTO public.enterprise_entitlement_usage (organization_id, period_start, ai_sessions_used)
 VALUES (p_organization_id, v_period, 0)
@@ -101,3 +106,5 @@ RETURN jsonb_build_object('allowed', true, 'reservation_id', v_reservation_id,
 END;
 $function$
 ;
+REVOKE EXECUTE ON FUNCTION public.enterprise_reserve_ai_session(uuid,uuid,uuid,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_reserve_ai_session(uuid,uuid,uuid,text,text) TO service_role;
