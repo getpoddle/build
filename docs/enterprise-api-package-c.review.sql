@@ -29,13 +29,13 @@ WHEN 'delegation_of_authority' THEN jsonb_build_object('policies',coalesce((SELE
 END $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_read_governance(text,uuid,text,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_read_governance(text,uuid,text,integer,integer) TO service_role;
-CREATE FUNCTION public.enterprise_api_reserve_quick_analysis(p_digest text,p_request uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+CREATE FUNCTION public.enterprise_api_reserve_quick_analysis(p_digest text,p_request uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $quick$
 DECLARE v_account uuid;
 BEGIN
  SELECT a.account_id INTO v_account FROM public.enterprise_api_authorize(p_digest,'quick_analysis') a JOIN public.enterprise_accounts e ON e.id=a.account_id JOIN public.enterprise_api_products p ON p.code='quick_analysis' AND p.runtime_ready JOIN public.enterprise_api_entitlements en ON en.account_id=a.account_id AND en.product_code=p.code WHERE EXISTS(SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=e.id AND l.organization_id=e.organization_id AND l.contract_id=en.contract_id AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date);
  IF NOT FOUND THEN RETURN jsonb_build_object('status','unauthorized'); END IF;
  RETURN public.enterprise_api_reserve_request(p_digest,'quick_analysis',p_request);
-END $;
+END $quick$;
 REVOKE ALL ON FUNCTION public.enterprise_api_reserve_quick_analysis(text,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_reserve_quick_analysis(text,uuid) TO service_role;
 COMMIT;
