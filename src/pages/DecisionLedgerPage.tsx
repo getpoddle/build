@@ -6,7 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useUserWorkspaces } from '../hooks/useWorkspaceAccess';
 
 const origins: Record<string, string> = { openai: 'OpenAI', anthropic: 'Claude / Anthropic', google: 'Gemini / Google', microsoft: 'Microsoft Copilot', internal_ai: 'Internal AI agent', human: 'Human', other: 'Other' };
-const statuses: Record<string, string> = { draft: 'Draft', under_review: 'Under review', approved: 'Approved', rejected: 'Rejected' };
+const statuses: Record<string, string> = { draft: 'Draft', under_review: 'Under review', approved: 'Approved', rejected: 'Rejected', not_recorded: 'Not recorded' };
 const field = 'w-full rounded-lg border p-3 text-sm';
 const fieldStyle = { background: 'var(--app-surface)', color: 'var(--app-text-primary)', borderColor: 'var(--app-border)' };
 
@@ -26,12 +26,30 @@ export default function DecisionLedgerPage({ onNavigate }: { onNavigate: (page: 
      supabase.from('decision_lifecycles').select('workspace_id, status').in('workspace_id', batch),
     ]);
     if (a.error) throw a.error; if (b.error) throw b.error;
-    for (const row of a.data || []) result[row.id] = { origin: row.decision_origin, model: row.decision_origin_model, status: 'draft' };
+    for (const row of a.data || []) result[row.id] = { origin: row.decision_origin, model: row.decision_origin_model, status: 'not_recorded' };
     for (const row of b.data || []) if (result[row.workspace_id]) result[row.workspace_id].status = row.status;
    }
    return result;
   },
  });
+ const outcomeCoverage = useQuery({
+  queryKey: ['user',user?.id,'ledger-outcome-coverage',ids],
+  enabled: !!user && !loading && !error,
+  queryFn: async () => {
+    const result: Record<string,{planned:boolean; measured:boolean; reviewed:boolean}> = {};
+    for (const id of ids) {
+      const [p,m,r] = await Promise.all([
+        supabase.from('decision_outcome_plans').select('workspace_id').eq('workspace_id',id).limit(1),
+        supabase.from('decision_outcome_measurements').select('workspace_id').eq('workspace_id',id).limit(1),
+        supabase.from('decision_outcome_reviews').select('workspace_id').eq('workspace_id',id).limit(1),
+      ]);
+      for (const q of [p,m,r]) if(q.error) throw q.error;
+      result[id]={planned:!!p.data?.length,measured:!!m.data?.length,reviewed:!!r.data?.length};
+    }
+    return result;
+  },
+ });
+ const [outcomeFilter,setOutcomeFilter]=useState('all');
  const [organizationId,setOrganizationId] = useState('');
  const organizations = useQuery({
   queryKey: ['user', user?.id, 'decision-registration-organizations'], enabled: !!user,
@@ -42,12 +60,13 @@ export default function DecisionLedgerPage({ onNavigate }: { onNavigate: (page: 
   },
  });
  const [search,setSearch] = useState(''); const [filter,setFilter] = useState('all');
+ const [originFilter,setOriginFilter] = useState('all'); const [sortOrder,setSortOrder] = useState('newest');
  const [show,setShow] = useState(false); const [title,setTitle] = useState('');
  const [origin,setOrigin] = useState('openai'); const [model,setModel] = useState('');
  const [sourceSystem,setSourceSystem]=useState(''); const [externalReference,setExternalReference]=useState(''); const [modelVersion,setModelVersion]=useState(''); const [originalAt,setOriginalAt]=useState('');
  const [description,setDescription] = useState(''); const [busy,setBusy] = useState(false); const [message,setMessage] = useState('');
  const rows = workspaces.filter(w => w.source !== 'slack' && metadata.data?.[w.id]).sort((a,b) => (b.created_at || '').localeCompare(a.created_at || ''));
- const visible = rows.filter(w => (filter === 'all' || metadata.data![w.id].status === filter) && `${w.name} ${w.id} ${origins[metadata.data![w.id].origin || ''] || 'Not recorded'}`.toLowerCase().includes(search.toLowerCase()));
+ const visible = rows.filter(w => { const m = metadata.data![w.id]; const o=outcomeCoverage.data?.[w.id]; return (outcomeFilter==='all' || (outcomeCoverage.isSuccess && !!o && (outcomeFilter==='planned'?o.planned:outcomeFilter==='measured'?o.measured:outcomeFilter==='reviewed'?o.reviewed:!o.planned))) && (filter === 'all' || m.status === filter) && (originFilter === 'all' || (m.origin || 'unknown') === originFilter) && `${w.name} ${w.id} ${origins[m.origin || ''] || m.origin || 'Not recorded'} ${m.model || ''} ${w.role}`.toLowerCase().includes(search.trim().toLowerCase()); }).sort((a,b) => sortOrder === 'name' ? a.name.localeCompare(b.name) : sortOrder === 'oldest' ? (a.created_at || '').localeCompare(b.created_at || '') : (b.created_at || '').localeCompare(a.created_at || ''));
  async function register(e: FormEvent) {
   e.preventDefault(); if (busy || !user || !session?.access_token) return;
   if (organizationId && (organizations.isError || !organizations.data?.some(o => o.id === organizationId))) { setMessage('Select an organization you belong to.'); return; }
@@ -80,8 +99,8 @@ export default function DecisionLedgerPage({ onNavigate }: { onNavigate: (page: 
    {message && <p role="alert" style={{color:'var(--negative)'}}>{message}</p>}
    <button type="submit" disabled={busy||!title.trim()||!description.trim()|| (!!organizationId && (organizations.isError || !organizations.data?.some(o=>o.id===organizationId)))} className="rounded-lg border px-4 py-2 disabled:opacity-50">{busy?'Registering…':'Register as draft'}</button>
   </form>}
-  <div className="flex flex-wrap gap-3 mb-4"><input aria-label="Search decisions" placeholder="Search title, origin or ID" className={field+' max-w-sm'} style={fieldStyle} value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Approval status" className={field+' max-w-xs'} style={fieldStyle} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All approval statuses</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><button className="border rounded-lg px-3" onClick={()=>{void refetch();void metadata.refetch();}}>Refresh</button></div>
-  {error || metadata.error ? <p role="alert">Unable to load the ledger. Check your connection and database migration, then refresh.</p> : loading || metadata.isPending ? <p>Loading decisions…</p> : <><div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">{[['Total',rows.length],['Draft',rows.filter(w=>metadata.data![w.id].status==='draft').length],['Under review',rows.filter(w=>metadata.data![w.id].status==='under_review').length],['Approved',rows.filter(w=>metadata.data![w.id].status==='approved').length]].map(([label,count])=><div key={label} className="rounded-xl border p-4" style={fieldStyle}><p className="text-sm">{label}</p><p className="text-2xl font-bold">{count}</p></div>)}</div>
-  {visible.length===0?<p>No matching decisions.</p>:<div className="overflow-x-auto rounded-xl border" style={fieldStyle}><table className="w-full text-left text-sm"><thead><tr>{['Decision','Origin (reported)','Approval','Access role','Created'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{visible.map(w=>{const m=metadata.data![w.id];return <tr key={w.id} className="border-t" style={{borderColor:'var(--app-border)'}}><td className="p-3"><button className="font-semibold text-left underline" onClick={()=>onNavigate('decision-record',w.id)}>{w.name}</button><div className="text-xs break-all" style={{color:'var(--app-text-muted)'}}>{w.id}</div></td><td className="p-3">{m.origin?origins[m.origin]||m.origin:'Not recorded'}{m.model&&<div className="text-xs">{m.model}</div>}</td><td className="p-3">{statuses[m.status]||m.status}</td><td className="p-3">{w.role}</td><td className="p-3">{new Date(w.created_at).toLocaleDateString()}</td></tr>;})}</tbody></table></div>}</>}
+  <div className="flex flex-wrap gap-3 mb-4"><input aria-label="Search decisions" placeholder="Search title, origin, model, role or ID" className={field+' max-w-sm'} style={fieldStyle} value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Approval status" className={field+' max-w-xs'} style={fieldStyle} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All approval statuses</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><select aria-label="Decision origin" className={field+' max-w-xs'} style={fieldStyle} value={originFilter} onChange={e=>setOriginFilter(e.target.value)}><option value="all">All origins</option><option value="unknown">Not recorded</option>{Object.entries(origins).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><select aria-label="Outcome coverage" className={field+' max-w-xs'} style={fieldStyle} value={outcomeFilter} disabled={!outcomeCoverage.isSuccess} onChange={e=>setOutcomeFilter(e.target.value)}><option value="all">All outcome records</option><option value="planned">Plan recorded</option><option value="measured">Measurement recorded</option><option value="reviewed">Review recorded</option><option value="unplanned">No visible plan</option></select><select aria-label="Sort decisions" className={field+' max-w-xs'} style={fieldStyle} value={sortOrder} onChange={e=>setSortOrder(e.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Title A–Z</option></select><button className="border rounded-lg px-3" onClick={()=>{setSearch('');setFilter('all');setOriginFilter('all');setOutcomeFilter('all');setSortOrder('newest');}}>Reset filters</button><button className="border rounded-lg px-3" onClick={()=>{void refetch();void metadata.refetch();void outcomeCoverage.refetch();}}>Refresh</button></div>
+  {error || metadata.error ? <p role="alert">Unable to load the ledger. Check your connection and database migration, then refresh.</p> : loading || metadata.isPending ? <p>Loading decisions…</p> : <><div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">{[['Total',rows.length],['Draft',rows.filter(w=>metadata.data![w.id].status==='draft').length],['Under review',rows.filter(w=>metadata.data![w.id].status==='under_review').length],['Approved',rows.filter(w=>metadata.data![w.id].status==='approved').length],['Rejected',rows.filter(w=>metadata.data![w.id].status==='rejected').length],['Status not recorded',rows.filter(w=>metadata.data![w.id].status==='not_recorded').length]].map(([label,count])=><div key={label} className="rounded-xl border p-4" style={fieldStyle}><p className="text-sm">{label}</p><p className="text-2xl font-bold">{count}</p></div>)}</div>
+  <p className="text-sm mb-3" role="status" style={{color:'var(--app-text-secondary)'}}>Showing {visible.length} of {rows.length} accessible decisions. Outcome history includes recorded activity across versions, not current target achievement.</p>{visible.length===0?<p>No matching decisions.</p>:<div className="overflow-x-auto rounded-xl border" style={fieldStyle}><table className="w-full text-left text-sm"><thead><tr>{['Decision','Origin (reported)','Approval','Access role','Outcome history','Created'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{visible.map(w=>{const m=metadata.data![w.id];return <tr key={w.id} className="border-t" style={{borderColor:'var(--app-border)'}}><td className="p-3"><button className="font-semibold text-left underline" onClick={()=>onNavigate('decision-record',w.id)}>{w.name}</button><div className="text-xs break-all" style={{color:'var(--app-text-muted)'}}>{w.id}</div></td><td className="p-3">{m.origin?origins[m.origin]||m.origin:'Not recorded'}{m.model&&<div className="text-xs">{m.model}</div>}</td><td className="p-3">{statuses[m.status]||m.status}</td><td className="p-3">{w.role}</td><td className="p-3">{outcomeCoverage.isError?'Unavailable':!outcomeCoverage.isSuccess?'Loading…':outcomeCoverage.data[w.id]?.reviewed?'Review recorded':outcomeCoverage.data[w.id]?.measured?'Measurement recorded':outcomeCoverage.data[w.id]?.planned?'Plan recorded':'No visible plan'}</td><td className="p-3">{new Date(w.created_at).toLocaleDateString()}</td></tr>;})}</tbody></table></div>}</>}
  </main>;
 }
