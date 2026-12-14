@@ -5,6 +5,7 @@ CREATE TABLE public.platform_invitations (
  token_hash text NOT NULL UNIQUE CHECK (token_hash ~ '^[0-9a-f]{64}$'),
  invited_by uuid NOT NULL REFERENCES auth.users(id),
  access_type text NOT NULL CHECK (access_type IN ('complimentary','demonstration')),
+ enable_war_room boolean NOT NULL,
  licence_days integer NOT NULL CHECK (licence_days BETWEEN 1 AND 365),
  authorized_users integer NOT NULL CHECK (authorized_users BETWEEN 1 AND 10000),
  max_workspaces integer NOT NULL CHECK (max_workspaces BETWEEN 1 AND 10000),

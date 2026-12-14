@@ -24,14 +24,14 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM public.admins WHERE id=v_inv.invited_by) THEN RAISE EXCEPTION 'Invitation authorization withdrawn'; END IF;
  SELECT id INTO STRICT v_org FROM public.create_organization(btrim(p_company_name));
  INSERT INTO public.enterprise_accounts(legal_company_name,primary_contact_email,organization_id,account_owner,status)
- VALUES(btrim(p_company_name),v_email,v_org,v_inv.invited_by,'onboarding') RETURNING id INTO v_account;
- -- Activate only the explicitly authorized finite allocation. Capability mapping remains a release gate.
+ VALUES(btrim(p_company_name),v_email,v_org,v_inv.invited_by,'active') RETURNING id INTO v_account;
+ -- Activate only the explicitly authorized finite allocation. Explicit capability mapping prevents default allow.
  INSERT INTO public.enterprise_licences(account_id,organization_id,licence_type,status,authorized_users,max_workspaces,max_departments,ai_session_limit,governance_capabilities,notes,access_start,access_end,activated_at)
- VALUES(v_account,v_org,'demonstration','pending_activation',v_inv.authorized_users,v_inv.max_workspaces,v_inv.max_departments,v_inv.ai_session_limit,'{}'::jsonb,'Platform invitation: '||v_inv.access_type,current_date,current_date+v_inv.licence_days-1,NULL) RETURNING id INTO v_licence;
+ VALUES(v_account,v_org,'demonstration','active',v_inv.authorized_users,v_inv.max_workspaces,v_inv.max_departments,v_inv.ai_session_limit,jsonb_build_object('enabled_capabilities',CASE WHEN v_inv.enable_war_room THEN jsonb_build_array('war_room','war_room_synthesis') ELSE '[]'::jsonb END),'Platform invitation: '||v_inv.access_type,current_date,current_date+v_inv.licence_days-1,now()) RETURNING id INTO v_licence;
  INSERT INTO public.enterprise_commercial_audit(entity_type,entity_id,account_id,admin_id,action,details)
  VALUES('licence',v_licence,v_account,v_inv.invited_by,'platform_invitation_provisioned',jsonb_build_object('invitation_id',v_inv.id,'access_type',v_inv.access_type));
  UPDATE public.platform_invitations SET accepted_at=now(),accepted_by=v_uid,organization_id=v_org WHERE id=v_inv.id;
- RETURN jsonb_build_object('organization_id',v_org,'licence_id',v_licence,'licence_status','pending_activation','replayed',false);
+ RETURN jsonb_build_object('organization_id',v_org,'licence_id',v_licence,'licence_status','active','replayed',false);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.accept_platform_invitation(text,text) FROM PUBLIC, anon, authenticated;

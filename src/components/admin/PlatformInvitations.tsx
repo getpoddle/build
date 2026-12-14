@@ -10,6 +10,7 @@ interface Invitation {
 export default function PlatformInvitations() {
  const [email,setEmail]=useState('');
  const [access,setAccess]=useState('demonstration');
+ const [warRoom,setWarRoom]=useState(false);
  const [limits,setLimits]=useState({licence_days:30,authorized_users:1,max_workspaces:5,max_departments:1,ai_session_limit:20});
  const [rows,setRows]=useState<Invitation[]>([]);
  const [busy,setBusy]=useState(false);
@@ -17,7 +18,7 @@ export default function PlatformInvitations() {
  async function request(action:string,id?:string) {
   setBusy(true); setMessage('');
   try {
-   const {data,error}=await supabase.functions.invoke('platform-invitations',{body:{action,id,email:email.trim(),access_type:access,...limits}});
+   const {data,error}=await supabase.functions.invoke('platform-invitations',{body:{action,id,email:email.trim(),access_type:access,enable_war_room:warRoom,...limits}});
    if(error||data?.error) throw new Error('Request failed');
    if(action==='list') {
     if(!Array.isArray(data?.invitations)) throw new Error('Invalid response');
@@ -47,6 +48,7 @@ export default function PlatformInvitations() {
     <option value="demonstration">Demonstration</option><option value="complimentary">Complimentary</option>
    </select>
   </label>
+  <label className="block text-sm"><input type="checkbox" checked={warRoom} onChange={e=>setWarRoom(e.target.checked)}/> War Room and Synthesis</label>
   {Object.entries(limits).map(([key,value])=><label key={key} className="block text-sm font-medium">{key.replaceAll('_',' ')}<input type="number" min={1} value={value} onChange={e=>setLimits(old=>({...old,[key]:Number(e.target.value)}))} className="block w-full border rounded p-2"/></label>)}
   <button type="button" disabled={busy||!email.trim()||import.meta.env.VITE_PLATFORM_INVITATIONS_ENABLED!=='true'} onClick={()=>void request('send')} className="rounded bg-blue-700 text-white px-4 py-2 disabled:opacity-50">Send invitation email</button>
   <p className="text-xs text-slate-500">Sending requires the platform invitation release to be enabled. Provider submission does not confirm delivery.</p>
