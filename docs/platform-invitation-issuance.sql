@@ -14,3 +14,21 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.create_platform_invitation(text,text,text,uuid,integer,integer,integer,integer,integer,boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.create_platform_invitation(text,text,text,uuid,integer,integer,integer,integer,integer,boolean) TO service_role;
+
+-- Rotate the existing invitation atomically; preserve its original allocation.
+CREATE OR REPLACE FUNCTION public.rotate_platform_invitation(p_id uuid,p_token_hash text,p_admin_id uuid)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE v_email text; v_inv public.platform_invitations%ROWTYPE;
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.admins WHERE id=p_admin_id) THEN RAISE EXCEPTION 'Forbidden'; END IF;
+ SELECT invited_email INTO v_email FROM public.platform_invitations WHERE id=p_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Invalid invitation'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtext('platform-recipient:'||v_email));
+ SELECT * INTO v_inv FROM public.platform_invitations WHERE id=p_id FOR UPDATE;
+ IF NOT FOUND OR v_inv.accepted_at IS NOT NULL OR v_inv.revoked_at IS NOT NULL OR v_inv.expires_at<=now() THEN RAISE EXCEPTION 'Invalid invitation'; END IF;
+ UPDATE public.platform_invitations SET token_hash=p_token_hash,delivery_status='pending' WHERE id=p_id;
+ RETURN v_email;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.rotate_platform_invitation(uuid,text,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.rotate_platform_invitation(uuid,text,uuid) TO service_role;
