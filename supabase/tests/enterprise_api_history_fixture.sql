@@ -1,0 +1,13 @@
+ALTER TABLE public.enterprise_accounts ADD COLUMN IF NOT EXISTS organization_id uuid;
+CREATE TABLE public.enterprise_licences(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),account_id uuid,organization_id uuid,contract_id uuid,status text,access_start date,access_end date);
+CREATE TABLE public.workspaces(id uuid PRIMARY KEY,organization_id uuid,is_encrypted boolean);
+CREATE TABLE public.decision_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),workspace_id uuid,event_type text,actor_type text,created_at timestamptz DEFAULT now());
+CREATE TABLE public.decision_versions(id uuid PRIMARY KEY,workspace_id uuid,version_number integer,content_hash text,created_at timestamptz);
+CREATE TABLE public.decision_claims(id uuid PRIMARY KEY,workspace_id uuid,claim_code text,claim_type text,statement text,assumptions jsonb,verification_status text,source_name text,source_reference text,verified_at timestamptz,created_at timestamptz);
+CREATE TABLE public.decision_challenges(id uuid PRIMARY KEY,workspace_id uuid,target_claim_id uuid,challenger_agent_role text,challenge_text text,rebuttal_text text,status text,created_at timestamptz);
+CREATE TABLE public.decision_evidence_files(id uuid PRIMARY KEY,workspace_id uuid,original_name text,mime_type text,sha256_hex text,source_reference text,uploaded_at timestamptz);
+CREATE TABLE public.decision_claim_evidence(id uuid PRIMARY KEY,workspace_id uuid,claim_id uuid,evidence_file_id uuid,linked_at timestamptz);
+CREATE TABLE public.decision_approval_requests(id uuid PRIMARY KEY,workspace_id uuid,version_id uuid,approval_cycle integer,submitted_at timestamptz,outcome text,decided_at timestamptz,justification text);
+CREATE TABLE public.decision_owner_signoffs(id uuid PRIMARY KEY,workspace_id uuid,version_id uuid,signed_at timestamptz,note text);
+CREATE TABLE public.decision_snapshots(id uuid PRIMARY KEY,workspace_id uuid,decision_question text,decision_status text,ai_recommendation text,outstanding_uncertainties jsonb,snapshot_timestamp timestamptz);
+GRANT SELECT ON public.enterprise_licences,public.workspaces,public.decision_events,public.decision_versions,public.decision_claims,public.decision_challenges,public.decision_evidence_files,public.decision_claim_evidence,public.decision_approval_requests,public.decision_owner_signoffs,public.decision_snapshots TO service_role;
