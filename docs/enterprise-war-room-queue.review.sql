@@ -1,0 +1,40 @@
+BEGIN;
+CREATE TABLE public.enterprise_api_war_room_jobs (
+ session_id uuid PRIMARY KEY REFERENCES public.enterprise_api_war_room_sessions(id) ON DELETE CASCADE,
+ account_id uuid NOT NULL,
+ request_id uuid NOT NULL,
+ input jsonb,
+ state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','claimed','completed','failed')),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ claimed_at timestamptz,
+ claim_token uuid,
+ finished_at timestamptz,
+ UNIQUE(account_id,request_id),
+ CHECK (input IS NULL OR jsonb_typeof(input)='object')
+);
+ALTER TABLE public.enterprise_api_war_room_jobs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.enterprise_api_war_room_jobs FROM PUBLIC,anon,authenticated;
+GRANT SELECT,INSERT,UPDATE,DELETE ON public.enterprise_api_war_room_jobs TO service_role;
+CREATE INDEX enterprise_war_room_jobs_queue_idx ON public.enterprise_api_war_room_jobs(created_at) WHERE state='queued';
+CREATE FUNCTION public.enterprise_api_enqueue_war_room(p_digest text,p_request uuid,p_input jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE r jsonb;
+BEGIN
+ IF p_input IS NULL OR jsonb_typeof(p_input)<>'object' OR jsonb_typeof(p_input->'question') IS DISTINCT FROM 'string' OR length(trim(p_input->>'question')) NOT BETWEEN 1 AND 4000 OR (p_input ? 'context' AND (jsonb_typeof(p_input->'context') IS DISTINCT FROM 'string' OR length(p_input->>'context')>12000)) OR (p_input - 'question' - 'context') <> '{}'::jsonb THEN
+ RETURN jsonb_build_object('status','invalid_input');
+ END IF;
+ r:=public.enterprise_api_begin_war_room(p_digest,p_request);
+ IF r->>'status' IS DISTINCT FROM 'accepted' THEN RETURN r; END IF;
+ INSERT INTO public.enterprise_api_war_room_jobs(session_id,account_id,request_id,input)
+ VALUES((r->>'session_id')::uuid,(r->>'account_id')::uuid,p_request,p_input);
+ RETURN r;
+END $$;
+CREATE FUNCTION public.enterprise_api_claim_war_room_job()
+RETURNS SETOF public.enterprise_api_war_room_jobs LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ UPDATE public.enterprise_api_war_room_jobs j SET state='claimed',claimed_at=now(),claim_token=gen_random_uuid()
+ WHERE j.session_id=(SELECT q.session_id FROM public.enterprise_api_war_room_jobs q JOIN public.enterprise_api_war_room_sessions s ON s.id=q.session_id AND s.account_id=q.account_id WHERE q.state='queued' AND s.status='running' ORDER BY q.created_at,q.session_id LIMIT 1 FOR UPDATE OF q SKIP LOCKED)
+ RETURNING j.*;
+$$;
+REVOKE ALL ON FUNCTION public.enterprise_api_enqueue_war_room(text,uuid,jsonb),public.enterprise_api_claim_war_room_job() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_enqueue_war_room(text,uuid,jsonb),public.enterprise_api_claim_war_room_job() TO service_role;
+COMMIT;
