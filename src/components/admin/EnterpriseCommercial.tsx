@@ -1,3 +1,4 @@
+import PlatformInvitations from './PlatformInvitations';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Building2, RefreshCw, Save, CheckCircle, AlertTriangle, Plus, FileText, KeyRound, History, Ban, PlayCircle, XCircle } from 'lucide-react';
@@ -1167,6 +1168,7 @@ export default function EnterpriseCommercial() {
         )}
 
         <section className="rounded-lg border border-blue-200 bg-blue-50 p-4 mb-5 space-y-3">
+          <PlatformInvitations />
           <h4 className="font-bold text-slate-900">Customer invitations</h4>
           <p className="text-sm text-slate-600">Invite the first customer administrator or an employee to an existing organization. Create a secure link and share it directly with the recipient. Send an invitation by email, or create a secure link for manual sharing.</p>
           {savedKey === 'org-email-sent' && <p role="status" className="text-sm text-green-700">Invitation accepted by the email service. Inbox delivery is not yet confirmed.</p>}
