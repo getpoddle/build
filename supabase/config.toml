@@ -175,3 +175,9 @@ verify_jwt = false
 
 [functions.enterprise-api-governance-reporting]
 verify_jwt = false
+
+[functions.enterprise-api-pattern-intelligence]
+verify_jwt = false
+
+[functions.enterprise-api-quick-analysis]
+verify_jwt = false
