@@ -43,7 +43,7 @@ export function makeGateway(fetcher = fetch) {
     body=new Uint8Array(size);let offset=0;for(const chunk of chunks){body.set(chunk,offset);offset+=chunk.byteLength;}
     headers.set("content-type","application/json");
    }
-   const response=await fetcher(upstream+"enterprise-api-"+route+url.search,{method:request.method,headers,body,redirect:"error",signal:AbortSignal.timeout(25000)});
+   const response=await fetcher(upstream+"enterprise-api-"+route+url.search,{method:request.method,headers,body,redirect:"error",signal:AbortSignal.timeout(route==="war-room"||route==="quick-analysis"?55000:30000)});
    const type=response.headers.get("content-type")||"";
    if(!/^application\/json(?:\s*;|$)/i.test(type))return json(502,"upstream_unavailable",id);
    const out=new Headers({"content-type":"application/json","cache-control":"no-store","x-request-id":id,"x-content-type-options":"nosniff"});
