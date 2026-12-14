@@ -181,3 +181,7 @@ verify_jwt = false
 
 [functions.enterprise-api-quick-analysis]
 verify_jwt = false
+
+# Internal worker authenticates using its dedicated secret.
+[functions.enterprise-api-war-room-worker]
+verify_jwt = false
