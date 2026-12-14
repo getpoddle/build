@@ -139,3 +139,9 @@ verify_jwt = false
 
 [functions.enterprise-api-admin-credential]
 verify_jwt = true
+
+[functions.enterprise-api-decision-trail]
+verify_jwt = false
+
+[functions.enterprise-api-decision-replay]
+verify_jwt = false
