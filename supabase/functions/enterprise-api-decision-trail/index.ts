@@ -18,6 +18,9 @@ Deno.serve(async req => {
     const {data,error} = await client.rpc("enterprise_api_read_decision_trail",{p_digest:digest,p_decision:decision});
     if(error) return reply(503,{error:"unavailable"});
     if(!data) return reply(404,{error:"decision_not_found"});
+    if(data.status==="quota_exceeded" || data.status==="rate_limited") return reply(429,{error:data.status});
+    if(data.status==="unauthorized") return reply(404,{error:"decision_not_found"});
+    if(data.status!=="ok") return reply(503,{error:"unavailable"});
     return reply(200,data);
   } catch { return reply(503,{error:"unavailable"}); }
 });
