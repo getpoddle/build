@@ -198,6 +198,13 @@ from = "/research"
 to = "/research/index.html"
 status = 200
 
+# Versioned enterprise API gateway (before SPA fallback)
+[[redirects]]
+from = "/v1/*"
+to = "/.netlify/functions/enterprise-gateway"
+status = 200
+force = true
+
 # React application fallback
 [[redirects]]
 from = "/*"
