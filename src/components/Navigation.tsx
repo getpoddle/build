@@ -33,7 +33,7 @@ interface NavigationProps {
 
 const NAV_ITEMS_AUTH = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'workspaces', label: 'Workspaces', icon: Lock },
+  { id: 'workspaces', label: 'Private Workspaces', icon: Lock },
 ];
 
 const NAV_ITEMS_GUEST = [
@@ -148,6 +148,7 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
   const leafIsOpen = (groupId: string) => (openGroups ? openGroups.includes(groupId) : true);
   const activeNavId = (() => {
     if (currentPage === 'workspace-hub') return 'war-room';
+    if (currentPage === 'workspace-settings') return 'workspaces';
     if (currentPage === 'governance') return 'governance-policies';
     if (currentPage === 'intelligence') return 'intelligence-overview';
     if (currentPage === 'organization') return 'organization';
@@ -163,6 +164,7 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
     <>
       {NAV_STRUCTURE.map((group: NavGroup) => {
         const Icon = group.icon === 'layout' ? LayoutDashboard
+          : group.icon === 'lock' ? Lock
           : group.icon === 'book' ? BookOpen
           : group.icon === 'shield' ? Shield
           : group.icon === 'clipboard' ? ClipboardCheck
