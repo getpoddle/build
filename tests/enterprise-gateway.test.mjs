@@ -1,0 +1,45 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {makeGateway} from "../netlify/functions/enterprise-gateway.mjs";
+const auth="Bearer pdl_live_"+"a".repeat(64);
+const request=(path,init={})=>new Request("https://api.poddleme.com"+path,init);
+test("reject unknown routes and wrong methods without forwarding",async()=>{
+ const gateway=makeGateway(()=>{throw Error("unexpected upstream");});
+ assert.equal((await gateway(request("/v1/admin"))).status,404);
+ assert.equal((await gateway(request("/v1/war-room"))).status,405);
+ assert.equal((await gateway(request("/v1/decision-ledger"))).status,401);
+});
+test("forward only allowed headers and fixed Frankfurt destination",async()=>{
+ const gateway=makeGateway(async(url,init)=>{
+ assert.equal(url,"https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/enterprise-api-decision-ledger?decision_id=test");
+ assert.equal(init.headers.get("authorization"),auth);
+ assert.equal(init.headers.get("cookie"),null);
+ assert.equal(init.redirect,"error");
+ return new Response('{"status":"ok"}',{headers:{"content-type":"application/json","set-cookie":"secret"}});
+ });
+ const r=await gateway(request("/v1/decision-ledger?decision_id=test",{headers:{authorization:auth,cookie:"secret"}}));
+ assert.equal(r.status,200);assert.equal(r.headers.get("set-cookie"),null);assert.equal(r.headers.get("cache-control"),"no-store");
+});
+test("preserve upstream rate limit",async()=>{
+ const gateway=makeGateway(async()=>new Response('{"error":"quota"}',{status:429,headers:{"content-type":"application/json","retry-after":"30"}}));
+ const r=await gateway(request("/v1/decision-ledger",{headers:{authorization:auth}}));
+ assert.equal(r.status,429);assert.equal(r.headers.get("retry-after"),"30");
+});
+test("reject oversized AI requests",async()=>{
+ const gateway=makeGateway(()=>{throw Error("unexpected upstream");});
+ const r=await gateway(request("/v1/quick-analysis",{method:"POST",headers:{authorization:auth,"content-type":"application/json"},body:"x".repeat(32769)}));
+ assert.equal(r.status,413);
+});
+test("preserve idempotency key and request body",async()=>{
+ const gateway=makeGateway(async(url,init)=>{
+ assert.equal(init.headers.get("idempotency-key"),"test-key");
+ assert.equal(new TextDecoder().decode(init.body),'{"question":"test"}');
+ return new Response('{}',{headers:{"content-type":"application/json"}});
+ });
+ assert.equal((await gateway(request("/v1/quick-analysis",{method:"POST",headers:{authorization:auth,"content-type":"application/json","idempotency-key":"test-key"},body:'{"question":"test"}'}))).status,200);
+});
+test("sanitize non-JSON and network failures",async()=>{
+ const req=()=>request("/v1/decision-ledger",{headers:{authorization:auth}});
+ assert.equal((await makeGateway(async()=>new Response("<html>error</html>"))(req())).status,502);
+ assert.equal((await makeGateway(async()=>{throw Error("private");})(req())).status,503);
+});
