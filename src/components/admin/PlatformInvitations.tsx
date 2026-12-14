@@ -49,7 +49,7 @@ export default function PlatformInvitations() {
    </select>
   </label>
   <label className="block text-sm"><input type="checkbox" checked={warRoom} onChange={e=>setWarRoom(e.target.checked)}/> War Room and Synthesis</label>
-  {Object.entries(limits).map(([key,value])=><label key={key} className="block text-sm font-medium">{key.replaceAll('_',' ')}<input type="number" min={1} value={value} onChange={e=>setLimits(old=>({...old,[key]:Number(e.target.value)}))} className="block w-full border rounded p-2"/></label>)}
+  {Object.entries(limits).map(([key,value])=><label key={key} className="block text-sm font-medium">{key.replace(/_/g,' ')}<input type="number" min={1} value={value} onChange={e=>setLimits(old=>({...old,[key]:Number(e.target.value)}))} className="block w-full border rounded p-2"/></label>)}
   <button type="button" disabled={busy||!email.trim()||import.meta.env.VITE_PLATFORM_INVITATIONS_ENABLED!=='true'} onClick={()=>void request('send')} className="rounded bg-blue-700 text-white px-4 py-2 disabled:opacity-50">Send invitation email</button>
   <p className="text-xs text-slate-500">Sending requires the platform invitation release to be enabled. Provider submission does not confirm delivery.</p>
   <button type="button" disabled={busy} onClick={()=>void request('list')} className="text-sm text-blue-700">Refresh platform invitations</button>
