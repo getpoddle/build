@@ -454,7 +454,7 @@ export default function AdminDashboard() {
     {label:'Platform operations',items:[{id:'users',label:'User management',icon:Users,description:'Find and manage user accounts.'},{id:'workspaces',label:'Private workspaces',icon:Shield,description:'Review workspace activity.'},{id:'domains',label:'Domains',icon:Globe,description:'Manage domain configuration.'},{id:'contact-enquiries',label:'Contact inbox',icon:Inbox,description:'Review incoming messages.'}]},
     {label:'Content & intelligence',items:[{id:'blog',label:'Blog',icon:BookOpen,description:'Manage published content.'},{id:'growth',label:'Growth intelligence',icon:TrendingUp,description:'Review growth analytics.'},{id:'dataset',label:'Training dataset',icon:Database,description:'Review training data quality.'}]}
   ] as const;
-  const current = groups.flatMap(g=>[...g.items]).find(item=>item.id===adminView);
+  const current = groups.flatMap(g=>Array.from(g.items as readonly {id:AdminView;label:string;description:string}[])).find(item=>item.id===adminView);
   function navigate(view:AdminView){
     setAdminView(view);
     if(view==='workspaces') void loadAdminWorkspaces();
@@ -470,7 +470,7 @@ export default function AdminDashboard() {
         </nav>
         <div className="mt-6 border-t pt-4 space-y-2"><button onClick={()=>setShowPasswordModal(true)} className="flex items-center gap-2 px-3 py-2 text-sm"><Key className="w-4 h-4"/>Change password</button><button onClick={handleSignOut} className="flex items-center gap-2 px-3 py-2 text-sm text-red-700"><LogOut className="w-4 h-4"/>Sign out</button></div>
       </aside>
-      <div className="lg:ml-64 min-w-0">
+      <div className="lg:ml-64 min-w-0 overflow-x-hidden">
         <header className="bg-white border-b px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-3">
           <div><p className="text-xs text-slate-500">Administration / {current?.label}</p><h2 className="text-2xl font-semibold">{current?.label}</h2><p className="text-sm text-slate-600">{current?.description}</p></div>
           {adminView==='users'&&<button onClick={exportToCSV} disabled={!filteredUsers.length} className="flex gap-2 items-center rounded-lg border px-3 py-2 text-sm disabled:opacity-50"><Download className="w-4 h-4"/>Export CSV</button>}
