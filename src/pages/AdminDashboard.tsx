@@ -18,7 +18,7 @@ import ContactEnquiries from '../components/admin/ContactEnquiries';
 
 import GrowthIntelligence from '../components/admin/GrowthIntelligence';
 
-type AdminView = 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset' | 'enquiries' | 'commercial' | 'enterprise-api' | 'contact-enquiries' | 'growth';
+type AdminView = 'overview' | 'users' | 'domains' | 'workspaces' | 'upgrades' | 'blog' | 'dataset' | 'enquiries' | 'commercial' | 'enterprise-api' | 'contact-enquiries' | 'growth';
 
 interface UpgradeRequest {
   id: string;
@@ -65,7 +65,7 @@ interface ModerationAction {
 }
 
 export default function AdminDashboard() {
-  const [adminView, setAdminView] = useState<AdminView>('users');
+  const [adminView, setAdminView] = useState<AdminView>('overview');
   const [users, setUsers] = useState<UserStats[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -448,168 +448,35 @@ export default function AdminDashboard() {
   // automatically and each stays recoverable for 7 days from its request.
   const pendingDeletionUsers = users.filter(u => isDeletionRequestSuspended(u.deletion_requested_at));
 
+  const groups = [
+    {label:'Start here',items:[{id:'overview',label:'Overview',icon:Shield,description:'Choose an administrative task.'}]},
+    {label:'Enterprise business',items:[{id:'enquiries',label:'Demo requests',icon:Building2,description:'Review enterprise enquiries.'},{id:'commercial',label:'Customers & contracts',icon:FileText,description:'Manage enterprise accounts, contracts and licences.'},{id:'enterprise-api',label:'Enterprise API',icon:Key,description:'Configure customer capabilities and generate API keys.'},{id:'upgrades',label:'Upgrade requests',icon:TrendingUp,description:'Review subscription upgrade requests.'}]},
+    {label:'Platform operations',items:[{id:'users',label:'User management',icon:Users,description:'Find and manage user accounts.'},{id:'workspaces',label:'Private workspaces',icon:Shield,description:'Review workspace activity.'},{id:'domains',label:'Domains',icon:Globe,description:'Manage domain configuration.'},{id:'contact-enquiries',label:'Contact inbox',icon:Inbox,description:'Review incoming messages.'}]},
+    {label:'Content & intelligence',items:[{id:'blog',label:'Blog',icon:BookOpen,description:'Manage published content.'},{id:'growth',label:'Growth intelligence',icon:TrendingUp,description:'Review growth analytics.'},{id:'dataset',label:'Training dataset',icon:Database,description:'Review training data quality.'}]}
+  ] as const;
+  const current = groups.flatMap(g=>Array.from(g.items as readonly {id:AdminView;label:string;description:string}[])).find(item=>item.id===adminView);
+  function navigate(view:AdminView){
+    setAdminView(view);
+    if(view==='workspaces') void loadAdminWorkspaces();
+    if(view==='upgrades') void loadUpgradeRequests('pending');
+    if(view==='dataset') void loadDataset();
+  }
   return (
-    <div className="min-h-screen bg-slate-100">
-      <div className="bg-white border-b border-slate-200 sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4">
-          <div className="flex flex-wrap gap-3 items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center">
-                <Shield className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <h1 className="text-xl font-bold text-slate-900">Admin Dashboard</h1>
-                <p className="text-sm text-slate-600">User Management</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div className="flex items-center flex-wrap border border-slate-200 rounded-lg overflow-hidden">
-                <button
-                  onClick={() => setAdminView('users')}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors ${
-                    adminView === 'users'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Users className="w-4 h-4" />
-                  Users
-                </button>
-                <button
-                  onClick={() => setAdminView('domains')}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
-                    adminView === 'domains'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Globe className="w-4 h-4" />
-                  Domains
-                </button>
-                <button
-                  onClick={() => { setAdminView('workspaces'); loadAdminWorkspaces(); }}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
-                    adminView === 'workspaces'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Shield className="w-4 h-4" />
-                  Workspaces
-                </button>
-                <button
-                  onClick={() => { setAdminView('upgrades'); loadUpgradeRequests('pending'); }}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
-                    adminView === 'upgrades'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <TrendingUp className="w-4 h-4" />
-                  Upgrades
-                  {upgradeRequests.filter(r => r.status === 'pending').length > 0 && adminView !== 'upgrades' && (
-                    <span className="ml-1 bg-amber-500 text-white text-xs font-bold w-4 h-4 rounded-full flex items-center justify-center">
-                      {upgradeRequests.filter(r => r.status === 'pending').length}
-                    </span>
-                  )}
-                </button>
-                <button
-                  onClick={() => setAdminView('blog')}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
-                    adminView === 'blog'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <BookOpen className="w-4 h-4" />
-                  Blog
-                </button>
-                <button
-                  onClick={() => setAdminView('enquiries')}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
-                    adminView === 'enquiries'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Building2 className="w-4 h-4" />
-                  Enquiries
-                </button>
-                <button onClick={() => setAdminView('enterprise-api')} className={`px-3 py-2 text-sm font-medium border-l border-slate-200 ${adminView === 'enterprise-api' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>Enterprise API</button>
-                <button
-                  onClick={() => setAdminView('commercial')}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
-                    adminView === 'commercial'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <FileText className="w-4 h-4" />
-                  Commercial
-                </button>
-                <button
-                  onClick={() => { setAdminView('contact-enquiries'); }}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
-                    adminView === 'contact-enquiries'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Inbox className="w-4 h-4" />
-                  Contact
-                </button>
-                <button
-                  onClick={() => setAdminView('growth')}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-l border-slate-200 ${adminView === 'growth' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
-                ><TrendingUp className="w-4 h-4" /> Growth</button>
-                <button
-                  onClick={() => { setAdminView('dataset'); loadDataset(); }}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors border-l border-slate-200 ${
-                    adminView === 'dataset'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Database className="w-4 h-4" />
-                  Dataset
-                </button>
-              </div>
-              {adminView === 'users' && (
-                <button
-                  onClick={exportToCSV}
-                  disabled={filteredUsers.length === 0}
-                  className="px-4 py-2 border border-green-300 text-green-700 bg-green-50 rounded-lg hover:bg-green-100 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Download className="w-4 h-4" />
-                  Export CSV
-                  {filteredUsers.length > 0 && (
-                    <span className="ml-1 bg-green-200 text-green-800 text-xs font-semibold px-1.5 py-0.5 rounded-full">
-                      {filteredUsers.length}
-                    </span>
-                  )}
-                </button>
-              )}
-              <button
-                onClick={() => setShowPasswordModal(true)}
-                className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-2"
-              >
-                <Key className="w-4 h-4" />
-                Change Password
-              </button>
-              <button
-                onClick={handleSignOut}
-                className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors flex items-center gap-2"
-              >
-                <LogOut className="w-4 h-4" />
-                Sign Out
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <aside className="bg-white border-b lg:border-b-0 lg:border-r border-slate-200 lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:overflow-y-auto p-4">
+        <div className="flex items-center gap-3 mb-6"><Shield className="w-8 h-8 text-violet-700"/><div><h1 className="font-bold">Poddle Admin</h1><p className="text-xs text-slate-500">Management console</p></div></div>
+        <nav aria-label="Administration" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+          {groups.map(group=><div key={group.label}><h2 className="px-3 mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}</h2>{group.items.map(item=><button key={item.id} aria-current={adminView===item.id?'page':undefined} onClick={()=>navigate(item.id)} className={'flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium '+(adminView===item.id?'bg-violet-100 text-violet-900':'text-slate-700 hover:bg-slate-100')}><item.icon className="w-4 h-4 shrink-0"/>{item.label}</button>)}</div>)}
+        </nav>
+        <div className="mt-6 border-t pt-4 space-y-2"><button onClick={()=>setShowPasswordModal(true)} className="flex items-center gap-2 px-3 py-2 text-sm"><Key className="w-4 h-4"/>Change password</button><button onClick={handleSignOut} className="flex items-center gap-2 px-3 py-2 text-sm text-red-700"><LogOut className="w-4 h-4"/>Sign out</button></div>
+      </aside>
+      <div className="lg:ml-64 min-w-0 overflow-x-hidden">
+        <header className="bg-white border-b px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-3">
+          <div><p className="text-xs text-slate-500">Administration / {current?.label}</p><h2 className="text-2xl font-semibold">{current?.label}</h2><p className="text-sm text-slate-600">{current?.description}</p></div>
+          {adminView==='users'&&<button onClick={exportToCSV} disabled={!filteredUsers.length} className="flex gap-2 items-center rounded-lg border px-3 py-2 text-sm disabled:opacity-50"><Download className="w-4 h-4"/>Export CSV</button>}
+        </header>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        {adminView==='overview'&&<div className="space-y-6"><div><h3 className="text-xl font-semibold">What would you like to do?</h3><p className="text-sm text-slate-600">Start with a customer or choose a platform management task.</p></div>{groups.slice(1).map(group=><section key={group.label}><h3 className="font-semibold mb-3">{group.label}</h3><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{group.items.map(item=><button key={item.id} onClick={()=>navigate(item.id)} className="rounded-xl border bg-white p-5 text-left hover:border-violet-500"><item.icon className="w-5 h-5 text-violet-700 mb-3"/><strong>{item.label}</strong><p className="text-sm text-slate-600 mt-1">{item.description}</p></button>)}</div></section>)}</div>}
         {adminView === 'growth' && <GrowthIntelligence />}
         {adminView === 'domains' && (
           <DomainManagement />
@@ -1236,6 +1103,7 @@ export default function AdminDashboard() {
 
       </div>
 
+      </div>
       {showPasswordModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6">

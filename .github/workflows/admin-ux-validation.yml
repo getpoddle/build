@@ -1,0 +1,24 @@
+name: Admin UX validation
+on:
+  pull_request:
+    paths:
+      - 'src/pages/AdminDashboard.tsx'
+      - 'src/components/admin/**'
+      - 'src/tests/EnterpriseApi.test.tsx'
+      - '.github/workflows/admin-ux-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx vitest run src/tests/EnterpriseApi.test.tsx
+      - run: npm run build
