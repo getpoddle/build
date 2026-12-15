@@ -18,7 +18,7 @@ const button='rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font
 const descriptions:Record<string,string>={"war_room":"Multi-agent decision analysis and synthesis.","quick_analysis":"Rapid advisory analysis.","decision_ledger":"Retrieve recorded decisions.","decision_map":"Explore relationships between decisions.","decision_trail":"Inspect decision history and supporting records.","decision_replay":"Review how a decision developed.","decision_ownership":"Identify accountable decision owners.","decision_assurance":"Review assurance status.","decision_exposure":"Review recorded decision risks.","delegation_of_authority":"Review delegated authority.","evidence_identification":"Retrieve identified evidence.","evidence_verification":"Review evidence verification records.","outcome_intelligence":"Review recorded outcomes.","pattern_intelligence":"Explore decision patterns.","governance_reporting":"Retrieve governance reporting data."};
 const localDate=(s:string)=>{const d=new Date(s);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 export default function EnterpriseApi() {
- const [view,setView]=useState('overview');
+ const [view,setView]=useState('keys');
  const [step,setStep]=useState(1);
  const [search,setSearch]=useState('');
  const [availability,setAvailability]=useState('all');
@@ -43,7 +43,7 @@ export default function EnterpriseApi() {
  const [busy,setBusy]=useState(false);
  async function load() {
   const [s,a,c]=await Promise.all([supabase.rpc('enterprise_api_admin_snapshot'),supabase.from('enterprise_accounts').select('id,legal_company_name,status').order('legal_company_name'),supabase.from('enterprise_contracts').select('id,account_id,status,start_date,end_date')]);
-  if(s.error||a.error||c.error){setData(null);throw new Error('Unable to load API administration.');}
+  if(s.error||a.error||c.error){throw new Error('Unable to load API administration.');}
   const snapshot=s.data as Snapshot;setData({...snapshot,products:snapshot.products.filter(p=>p.code!=="war_room_synthesis")});setAccounts(a.data as Account[]);setContracts(c.data as Contract[]);
  }
  useEffect(()=>{void load().catch(()=>setError('Unable to load API administration.'));},[]);
@@ -54,9 +54,10 @@ export default function EnterpriseApi() {
   finally {setBusy(false);}
  }
  async function rpc(name:string,args:Record<string,unknown>) {const {error}=await supabase.rpc(name,args);if(error)throw error;}
- function selectAccount(id:string){setStep(1);setAccount(id);setContract('');setProduct('');setLimit('1000');setRate('30');setScopes([]);setRotate(null);setExpiry('');setSecret('');setEnabled(false);setFrom('');setUntil('');}
+ function selectAccount(id:string){setStep(1);setAccount(id);setContract('');setProduct('');setLimit('1000');setRate('30');setScopes([]);setRotate(null);setExpiry(localDate(new Date(Date.now()+86400000).toISOString()));setSecret('');setEnabled(false);setFrom('');setUntil('');}
  function edit(e:Entitlement){selectAccount(e.account_id);setContract(e.contract_id);setProduct(e.product_code);setLimit(String(e.monthly_limit));setRate(String(e.requests_per_minute??30));setFrom(localDate(e.valid_from));setUntil(localDate(e.valid_until));setEnabled(e.enabled);setStep(3);}
- const eligible=(data?.entitlements||[]).filter(e=>e.account_id===account&&e.enabled&&new Date(e.valid_from)<=new Date()&&new Date(e.valid_until)>new Date()&&data?.products.some(p=>p.code===e.product_code&&p.enabled&&p.runtime_ready));
+ const today=new Date().toISOString().slice(0,10);
+ const eligible=(data?.entitlements||[]).filter(e=>accounts.some(a=>a.id===account&&a.status==='active')&&contracts.some(c=>c.id===e.contract_id&&c.account_id===account&&c.status==='active'&&!!c.start_date&&!!c.end_date&&c.start_date<=today&&c.end_date>=today)&&e.account_id===account&&e.enabled&&new Date(e.valid_from)<=new Date()&&new Date(e.valid_until)>new Date()&&data?.products.some(p=>p.code===e.product_code&&p.enabled&&p.runtime_ready));
  const selectedAccount=accounts.find(a=>a.id===account);
  const selectedProduct=data?.products.find(p=>p.code===product);
  const activeContract=contracts.find(c=>c.id===contract&&c.account_id===account&&c.status==='active');
@@ -64,13 +65,13 @@ export default function EnterpriseApi() {
  const name=(id:string)=>accounts.find(a=>a.id===id)?.legal_company_name||id;
  return <section className="space-y-5 rounded-xl bg-white p-3 sm:p-6 text-slate-900 min-w-0">
  <h2 className="text-xl font-bold">Enterprise API</h2>
- <p className="text-sm text-slate-600">Choose a task below. Customer access, API keys and platform-wide availability are managed separately.</p>
+ <p className="text-sm text-slate-600">Select a customer, choose permitted capabilities and generate an API key.</p>
  {error&&<p role="alert" className="text-red-700">{error}</p>}{notice&&<p role="status">{notice}</p>}
  <button disabled={busy} onClick={()=>void run(async()=>{})} className={button}>Refresh</button>
  {!data&&!error&&<p>Loading…</p>}
  {data&&<>
  <nav aria-label="API management sections" className="flex flex-wrap gap-2 border-b pb-4">
- {([['overview','Overview'],['setup','Customer API setup'],['keys','API credentials'],['products','Product catalogue'],['commercial','Commercial'],['monitor','Usage & monitoring'],['developers','Developer tools'],['test','Test API access']] as const).map(([id,label])=><button key={id} type="button" disabled={busy||!!secret} aria-current={view===id?'page':undefined} onClick={()=>setView(id)} className={'rounded-lg px-4 py-2 text-sm font-medium '+(view===id?'bg-violet-100 text-violet-900':'text-slate-600 hover:bg-slate-100')}>{label}</button>)}
+ {([['keys','API credentials'],['setup','Customer API setup'],['products','Product catalogue'],['overview','Overview'],['commercial','Commercial'],['monitor','Usage & monitoring'],['developers','Developer tools'],['test','Test API access']] as const).map(([id,label])=><button key={id} type="button" disabled={busy||!!secret} aria-current={view===id?'page':undefined} onClick={()=>setView(id)} className={'rounded-lg px-4 py-2 text-sm font-medium '+(view===id?'bg-violet-100 text-violet-900':'text-slate-600 hover:bg-slate-100')}>{label}</button>)}
  </nav>
  {view==='overview'&&<div className="space-y-4">
  <div className="grid gap-3 sm:grid-cols-3">{[['Enterprise customers',accounts.length],['Available capabilities',data.products.filter(p=>p.enabled).length],['Unexpired keys',data.keys.filter(k=>!k.revoked_at&&new Date(k.expires_at)>new Date()).length]].map(([label,count])=><div key={label} className="rounded-xl border p-4"><p className="text-sm text-slate-600">{label}</p><p className="mt-2 text-3xl font-semibold">{count}</p></div>)}</div>
@@ -110,12 +111,12 @@ export default function EnterpriseApi() {
  </div>}
  {view==='keys'&&account&&<div className="space-y-4 rounded-xl border p-4">
  <h3 className="font-semibold">Issue or rotate API key</h3><p className="text-sm text-slate-600">Select the capabilities this key can use. The key is shown only once.</p>
- {!eligible.length&&<div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No currently available customer capabilities. Check product availability and save an enabled customer access configuration with valid dates. <button className={button} onClick={()=>setView('setup')}>Configure access</button></div>}
+ {!eligible.length&&<div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{selectedAccount?.status!=='active'?'Activate this customer in Customers & contracts.':!contracts.some(c=>c.account_id===account&&c.status==='active'&&!!c.start_date&&!!c.end_date&&c.start_date<=today&&c.end_date>=today)?'This customer needs a current active contract.':!data.products.some(p=>p.enabled&&p.runtime_ready)?'No API capabilities have been released yet.':'Enable customer access for an available capability.'} <button className={button} onClick={()=>setView('setup')}>Configure access</button> <button className={button} onClick={()=>setView('products')}>Product catalogue</button></div>}
  <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(secret||!scopes.length||!expiry||selectedAccount?.status!=='active'||scopes.some(code=>!eligible.some(e=>e.product_code===code))||new Date(expiry)<=new Date())return;if(rotate&&!window.confirm('Rotate and immediately revoke the old key?'))return;void run(async()=>{const {data,error}=await supabase.functions.invoke('enterprise-api-admin-credential',{body:{account_id:account,products:scopes,expires_at:new Date(expiry).toISOString(),rotate_key_id:rotate}});if(error||typeof data?.credential!=='string')throw new Error('Issuance failed');setSecret(data.credential);setRotate(null);});}}>
  <fieldset disabled={busy||!account||!!secret} className="space-y-2"><p>{rotate?'Rotating '+rotate:'New credential'}</p>
  {eligible.map(e=><label key={e.product_code} className="block"><input type="checkbox" checked={scopes.includes(e.product_code)} onChange={v=>setScopes(old=>v.target.checked?[...old,e.product_code]:old.filter(x=>x!==e.product_code))}/> {data.products.find(p=>p.code===e.product_code)?.display_name||e.product_code}</label>)}
  <label className="block">Expires (local time)<input required type="datetime-local" className={field} value={expiry} onChange={e=>setExpiry(e.target.value)}/></label>
- <button type="submit" disabled={!scopes.length||selectedAccount?.status!=='active'||scopes.some(code=>!eligible.some(e=>e.product_code===code))} className={button}>{rotate?'Rotate credential':'Generate API key'}</button> {rotate&&<button type="button" className={button} onClick={()=>setRotate(null)}>Cancel rotation</button>}</fieldset></form>
+ <button type="submit" disabled={!expiry||!Number.isFinite(new Date(expiry).getTime())||new Date(expiry)<=new Date()||new Date(expiry).getTime()>Date.now()+365*86400000||!scopes.length||selectedAccount?.status!=='active'||scopes.some(code=>!eligible.some(e=>e.product_code===code))} className="rounded-lg bg-violet-700 text-white px-4 py-2 font-medium disabled:opacity-50">{rotate?'Rotate credential':'Generate API key'}</button> {rotate&&<button type="button" className={button} onClick={()=>setRotate(null)}>Cancel rotation</button>}</fieldset></form>
  {secret&&<div className="border rounded p-3"><p>Copy this credential now. It cannot be retrieved again.</p><input aria-label="New credential" readOnly value={secret} className={field} autoComplete="off"/><button className={button} onClick={()=>void navigator.clipboard.writeText(secret).catch(()=>setError('Copy failed; select the credential manually.'))}>Copy</button> <button className={button} onClick={()=>setSecret('')}>Dismiss permanently</button></div>}
  <h3 className="font-semibold">Credentials</h3>
  {data.keys.filter(k=>!account||k.account_id===account).map(k=><div key={k.id} className="border-b py-2 break-all"><p>{name(k.account_id)} · {k.id}</p><p>{k.revoked_at?'Revoked':new Date(k.expires_at)<=new Date()?'Expired':'Not revoked'} · Expires {k.expires_at}</p><p>{data.scopes.filter(s=>s.key_id===k.id).map(s=>s.product_code).join(', ')}</p>{!k.revoked_at&&<><button disabled={busy||!!secret} className={button} onClick={()=>{selectAccount(k.account_id);setRotate(k.id);setScopes(data.scopes.filter(s=>s.key_id===k.id).map(s=>s.product_code));}}>Rotate</button> <button disabled={busy} className={button} onClick={()=>{if(window.confirm('Revoke this credential permanently?'))void run(()=>rpc('enterprise_api_admin_revoke',{p_key:k.id}));}}>Revoke</button></>}</div>)}
