@@ -18,6 +18,8 @@ const button='rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font
 const localDate=(s:string)=>{const d=new Date(s);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 export default function EnterpriseApi() {
  const [view,setView]=useState('overview');
+ const [step,setStep]=useState(1);
+ const [monitorView,setMonitorView]=useState('usage');
  const [data,setData]=useState<Snapshot|null>(null);
  const [accounts,setAccounts]=useState<Account[]>([]);
  const [contracts,setContracts]=useState<Contract[]>([]);
@@ -49,9 +51,13 @@ export default function EnterpriseApi() {
   finally {setBusy(false);}
  }
  async function rpc(name:string,args:Record<string,unknown>) {const {error}=await supabase.rpc(name,args);if(error)throw error;}
- function selectAccount(id:string){setAccount(id);setContract('');setProduct('');setLimit('1000');setRate('30');setScopes([]);setRotate(null);setExpiry('');setSecret('');setEnabled(false);setFrom('');setUntil('');}
- function edit(e:Entitlement){selectAccount(e.account_id);setContract(e.contract_id);setProduct(e.product_code);setLimit(String(e.monthly_limit));setRate(String(e.requests_per_minute??30));setFrom(localDate(e.valid_from));setUntil(localDate(e.valid_until));setEnabled(e.enabled);}
+ function selectAccount(id:string){setStep(1);setAccount(id);setContract('');setProduct('');setLimit('1000');setRate('30');setScopes([]);setRotate(null);setExpiry('');setSecret('');setEnabled(false);setFrom('');setUntil('');}
+ function edit(e:Entitlement){selectAccount(e.account_id);setContract(e.contract_id);setProduct(e.product_code);setLimit(String(e.monthly_limit));setRate(String(e.requests_per_minute??30));setFrom(localDate(e.valid_from));setUntil(localDate(e.valid_until));setEnabled(e.enabled);setStep(3);}
  const eligible=(data?.entitlements||[]).filter(e=>e.account_id===account&&e.enabled&&new Date(e.valid_from)<=new Date()&&new Date(e.valid_until)>new Date()&&data?.products.some(p=>p.code===e.product_code&&p.enabled));
+ const selectedAccount=accounts.find(a=>a.id===account);
+ const selectedProduct=data?.products.find(p=>p.code===product);
+ const activeContract=contracts.find(c=>c.id===contract&&c.account_id===account&&c.status==='active');
+ const canConfigure=selectedAccount?.status==='active'&&!!activeContract&&!!selectedProduct?.enabled&&!!selectedProduct.runtime_ready;
  const name=(id:string)=>accounts.find(a=>a.id===id)?.legal_company_name||id;
  return <section className="space-y-5 rounded-xl bg-white p-6 text-slate-900">
  <h2 className="text-xl font-bold">Enterprise API</h2>
@@ -75,16 +81,21 @@ export default function EnterpriseApi() {
  {(view==='setup'||view==='keys')&&<div className="rounded-xl border p-4 space-y-2"><h3 className="font-semibold">Select enterprise customer</h3><p className="text-sm text-slate-600">All changes below apply to this customer only.</p><label className="block">Customer<select className={field} disabled={busy||!!secret} value={account} onChange={e=>selectAccount(e.target.value)}><option value="">Select customer</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.legal_company_name} ({a.status})</option>)}</select></label>
  {!account&&<p className="text-sm text-slate-600">Choose a customer to get started. Create the account and contract in enterprise administration if missing.</p>}{account&&accounts.find(a=>a.id===account)?.status!=='active'&&<p role="status" className="text-amber-800">This account is not active. Activate it before testing access.</p>}</div>}
  {view==='setup'&&account&&<div className="space-y-4 rounded-xl border p-4">
+ <div className="flex flex-wrap gap-2 text-sm" aria-label="Setup progress">{['Customer & contract','Capability','Limits & access'].map((label,i)=><span key={label} aria-current={step===i+1?'step':undefined} className={'rounded-lg px-3 py-2 '+(step===i+1?'bg-violet-100 text-violet-900 font-semibold':'bg-slate-100 text-slate-600')}>{i+1}. {label}</span>)}</div>
  <h3 className="font-semibold">Configure customer access</h3><p className="text-sm text-slate-600">Choose one capability, its contract, usage allowance and access period. Repeat for additional capabilities.</p>
- <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(!Number.isSafeInteger(Number(limit))||Number(limit)<1||new Date(until)<=new Date(from)){setError('Enter a positive integer quota and valid date range.');return;}void run(()=>rpc('enterprise_api_admin_set_entitlement',{p_account:account,p_contract:contract,p_product:product,p_enabled:enabled,p_limit:Number(limit),p_from:new Date(from).toISOString(),p_until:new Date(until).toISOString()}));}}>
+ <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(step!==3)return;if(enabled&&!canConfigure){setError('An active customer, active contract and available capability are required.');return;}if(!Number.isSafeInteger(Number(limit))||Number(limit)<1||new Date(until)<=new Date(from)){setError('Enter a positive integer quota and valid date range.');return;}void run(()=>rpc('enterprise_api_admin_set_entitlement',{p_account:account,p_contract:contract,p_product:product,p_enabled:enabled,p_limit:Number(limit),p_from:new Date(from).toISOString(),p_until:new Date(until).toISOString()}));}}>
  <fieldset disabled={busy||!account} className="space-y-3">
- <label className="block">Contract<select required className={field} value={contract} onChange={e=>setContract(e.target.value)}><option value="">Select contract</option>{contracts.filter(c=>c.account_id===account).map(c=><option key={c.id} value={c.id}>{c.status} · {c.start_date||'No start'} to {c.end_date||'No end'} · {c.id.slice(0,8)}</option>)}</select></label>
- <label className="block">Product<select required className={field} value={product} onChange={e=>{setProduct(e.target.value);setRate(String(data.entitlements.find(x=>x.account_id===account&&x.product_code===e.target.value)?.requests_per_minute??30));}}><option value="">Select product</option>{data.products.map(p=><option key={p.code} value={p.code}>{p.display_name || p.code} {!p.runtime_ready?'(planned)':''}</option>)}</select></label>
+ <div hidden={step!==1}><label className="block">Contract<select required className={field} value={contract} onChange={e=>setContract(e.target.value)}><option value="">Select contract</option>{contracts.filter(c=>c.account_id===account).map(c=><option key={c.id} value={c.id}>{c.status} · {c.start_date||'No start'} to {c.end_date||'No end'} · {c.id.slice(0,8)}</option>)}</select></label>
+ <p className="mt-2 text-sm text-slate-600">Choose an active contract for this customer. If none exists, visit Customers & contracts.</p></div>
+ <div hidden={step!==2}><label className="block">Capability<select required className={field} value={product} onChange={e=>{setProduct(e.target.value);setRate(String(data.entitlements.find(x=>x.account_id===account&&x.product_code===e.target.value)?.requests_per_minute??30));}}><option value="">Select product</option>{data.products.map(p=><option key={p.code} value={p.code}>{p.display_name || p.code} {!p.runtime_ready?'(not ready)':!p.enabled?'(not available)':''}</option>)}</select></label>
+ <p className="mt-2 text-sm text-slate-600">Only approved and available capabilities can be granted. <button type="button" className={button} onClick={()=>setView('products')}>View catalogue</button></p></div>
+ <div hidden={step!==3} className="space-y-3"><p className="text-sm font-medium">{selectedAccount?.legal_company_name} · {selectedProduct?.display_name||product}</p>
  <label className="block">Monthly requests<input required type="number" min="1" step="1" className={field} value={limit} onChange={e=>setLimit(e.target.value)}/></label>
  <label className="block">Valid from (local time)<input required type="datetime-local" className={field} value={from} onChange={e=>setFrom(e.target.value)}/></label>
  <label className="block">Valid until (local time)<input required type="datetime-local" className={field} value={until} onChange={e=>setUntil(e.target.value)}/></label>
  <label><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/> Allow this customer to use the capability</label>
- <div><button className={button} type="submit">Save customer access</button></div></fieldset></form>
+ <div><button className="rounded-lg bg-violet-700 text-white px-4 py-2 disabled:opacity-50" type="submit" disabled={enabled&&!canConfigure}>Save customer access</button></div></div>
+ <div className="flex gap-2">{step>1&&<button type="button" className={button} onClick={()=>setStep(step-1)}>Back</button>}{step<3&&<button type="button" className="rounded-lg bg-violet-700 text-white px-4 py-2 disabled:opacity-50" disabled={step===1?!contract:!product} onClick={()=>setStep(step+1)}>Continue</button>}</div></fieldset></form>
  {data.entitlements.filter(e=>!account||e.account_id===account).map(e=><div key={e.account_id+e.product_code} className="border-b py-2">{name(e.account_id)} · {e.product_code} · {e.enabled?'Enabled':'Disabled'} · {e.monthly_limit}/month · {e.requests_per_minute??30}/minute <button disabled={busy} className={button} onClick={()=>edit(e)}>Edit</button></div>)}
  <h3 className="font-semibold">Customer rate limit</h3>
  <form className="space-y-2" onSubmit={e=>{e.preventDefault();const n=Number(rate);if(!Number.isInteger(n)||n<1||n>10000||!account||!product)return;void run(()=>rpc('enterprise_api_admin_set_rate',{p_account:account,p_product:product,p_rate:n}));}}>
@@ -96,11 +107,11 @@ export default function EnterpriseApi() {
  {view==='keys'&&account&&<div className="space-y-4 rounded-xl border p-4">
  <h3 className="font-semibold">Issue or rotate API key</h3><p className="text-sm text-slate-600">Select the capabilities this key can use. The key is shown only once.</p>
  {!eligible.length&&<div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No currently available customer capabilities. Check product availability and save an enabled customer access configuration with valid dates. <button className={button} onClick={()=>setView('setup')}>Configure access</button></div>}
- <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(secret||!scopes.length||!expiry)return;if(rotate&&!window.confirm('Rotate and immediately revoke the old key?'))return;void run(async()=>{const {data,error}=await supabase.functions.invoke('enterprise-api-admin-credential',{body:{account_id:account,products:scopes,expires_at:new Date(expiry).toISOString(),rotate_key_id:rotate}});if(error||typeof data?.credential!=='string')throw new Error('Issuance failed');setSecret(data.credential);setRotate(null);});}}>
+ <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(secret||!scopes.length||!expiry||selectedAccount?.status!=='active'||scopes.some(code=>!eligible.some(e=>e.product_code===code))||new Date(expiry)<=new Date())return;if(rotate&&!window.confirm('Rotate and immediately revoke the old key?'))return;void run(async()=>{const {data,error}=await supabase.functions.invoke('enterprise-api-admin-credential',{body:{account_id:account,products:scopes,expires_at:new Date(expiry).toISOString(),rotate_key_id:rotate}});if(error||typeof data?.credential!=='string')throw new Error('Issuance failed');setSecret(data.credential);setRotate(null);});}}>
  <fieldset disabled={busy||!account||!!secret} className="space-y-2"><p>{rotate?'Rotating '+rotate:'New credential'}</p>
  {eligible.map(e=><label key={e.product_code} className="block"><input type="checkbox" checked={scopes.includes(e.product_code)} onChange={v=>setScopes(old=>v.target.checked?[...old,e.product_code]:old.filter(x=>x!==e.product_code))}/> {data.products.find(p=>p.code===e.product_code)?.display_name||e.product_code}</label>)}
  <label className="block">Expires (local time)<input required type="datetime-local" className={field} value={expiry} onChange={e=>setExpiry(e.target.value)}/></label>
- <button type="submit" disabled={!scopes.length} className={button}>{rotate?'Rotate credential':'Generate API key'}</button> {rotate&&<button type="button" className={button} onClick={()=>setRotate(null)}>Cancel rotation</button>}</fieldset></form>
+ <button type="submit" disabled={!scopes.length||selectedAccount?.status!=='active'||scopes.some(code=>!eligible.some(e=>e.product_code===code))} className={button}>{rotate?'Rotate credential':'Generate API key'}</button> {rotate&&<button type="button" className={button} onClick={()=>setRotate(null)}>Cancel rotation</button>}</fieldset></form>
  {secret&&<div className="border rounded p-3"><p>Copy this credential now. It cannot be retrieved again.</p><input aria-label="New credential" readOnly value={secret} className={field} autoComplete="off"/><button className={button} onClick={()=>void navigator.clipboard.writeText(secret).catch(()=>setError('Copy failed; select the credential manually.'))}>Copy</button> <button className={button} onClick={()=>setSecret('')}>Dismiss permanently</button></div>}
  <h3 className="font-semibold">Credentials</h3>
  {data.keys.filter(k=>!account||k.account_id===account).map(k=><div key={k.id} className="border-b py-2 break-all"><p>{name(k.account_id)} · {k.id}</p><p>{k.revoked_at?'Revoked':new Date(k.expires_at)<=new Date()?'Expired':'Not revoked'} · Expires {k.expires_at}</p><p>{data.scopes.filter(s=>s.key_id===k.id).map(s=>s.product_code).join(', ')}</p>{!k.revoked_at&&<><button disabled={busy||!!secret} className={button} onClick={()=>{selectAccount(k.account_id);setRotate(k.id);setScopes(data.scopes.filter(s=>s.key_id===k.id).map(s=>s.product_code));}}>Rotate</button> <button disabled={busy} className={button} onClick={()=>{if(window.confirm('Revoke this credential permanently?'))void run(()=>rpc('enterprise_api_admin_revoke',{p_key:k.id}));}}>Revoke</button></>}</div>)}
@@ -108,12 +119,15 @@ export default function EnterpriseApi() {
  {view==='commercial'&&<EnterpriseApiCommercial products={data.products} accounts={accounts} contracts={contracts} />}
  {view==='developers'&&<EnterpriseApiDevelopers accounts={accounts} />}
  {view==='monitor'&&<div className="space-y-5">
- <EnterpriseApiCosts accounts={accounts} />
- <EnterpriseApiEconomics accounts={accounts} />
- <EnterpriseApiExecution accounts={accounts} />
- <EnterpriseApiCredits accounts={accounts} />
+ <nav aria-label="Monitoring sections" className="flex flex-wrap gap-2">{[['usage','Request usage'],['costs','Provider costs'],['economics','Unit economics'],['execution','Execution health'],['credits','Credits']].map(([id,label])=><button key={id} className={button} aria-current={monitorView===id?'page':undefined} onClick={()=>setMonitorView(id)}>{label}</button>)}</nav>
+ {monitorView==='costs'&&<EnterpriseApiCosts accounts={accounts} />}
+ {monitorView==='economics'&&<EnterpriseApiEconomics accounts={accounts} />}
+ {monitorView==='execution'&&<EnterpriseApiExecution accounts={accounts} />}
+ {monitorView==='credits'&&<EnterpriseApiCredits accounts={accounts} />}
+ {monitorView==='usage'&&<div className="space-y-2">
  <h3 className="font-semibold">Recent usage</h3>
- {data.usage.filter(u=>!account||u.account_id===account).map(u=><div key={u.account_id+u.product_code+u.period_start}>{name(u.account_id)} · {u.product_code} · {u.period_start} · {u.consumed}</div>)}
+ {data.usage.map(u=><div key={u.account_id+u.product_code+u.period_start}>{name(u.account_id)} · {u.product_code} · {u.period_start} · {u.consumed}</div>)}
+ </div>}
  </div>}
  </>}
  </section>;
