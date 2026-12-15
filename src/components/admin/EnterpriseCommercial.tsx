@@ -157,7 +157,7 @@ const AUDIT_ACTIONS: Record<string, string> = {
   licence_terminate: 'Licence terminated',
 };
 
-const inputCls = 'w-full px-3 py-2 text-sm border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500';
+const inputCls = 'w-full min-w-0 bg-white px-3 py-2.5 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500';
 
 interface EntitlementRow {
   ex_organization_id: string;
@@ -1131,7 +1131,7 @@ export default function EnterpriseCommercial() {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 p-5">
+      <div className="bg-white rounded-xl border border-slate-200 p-3 sm:p-5 min-w-0">
         <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ background: 'rgba(37,99,235,0.08)' }}>
@@ -1182,7 +1182,7 @@ export default function EnterpriseCommercial() {
           <h4 className="font-bold text-slate-900">Customer invitations</h4>
           <p className="text-sm text-slate-600">Invite the first customer administrator or an employee to an existing organization. Create a secure link and share it directly with the recipient. Send an invitation by email, or create a secure link for manual sharing.</p>
           {savedKey === 'org-email-sent' && <p role="status" className="text-sm text-green-700">Invitation accepted by the email service. Inbox delivery is not yet confirmed.</p>}
-          {orgs.length === 0 ? <p className="text-sm text-slate-600">No organizations available. Provision a customer organization in Accounts first.</p> : <>
+          {orgs.length === 0 ? <p className="text-sm text-slate-600">No organizations available. Provision a customer organization in Onboarding first.</p> : <>
             <div className="grid gap-2 sm:grid-cols-3">
               <label className="text-xs font-semibold">Organization<select className={inputCls} value={inviteForm?.organization_id ?? ''} onChange={e => setInviteForm(e.target.value ? { organization_id: e.target.value, email: '', role: 'admin' } : null)}><option value="">Select organization</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
               <label className="text-xs font-semibold">Recipient email<input className={inputCls} type="email" disabled={!inviteForm} value={inviteForm?.email ?? ''} onChange={e => setInviteForm(old => old ? {...old,email:e.target.value} : null)} placeholder="admin@company.com"/></label>
