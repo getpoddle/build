@@ -4,6 +4,7 @@ on:
     paths:
       - 'src/pages/AdminDashboard.tsx'
       - 'src/components/admin/**'
+      - 'src/tests/EnterpriseApi.test.tsx'
       - '.github/workflows/admin-ux-validation.yml'
   workflow_dispatch:
 permissions:
@@ -19,5 +20,5 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run typecheck
-      - run: npx vitest run src/components/admin/EnterpriseApi.test.tsx
+      - run: npx vitest run src/tests/EnterpriseApi.test.tsx
       - run: npm run build
