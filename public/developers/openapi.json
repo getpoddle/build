@@ -23,12 +23,70 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "decision_id"
+                            ],
+                            "properties": {
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -148,11 +206,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -188,12 +247,70 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "decision_id"
+                            ],
+                            "properties": {
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -313,11 +430,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -353,88 +471,146 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "const": "ok"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "lifecycle"
+                          ],
+                          "properties": {
+                            "lifecycle": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "workspace_id",
+                                  "status",
+                                  "submitted_at",
+                                  "decided_at",
+                                  "revision_count",
+                                  "approval_cycle",
+                                  "current_version_id",
+                                  "bound_content_hash"
+                                ],
+                                "properties": {
+                                  "workspace_id": {
+                                    "description": "Recorded workspace id"
+                                  },
+                                  "status": {
+                                    "description": "Recorded status"
+                                  },
+                                  "submitted_at": {
+                                    "description": "Recorded submitted at"
+                                  },
+                                  "decided_at": {
+                                    "description": "Recorded decided at"
+                                  },
+                                  "revision_count": {
+                                    "description": "Recorded revision count"
+                                  },
+                                  "approval_cycle": {
+                                    "description": "Recorded approval cycle"
+                                  },
+                                  "current_version_id": {
+                                    "description": "Recorded current version id"
+                                  },
+                                  "bound_content_hash": {
+                                    "description": "Recorded bound content hash"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "additionalProperties": true
                     },
-                    "decision_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "product": {
-                      "type": "string"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "data": {
+                    {
                       "type": "object",
                       "required": [
-                        "lifecycle"
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
                       ],
                       "properties": {
-                        "lifecycle": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
                           "type": "array",
                           "items": {
                             "type": "object",
                             "required": [
-                              "workspace_id",
-                              "status",
-                              "submitted_at",
-                              "decided_at",
-                              "revision_count",
-                              "approval_cycle",
-                              "current_version_id",
-                              "bound_content_hash"
+                              "decision_id"
                             ],
                             "properties": {
-                              "workspace_id": {
-                                "description": "Recorded workspace id"
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
                               },
-                              "status": {
-                                "description": "Recorded status"
+                              "created_at": {
+                                "type": "string"
                               },
-                              "submitted_at": {
-                                "description": "Recorded submitted at"
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
-                              "decided_at": {
-                                "description": "Recorded decided at"
-                              },
-                              "revision_count": {
-                                "description": "Recorded revision count"
-                              },
-                              "approval_cycle": {
-                                "description": "Recorded approval cycle"
-                              },
-                              "current_version_id": {
-                                "description": "Recorded current version id"
-                              },
-                              "bound_content_hash": {
-                                "description": "Recorded bound content hash"
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             }
                           }
                         }
                       }
                     }
-                  },
-                  "required": [
-                    "status",
-                    "decision_id",
-                    "product",
-                    "offset",
-                    "limit",
-                    "data"
-                  ],
-                  "additionalProperties": true
+                  ]
                 }
               }
             }
@@ -554,11 +730,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -594,72 +771,130 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "const": "ok"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "links"
+                          ],
+                          "properties": {
+                            "links": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "linked_workspace_id",
+                                  "relationship_type",
+                                  "created_at"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "linked_workspace_id": {
+                                    "description": "Recorded linked workspace id"
+                                  },
+                                  "relationship_type": {
+                                    "description": "Recorded relationship type"
+                                  },
+                                  "created_at": {
+                                    "description": "Recorded created at"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "additionalProperties": true
                     },
-                    "decision_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "product": {
-                      "type": "string"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "data": {
+                    {
                       "type": "object",
                       "required": [
-                        "links"
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
                       ],
                       "properties": {
-                        "links": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
                           "type": "array",
                           "items": {
                             "type": "object",
                             "required": [
-                              "id",
-                              "linked_workspace_id",
-                              "relationship_type",
-                              "created_at"
+                              "decision_id"
                             ],
                             "properties": {
-                              "id": {
-                                "description": "Recorded id"
-                              },
-                              "linked_workspace_id": {
-                                "description": "Recorded linked workspace id"
-                              },
-                              "relationship_type": {
-                                "description": "Recorded relationship type"
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
                               },
                               "created_at": {
-                                "description": "Recorded created at"
+                                "type": "string"
+                              },
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             }
                           }
                         }
                       }
                     }
-                  },
-                  "required": [
-                    "status",
-                    "decision_id",
-                    "product",
-                    "offset",
-                    "limit",
-                    "data"
-                  ],
-                  "additionalProperties": true
+                  ]
                 }
               }
             }
@@ -779,11 +1014,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -819,80 +1055,138 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "const": "ok"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "signoffs"
+                          ],
+                          "properties": {
+                            "signoffs": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "version_id",
+                                  "signed_by_name",
+                                  "signed_by_role",
+                                  "signed_at",
+                                  "note"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "version_id": {
+                                    "description": "Recorded version id"
+                                  },
+                                  "signed_by_name": {
+                                    "description": "Recorded signed by name"
+                                  },
+                                  "signed_by_role": {
+                                    "description": "Recorded signed by role"
+                                  },
+                                  "signed_at": {
+                                    "description": "Recorded signed at"
+                                  },
+                                  "note": {
+                                    "description": "Recorded note"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "additionalProperties": true
                     },
-                    "decision_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "product": {
-                      "type": "string"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "data": {
+                    {
                       "type": "object",
                       "required": [
-                        "signoffs"
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
                       ],
                       "properties": {
-                        "signoffs": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
                           "type": "array",
                           "items": {
                             "type": "object",
                             "required": [
-                              "id",
-                              "version_id",
-                              "signed_by_name",
-                              "signed_by_role",
-                              "signed_at",
-                              "note"
+                              "decision_id"
                             ],
                             "properties": {
-                              "id": {
-                                "description": "Recorded id"
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
                               },
-                              "version_id": {
-                                "description": "Recorded version id"
+                              "created_at": {
+                                "type": "string"
                               },
-                              "signed_by_name": {
-                                "description": "Recorded signed by name"
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
-                              "signed_by_role": {
-                                "description": "Recorded signed by role"
-                              },
-                              "signed_at": {
-                                "description": "Recorded signed at"
-                              },
-                              "note": {
-                                "description": "Recorded note"
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             }
                           }
                         }
                       }
                     }
-                  },
-                  "required": [
-                    "status",
-                    "decision_id",
-                    "product",
-                    "offset",
-                    "limit",
-                    "data"
-                  ],
-                  "additionalProperties": true
+                  ]
                 }
               }
             }
@@ -1012,11 +1306,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -1052,80 +1347,138 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "const": "ok"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "evaluations"
+                          ],
+                          "properties": {
+                            "evaluations": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "approval_cycle",
+                                  "policy_id",
+                                  "policy_version_number",
+                                  "all_satisfied",
+                                  "created_at"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "approval_cycle": {
+                                    "description": "Recorded approval cycle"
+                                  },
+                                  "policy_id": {
+                                    "description": "Recorded policy id"
+                                  },
+                                  "policy_version_number": {
+                                    "description": "Recorded policy version number"
+                                  },
+                                  "all_satisfied": {
+                                    "description": "Recorded all satisfied"
+                                  },
+                                  "created_at": {
+                                    "description": "Recorded created at"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "additionalProperties": true
                     },
-                    "decision_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "product": {
-                      "type": "string"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "data": {
+                    {
                       "type": "object",
                       "required": [
-                        "evaluations"
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
                       ],
                       "properties": {
-                        "evaluations": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
                           "type": "array",
                           "items": {
                             "type": "object",
                             "required": [
-                              "id",
-                              "approval_cycle",
-                              "policy_id",
-                              "policy_version_number",
-                              "all_satisfied",
-                              "created_at"
+                              "decision_id"
                             ],
                             "properties": {
-                              "id": {
-                                "description": "Recorded id"
-                              },
-                              "approval_cycle": {
-                                "description": "Recorded approval cycle"
-                              },
-                              "policy_id": {
-                                "description": "Recorded policy id"
-                              },
-                              "policy_version_number": {
-                                "description": "Recorded policy version number"
-                              },
-                              "all_satisfied": {
-                                "description": "Recorded all satisfied"
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
                               },
                               "created_at": {
-                                "description": "Recorded created at"
+                                "type": "string"
+                              },
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             }
                           }
                         }
                       }
                     }
-                  },
-                  "required": [
-                    "status",
-                    "decision_id",
-                    "product",
-                    "offset",
-                    "limit",
-                    "data"
-                  ],
-                  "additionalProperties": true
+                  ]
                 }
               }
             }
@@ -1245,11 +1598,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -1285,107 +1639,165 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "const": "ok"
-                    },
-                    "decision_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "product": {
-                      "type": "string"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "data": {
+                  "anyOf": [
+                    {
                       "type": "object",
-                      "required": [
-                        "challenges",
-                        "commitments"
-                      ],
                       "properties": {
-                        "challenges": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "required": [
-                              "id",
-                              "target_claim_id",
-                              "challenge_text",
-                              "status",
-                              "created_at"
-                            ],
-                            "properties": {
-                              "id": {
-                                "description": "Recorded id"
-                              },
-                              "target_claim_id": {
-                                "description": "Recorded target claim id"
-                              },
-                              "challenge_text": {
-                                "description": "Recorded challenge text"
-                              },
-                              "status": {
-                                "description": "Recorded status"
-                              },
-                              "created_at": {
-                                "description": "Recorded created at"
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "challenges",
+                            "commitments"
+                          ],
+                          "properties": {
+                            "challenges": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "target_claim_id",
+                                  "challenge_text",
+                                  "status",
+                                  "created_at"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "target_claim_id": {
+                                    "description": "Recorded target claim id"
+                                  },
+                                  "challenge_text": {
+                                    "description": "Recorded challenge text"
+                                  },
+                                  "status": {
+                                    "description": "Recorded status"
+                                  },
+                                  "created_at": {
+                                    "description": "Recorded created at"
+                                  }
+                                }
+                              }
+                            },
+                            "commitments": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "description",
+                                  "amount",
+                                  "currency",
+                                  "created_at"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "description": {
+                                    "description": "Recorded description"
+                                  },
+                                  "amount": {
+                                    "description": "Recorded amount"
+                                  },
+                                  "currency": {
+                                    "description": "Recorded currency"
+                                  },
+                                  "created_at": {
+                                    "description": "Recorded created at"
+                                  }
+                                }
                               }
                             }
                           }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "properties": {
+                        "status": {
+                          "const": "ok"
                         },
-                        "commitments": {
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
                           "type": "array",
                           "items": {
                             "type": "object",
                             "required": [
-                              "id",
-                              "description",
-                              "amount",
-                              "currency",
-                              "created_at"
+                              "decision_id"
                             ],
                             "properties": {
-                              "id": {
-                                "description": "Recorded id"
-                              },
-                              "description": {
-                                "description": "Recorded description"
-                              },
-                              "amount": {
-                                "description": "Recorded amount"
-                              },
-                              "currency": {
-                                "description": "Recorded currency"
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
                               },
                               "created_at": {
-                                "description": "Recorded created at"
+                                "type": "string"
+                              },
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             }
                           }
                         }
                       }
                     }
-                  },
-                  "required": [
-                    "status",
-                    "decision_id",
-                    "product",
-                    "offset",
-                    "limit",
-                    "data"
-                  ],
-                  "additionalProperties": true
+                  ]
                 }
               }
             }
@@ -1505,11 +1917,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -1545,108 +1958,166 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "const": "ok"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "policies"
+                          ],
+                          "properties": {
+                            "policies": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "is_active",
+                                  "applicable_categories",
+                                  "financial_threshold",
+                                  "financial_currency",
+                                  "risk_classification",
+                                  "min_independent_approvers",
+                                  "require_accountable_owner",
+                                  "require_supporting_evidence",
+                                  "require_outcome_commitments",
+                                  "require_risk_assessment",
+                                  "version_number"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "name": {
+                                    "description": "Recorded name"
+                                  },
+                                  "is_active": {
+                                    "description": "Recorded is active"
+                                  },
+                                  "applicable_categories": {
+                                    "description": "Recorded applicable categories"
+                                  },
+                                  "financial_threshold": {
+                                    "description": "Recorded financial threshold"
+                                  },
+                                  "financial_currency": {
+                                    "description": "Recorded financial currency"
+                                  },
+                                  "risk_classification": {
+                                    "description": "Recorded risk classification"
+                                  },
+                                  "min_independent_approvers": {
+                                    "description": "Recorded min independent approvers"
+                                  },
+                                  "require_accountable_owner": {
+                                    "description": "Recorded require accountable owner"
+                                  },
+                                  "require_supporting_evidence": {
+                                    "description": "Recorded require supporting evidence"
+                                  },
+                                  "require_outcome_commitments": {
+                                    "description": "Recorded require outcome commitments"
+                                  },
+                                  "require_risk_assessment": {
+                                    "description": "Recorded require risk assessment"
+                                  },
+                                  "version_number": {
+                                    "description": "Recorded version number"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "additionalProperties": true
                     },
-                    "decision_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "product": {
-                      "type": "string"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "data": {
+                    {
                       "type": "object",
                       "required": [
-                        "policies"
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
                       ],
                       "properties": {
-                        "policies": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
                           "type": "array",
                           "items": {
                             "type": "object",
                             "required": [
-                              "id",
-                              "name",
-                              "is_active",
-                              "applicable_categories",
-                              "financial_threshold",
-                              "financial_currency",
-                              "risk_classification",
-                              "min_independent_approvers",
-                              "require_accountable_owner",
-                              "require_supporting_evidence",
-                              "require_outcome_commitments",
-                              "require_risk_assessment",
-                              "version_number"
+                              "decision_id"
                             ],
                             "properties": {
-                              "id": {
-                                "description": "Recorded id"
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
                               },
-                              "name": {
-                                "description": "Recorded name"
+                              "created_at": {
+                                "type": "string"
                               },
-                              "is_active": {
-                                "description": "Recorded is active"
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
-                              "applicable_categories": {
-                                "description": "Recorded applicable categories"
-                              },
-                              "financial_threshold": {
-                                "description": "Recorded financial threshold"
-                              },
-                              "financial_currency": {
-                                "description": "Recorded financial currency"
-                              },
-                              "risk_classification": {
-                                "description": "Recorded risk classification"
-                              },
-                              "min_independent_approvers": {
-                                "description": "Recorded min independent approvers"
-                              },
-                              "require_accountable_owner": {
-                                "description": "Recorded require accountable owner"
-                              },
-                              "require_supporting_evidence": {
-                                "description": "Recorded require supporting evidence"
-                              },
-                              "require_outcome_commitments": {
-                                "description": "Recorded require outcome commitments"
-                              },
-                              "require_risk_assessment": {
-                                "description": "Recorded require risk assessment"
-                              },
-                              "version_number": {
-                                "description": "Recorded version number"
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             }
                           }
                         }
                       }
                     }
-                  },
-                  "required": [
-                    "status",
-                    "decision_id",
-                    "product",
-                    "offset",
-                    "limit",
-                    "data"
-                  ],
-                  "additionalProperties": true
+                  ]
                 }
               }
             }
@@ -1766,11 +2237,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -1806,84 +2278,142 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "const": "ok"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "claims"
+                          ],
+                          "properties": {
+                            "claims": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "claim_code",
+                                  "statement",
+                                  "claim_type",
+                                  "evidence_classification",
+                                  "source_name",
+                                  "source_reference"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "claim_code": {
+                                    "description": "Recorded claim code"
+                                  },
+                                  "statement": {
+                                    "description": "Recorded statement"
+                                  },
+                                  "claim_type": {
+                                    "description": "Recorded claim type"
+                                  },
+                                  "evidence_classification": {
+                                    "description": "Recorded evidence classification"
+                                  },
+                                  "source_name": {
+                                    "description": "Recorded source name"
+                                  },
+                                  "source_reference": {
+                                    "description": "Recorded source reference"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "additionalProperties": true
                     },
-                    "decision_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "product": {
-                      "type": "string"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "data": {
+                    {
                       "type": "object",
                       "required": [
-                        "claims"
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
                       ],
                       "properties": {
-                        "claims": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
                           "type": "array",
                           "items": {
                             "type": "object",
                             "required": [
-                              "id",
-                              "claim_code",
-                              "statement",
-                              "claim_type",
-                              "evidence_classification",
-                              "source_name",
-                              "source_reference"
+                              "decision_id"
                             ],
                             "properties": {
-                              "id": {
-                                "description": "Recorded id"
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
                               },
-                              "claim_code": {
-                                "description": "Recorded claim code"
+                              "created_at": {
+                                "type": "string"
                               },
-                              "statement": {
-                                "description": "Recorded statement"
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
-                              "claim_type": {
-                                "description": "Recorded claim type"
-                              },
-                              "evidence_classification": {
-                                "description": "Recorded evidence classification"
-                              },
-                              "source_name": {
-                                "description": "Recorded source name"
-                              },
-                              "source_reference": {
-                                "description": "Recorded source reference"
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             }
                           }
                         }
                       }
                     }
-                  },
-                  "required": [
-                    "status",
-                    "decision_id",
-                    "product",
-                    "offset",
-                    "limit",
-                    "data"
-                  ],
-                  "additionalProperties": true
+                  ]
                 }
               }
             }
@@ -2003,11 +2533,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -2043,80 +2574,138 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "const": "ok"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "verification"
+                          ],
+                          "properties": {
+                            "verification": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "claim_code",
+                                  "verification_status",
+                                  "verification_method",
+                                  "verified_at",
+                                  "last_reviewed_at"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "claim_code": {
+                                    "description": "Recorded claim code"
+                                  },
+                                  "verification_status": {
+                                    "description": "Recorded verification status"
+                                  },
+                                  "verification_method": {
+                                    "description": "Recorded verification method"
+                                  },
+                                  "verified_at": {
+                                    "description": "Recorded verified at"
+                                  },
+                                  "last_reviewed_at": {
+                                    "description": "Recorded last reviewed at"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "additionalProperties": true
                     },
-                    "decision_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "product": {
-                      "type": "string"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "data": {
+                    {
                       "type": "object",
                       "required": [
-                        "verification"
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
                       ],
                       "properties": {
-                        "verification": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
                           "type": "array",
                           "items": {
                             "type": "object",
                             "required": [
-                              "id",
-                              "claim_code",
-                              "verification_status",
-                              "verification_method",
-                              "verified_at",
-                              "last_reviewed_at"
+                              "decision_id"
                             ],
                             "properties": {
-                              "id": {
-                                "description": "Recorded id"
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
                               },
-                              "claim_code": {
-                                "description": "Recorded claim code"
+                              "created_at": {
+                                "type": "string"
                               },
-                              "verification_status": {
-                                "description": "Recorded verification status"
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
-                              "verification_method": {
-                                "description": "Recorded verification method"
-                              },
-                              "verified_at": {
-                                "description": "Recorded verified at"
-                              },
-                              "last_reviewed_at": {
-                                "description": "Recorded last reviewed at"
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             }
                           }
                         }
                       }
                     }
-                  },
-                  "required": [
-                    "status",
-                    "decision_id",
-                    "product",
-                    "offset",
-                    "limit",
-                    "data"
-                  ],
-                  "additionalProperties": true
+                  ]
                 }
               }
             }
@@ -2236,11 +2825,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -2276,174 +2866,232 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "const": "ok"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "metrics",
+                            "measurements",
+                            "reviews"
+                          ],
+                          "properties": {
+                            "metrics": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "category",
+                                  "unit",
+                                  "baseline_value",
+                                  "target_value",
+                                  "target_min",
+                                  "target_max",
+                                  "target_date",
+                                  "retired_at"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "name": {
+                                    "description": "Recorded name"
+                                  },
+                                  "category": {
+                                    "description": "Recorded category"
+                                  },
+                                  "unit": {
+                                    "description": "Recorded unit"
+                                  },
+                                  "baseline_value": {
+                                    "description": "Recorded baseline value"
+                                  },
+                                  "target_value": {
+                                    "description": "Recorded target value"
+                                  },
+                                  "target_min": {
+                                    "description": "Recorded target min"
+                                  },
+                                  "target_max": {
+                                    "description": "Recorded target max"
+                                  },
+                                  "target_date": {
+                                    "description": "Recorded target date"
+                                  },
+                                  "retired_at": {
+                                    "description": "Recorded retired at"
+                                  }
+                                }
+                              }
+                            },
+                            "measurements": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "metric_id",
+                                  "actual_value",
+                                  "actual_text",
+                                  "milestone_completed",
+                                  "measured_at"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "metric_id": {
+                                    "description": "Recorded metric id"
+                                  },
+                                  "actual_value": {
+                                    "description": "Recorded actual value"
+                                  },
+                                  "actual_text": {
+                                    "description": "Recorded actual text"
+                                  },
+                                  "milestone_completed": {
+                                    "description": "Recorded milestone completed"
+                                  },
+                                  "measured_at": {
+                                    "description": "Recorded measured at"
+                                  }
+                                }
+                              }
+                            },
+                            "reviews": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "overall_assessment",
+                                  "executive_summary",
+                                  "lessons_learned",
+                                  "assumptions_validated",
+                                  "assumptions_invalidated",
+                                  "corrective_actions",
+                                  "reviewed_at"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "overall_assessment": {
+                                    "description": "Recorded overall assessment"
+                                  },
+                                  "executive_summary": {
+                                    "description": "Recorded executive summary"
+                                  },
+                                  "lessons_learned": {
+                                    "description": "Recorded lessons learned"
+                                  },
+                                  "assumptions_validated": {
+                                    "description": "Recorded assumptions validated"
+                                  },
+                                  "assumptions_invalidated": {
+                                    "description": "Recorded assumptions invalidated"
+                                  },
+                                  "corrective_actions": {
+                                    "description": "Recorded corrective actions"
+                                  },
+                                  "reviewed_at": {
+                                    "description": "Recorded reviewed at"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "additionalProperties": true
                     },
-                    "decision_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "product": {
-                      "type": "string"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "data": {
+                    {
                       "type": "object",
                       "required": [
-                        "metrics",
-                        "measurements",
-                        "reviews"
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
                       ],
                       "properties": {
-                        "metrics": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "required": [
-                              "id",
-                              "name",
-                              "category",
-                              "unit",
-                              "baseline_value",
-                              "target_value",
-                              "target_min",
-                              "target_max",
-                              "target_date",
-                              "retired_at"
-                            ],
-                            "properties": {
-                              "id": {
-                                "description": "Recorded id"
-                              },
-                              "name": {
-                                "description": "Recorded name"
-                              },
-                              "category": {
-                                "description": "Recorded category"
-                              },
-                              "unit": {
-                                "description": "Recorded unit"
-                              },
-                              "baseline_value": {
-                                "description": "Recorded baseline value"
-                              },
-                              "target_value": {
-                                "description": "Recorded target value"
-                              },
-                              "target_min": {
-                                "description": "Recorded target min"
-                              },
-                              "target_max": {
-                                "description": "Recorded target max"
-                              },
-                              "target_date": {
-                                "description": "Recorded target date"
-                              },
-                              "retired_at": {
-                                "description": "Recorded retired at"
-                              }
-                            }
-                          }
+                        "status": {
+                          "const": "ok"
                         },
-                        "measurements": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "required": [
-                              "id",
-                              "metric_id",
-                              "actual_value",
-                              "actual_text",
-                              "milestone_completed",
-                              "measured_at"
-                            ],
-                            "properties": {
-                              "id": {
-                                "description": "Recorded id"
-                              },
-                              "metric_id": {
-                                "description": "Recorded metric id"
-                              },
-                              "actual_value": {
-                                "description": "Recorded actual value"
-                              },
-                              "actual_text": {
-                                "description": "Recorded actual text"
-                              },
-                              "milestone_completed": {
-                                "description": "Recorded milestone completed"
-                              },
-                              "measured_at": {
-                                "description": "Recorded measured at"
-                              }
-                            }
-                          }
+                        "product": {
+                          "type": "string"
                         },
-                        "reviews": {
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
                           "type": "array",
                           "items": {
                             "type": "object",
                             "required": [
-                              "id",
-                              "overall_assessment",
-                              "executive_summary",
-                              "lessons_learned",
-                              "assumptions_validated",
-                              "assumptions_invalidated",
-                              "corrective_actions",
-                              "reviewed_at"
+                              "decision_id"
                             ],
                             "properties": {
-                              "id": {
-                                "description": "Recorded id"
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
                               },
-                              "overall_assessment": {
-                                "description": "Recorded overall assessment"
+                              "created_at": {
+                                "type": "string"
                               },
-                              "executive_summary": {
-                                "description": "Recorded executive summary"
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
-                              "lessons_learned": {
-                                "description": "Recorded lessons learned"
-                              },
-                              "assumptions_validated": {
-                                "description": "Recorded assumptions validated"
-                              },
-                              "assumptions_invalidated": {
-                                "description": "Recorded assumptions invalidated"
-                              },
-                              "corrective_actions": {
-                                "description": "Recorded corrective actions"
-                              },
-                              "reviewed_at": {
-                                "description": "Recorded reviewed at"
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             }
                           }
                         }
                       }
                     }
-                  },
-                  "required": [
-                    "status",
-                    "decision_id",
-                    "product",
-                    "offset",
-                    "limit",
-                    "data"
-                  ],
-                  "additionalProperties": true
+                  ]
                 }
               }
             }
@@ -2563,11 +3211,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -2603,81 +3252,139 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "const": "ok"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "scope",
+                            "schema_version",
+                            "categories",
+                            "decision_status_distribution",
+                            "evidence_patterns",
+                            "revision_patterns",
+                            "outcome_patterns",
+                            "behavioral_analytics",
+                            "limitations"
+                          ],
+                          "properties": {
+                            "scope": {
+                              "description": "Recorded scope"
+                            },
+                            "schema_version": {
+                              "description": "Recorded schema version"
+                            },
+                            "categories": {
+                              "description": "Recorded categories"
+                            },
+                            "decision_status_distribution": {
+                              "description": "Recorded decision status distribution"
+                            },
+                            "evidence_patterns": {
+                              "description": "Recorded evidence patterns"
+                            },
+                            "revision_patterns": {
+                              "description": "Recorded revision patterns"
+                            },
+                            "outcome_patterns": {
+                              "description": "Recorded outcome patterns"
+                            },
+                            "behavioral_analytics": {
+                              "description": "Recorded behavioral analytics"
+                            },
+                            "limitations": {
+                              "description": "Recorded limitations"
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "additionalProperties": true
                     },
-                    "decision_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "product": {
-                      "type": "string"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "data": {
+                    {
                       "type": "object",
                       "required": [
-                        "scope",
-                        "schema_version",
-                        "categories",
-                        "decision_status_distribution",
-                        "evidence_patterns",
-                        "revision_patterns",
-                        "outcome_patterns",
-                        "behavioral_analytics",
-                        "limitations"
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
                       ],
                       "properties": {
-                        "scope": {
-                          "description": "Recorded scope"
+                        "status": {
+                          "const": "ok"
                         },
-                        "schema_version": {
-                          "description": "Recorded schema version"
+                        "product": {
+                          "type": "string"
                         },
-                        "categories": {
-                          "description": "Recorded categories"
+                        "offset": {
+                          "type": "integer"
                         },
-                        "decision_status_distribution": {
-                          "description": "Recorded decision status distribution"
+                        "limit": {
+                          "type": "integer"
                         },
-                        "evidence_patterns": {
-                          "description": "Recorded evidence patterns"
-                        },
-                        "revision_patterns": {
-                          "description": "Recorded revision patterns"
-                        },
-                        "outcome_patterns": {
-                          "description": "Recorded outcome patterns"
-                        },
-                        "behavioral_analytics": {
-                          "description": "Recorded behavioral analytics"
-                        },
-                        "limitations": {
-                          "description": "Recorded limitations"
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "decision_id"
+                            ],
+                            "properties": {
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
                         }
                       }
                     }
-                  },
-                  "required": [
-                    "status",
-                    "decision_id",
-                    "product",
-                    "offset",
-                    "limit",
-                    "data"
-                  ],
-                  "additionalProperties": true
+                  ]
                 }
               }
             }
@@ -2797,11 +3504,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
@@ -2837,97 +3545,155 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Authorized decision collection or individual decision details",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "const": "ok"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "schema_version",
+                            "generated_at",
+                            "decision_status",
+                            "decision_category",
+                            "lifecycle",
+                            "evaluations",
+                            "approvals",
+                            "ownership",
+                            "evidence_summary",
+                            "financial_commitments",
+                            "outcome_reviews",
+                            "record_versions",
+                            "limitations"
+                          ],
+                          "properties": {
+                            "schema_version": {
+                              "description": "Recorded schema version"
+                            },
+                            "generated_at": {
+                              "description": "Recorded generated at"
+                            },
+                            "decision_status": {
+                              "description": "Recorded decision status"
+                            },
+                            "decision_category": {
+                              "description": "Recorded decision category"
+                            },
+                            "lifecycle": {
+                              "description": "Recorded lifecycle"
+                            },
+                            "evaluations": {
+                              "description": "Recorded evaluations"
+                            },
+                            "approvals": {
+                              "description": "Recorded approvals"
+                            },
+                            "ownership": {
+                              "description": "Recorded ownership"
+                            },
+                            "evidence_summary": {
+                              "description": "Recorded evidence summary"
+                            },
+                            "financial_commitments": {
+                              "description": "Recorded financial commitments"
+                            },
+                            "outcome_reviews": {
+                              "description": "Recorded outcome reviews"
+                            },
+                            "record_versions": {
+                              "description": "Recorded record versions"
+                            },
+                            "limitations": {
+                              "description": "Recorded limitations"
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "additionalProperties": true
                     },
-                    "decision_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "product": {
-                      "type": "string"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "data": {
+                    {
                       "type": "object",
                       "required": [
-                        "schema_version",
-                        "generated_at",
-                        "decision_status",
-                        "decision_category",
-                        "lifecycle",
-                        "evaluations",
-                        "approvals",
-                        "ownership",
-                        "evidence_summary",
-                        "financial_commitments",
-                        "outcome_reviews",
-                        "record_versions",
-                        "limitations"
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
                       ],
                       "properties": {
-                        "schema_version": {
-                          "description": "Recorded schema version"
+                        "status": {
+                          "const": "ok"
                         },
-                        "generated_at": {
-                          "description": "Recorded generated at"
+                        "product": {
+                          "type": "string"
                         },
-                        "decision_status": {
-                          "description": "Recorded decision status"
+                        "offset": {
+                          "type": "integer"
                         },
-                        "decision_category": {
-                          "description": "Recorded decision category"
+                        "limit": {
+                          "type": "integer"
                         },
-                        "lifecycle": {
-                          "description": "Recorded lifecycle"
-                        },
-                        "evaluations": {
-                          "description": "Recorded evaluations"
-                        },
-                        "approvals": {
-                          "description": "Recorded approvals"
-                        },
-                        "ownership": {
-                          "description": "Recorded ownership"
-                        },
-                        "evidence_summary": {
-                          "description": "Recorded evidence summary"
-                        },
-                        "financial_commitments": {
-                          "description": "Recorded financial commitments"
-                        },
-                        "outcome_reviews": {
-                          "description": "Recorded outcome reviews"
-                        },
-                        "record_versions": {
-                          "description": "Recorded record versions"
-                        },
-                        "limitations": {
-                          "description": "Recorded limitations"
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "decision_id"
+                            ],
+                            "properties": {
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
                         }
                       }
                     }
-                  },
-                  "required": [
-                    "status",
-                    "decision_id",
-                    "product",
-                    "offset",
-                    "limit",
-                    "data"
-                  ],
-                  "additionalProperties": true
+                  ]
                 }
               }
             }
@@ -3047,11 +3813,12 @@
           {
             "name": "decision_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
           },
           {
             "name": "offset",
