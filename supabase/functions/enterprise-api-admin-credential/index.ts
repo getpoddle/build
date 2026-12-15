@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { generateEnterpriseApiCredential } from "../_shared/enterprise-api-credential.ts";
 Deno.serve(async (req) => {
  const origin=req.headers.get("origin");
- const allowed=(Deno.env.get("ENTERPRISE_API_ADMIN_ORIGINS")||"https://poddle.ai,https://www.poddle.ai").split(",").map(x=>x.trim());
+ const allowed=(Deno.env.get("ENTERPRISE_API_ADMIN_ORIGINS")||"https://poddleme.com,https://www.poddleme.com").split(",").map(x=>x.trim());
  const headers={"Content-Type":"application/json","Cache-Control":"no-store","Vary":"Origin",...(origin&&allowed.includes(origin)?{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS"}:{})};
  const reply=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers});
  if(origin&&!allowed.includes(origin))return reply(403,{error:"Forbidden"});
