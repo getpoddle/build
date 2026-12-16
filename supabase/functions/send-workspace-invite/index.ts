@@ -152,9 +152,20 @@ Deno.serve(async (req: Request) => {
       const escapeHtml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
       const inviterName = escapeHtml(isPlatformAdmin ? "Poddle AI" : inviterProfile?.full_name || inviterProfile?.email || "A team member");
 
+      // PostgREST RPC builders are thenables, not native Promises.
+      // An audit failure must never prevent an authorized email submission.
+      async function logInviteEvent(event: Record<string, unknown>) {
+        try {
+          const { error } = await serviceSupabase.rpc("log_organization_invite_event", event);
+          if (error) console.warn("organization_invite_audit_failed", error.code);
+        } catch { console.warn("organization_invite_audit_failed"); }
+      }
+
       const results: { email: string; success: boolean; error?: string }[] = [];
 
       for (const email of emails) {
+        let createdInviteId: string | null = null;
+        let providerSubmitted = false;
         try {
           // Handles owner/admin authorization, already-member, grace period,
           // atomic seat check, and single-live-invite (expires prior pending).
@@ -182,16 +193,17 @@ Deno.serve(async (req: Request) => {
               : raw.includes("Invalid role")
               ? "Invalid role"
               : "Failed to create invite";
-            await serviceSupabase.rpc("log_organization_invite_event", {
+            await logInviteEvent({
               p_organization_id: organization_id, p_invitation_id: null, p_action: "email_failed", p_details: { email, error: msg },
-            }).catch(() => {});
+            });
             results.push({ email, success: false, error: msg });
             continue;
           }
 
-          await serviceSupabase.rpc("log_organization_invite_event", {
+          createdInviteId = inviteRow.id;
+          await logInviteEvent({
             p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "created", p_details: { email, role: p_role },
-          }).catch(() => {});
+          });
 
           const inviteUrl = `https://poddleme.com/#join-org/${inviteRow.token}`;
 
@@ -200,9 +212,9 @@ Deno.serve(async (req: Request) => {
               delivery_status: "failed", last_delivery_error: "Email provider not configured",
               delivery_updated_at: new Date().toISOString(),
             }).eq("id", inviteRow.id);
-            await serviceSupabase.rpc("log_organization_invite_event", {
+            await logInviteEvent({
               p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "email_failed", p_details: { email, error: "provider_not_configured" },
-            }).catch(() => {});
+            });
             results.push({ email, success: false, error: "Email delivery is not configured" });
             continue;
           }
@@ -238,7 +250,9 @@ Deno.serve(async (req: Request) => {
             `,
           };
 
+          providerSubmitted = true;
           const emailRes = await fetch("https://api.resend.com/emails", {
+            signal: AbortSignal.timeout(15000),
             method: "POST",
             headers: {
               "Authorization": `Bearer ${resendKey}`,
@@ -251,22 +265,30 @@ Deno.serve(async (req: Request) => {
             await serviceSupabase.from("organization_invites").update({
               delivery_status: "sent", delivery_attempts: 1, delivery_updated_at: new Date().toISOString(),
             }).eq("id", inviteRow.id);
-            await serviceSupabase.rpc("log_organization_invite_event", {
+            await logInviteEvent({
               p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "email_sent", p_details: { email },
-            }).catch(() => {});
+            });
             results.push({ email, success: true });
           } else {
-            const errText = await emailRes.text().catch(() => "");
             await serviceSupabase.from("organization_invites").update({
-              delivery_status: "failed", delivery_attempts: 1, last_delivery_error: errText.slice(0, 500),
+              delivery_status: "failed", delivery_attempts: 1, last_delivery_error: `Email provider HTTP ${emailRes.status}`,
               delivery_updated_at: new Date().toISOString(),
             }).eq("id", inviteRow.id);
-            await serviceSupabase.rpc("log_organization_invite_event", {
+            await logInviteEvent({
               p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "email_failed", p_details: { email, status: emailRes.status },
-            }).catch(() => {});
+            });
             results.push({ email, success: false, error: "Email delivery failed" });
           }
         } catch (e) {
+          if (createdInviteId) {
+            try {
+              await serviceSupabase.from("organization_invites").update({
+                delivery_status: "failed", delivery_attempts: providerSubmitted ? 1 : 0,
+                last_delivery_error: providerSubmitted ? "Email delivery could not be confirmed" : "Email delivery was not attempted",
+                delivery_updated_at: new Date().toISOString(),
+              }).eq("id", createdInviteId).eq("delivery_status", "pending");
+            } catch { console.warn("organization_invite_delivery_status_failed"); }
+          }
           results.push({ email, success: false, error: "Failed to send invite" });
         }
       }
