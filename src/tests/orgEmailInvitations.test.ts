@@ -109,6 +109,19 @@ describe('edge function organization invite path', () => {
     expect(source).not.toMatch(/p_details:\s*\{[^}]*token/);
   });
 
+  it('awaits the audit RPC inside a try/catch rather than calling catch on a query builder', () => {
+    expect(source).toContain('async function logInviteEvent');
+    expect(source).toContain('await serviceSupabase.rpc("log_organization_invite_event", event)');
+    expect(source).not.toMatch(/\}\)\.catch\(\(\) => \{\}\);/);
+    expect(source).toContain('await logInviteEvent');
+  });
+
+  it('records an unconfirmed delivery instead of leaving a created invitation pending', () => {
+    expect(source).toContain('createdInviteId = inviteRow.id');
+    expect(source).toContain('Email delivery could not be confirmed');
+    expect(source).toContain('.eq("delivery_status", "pending")');
+  });
+
   it('includes the actual invitation URL in the email body', () => {
     expect(source).toContain('href="${inviteUrl}"');
     expect(source).toContain('#join-org/${inviteRow.token}');
