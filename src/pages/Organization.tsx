@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import DecisionPoliciesSection, { type PolicyDirectoryMember } from '../components/DecisionPoliciesSection';
 import AuthorityGrantsSection from '../components/AuthorityGrantsSection';
 import FeatureGuide from '../components/FeatureGuide';
+import OrganizationApiSection from '../components/OrganizationApiSection';
 import EnterpriseLicenceSection from '../components/EnterpriseLicenceSection';
 import OwnershipTransferSection from '../components/OwnershipTransferSection';
 import RetentionGovernanceSection from '../components/RetentionGovernanceSection';
@@ -627,12 +628,7 @@ export default function Organization({ onNavigate }: OrganizationProps) {
             )}
 
             {canManageGovernance && currentOrg && (
-              <section className="mb-6 rounded-xl border p-5 space-y-4" style={{borderColor:'var(--app-border)',background:'var(--app-surface)'}}>
-                <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Enterprise API</h2><span className="text-xs border rounded-full px-3 py-1">Not yet available</span></div>
-                <p className="text-sm" style={{color:'var(--app-text-secondary)'}}>Connect enterprise applications to Poddle's decision lifecycle. API access is separate from application access and requires an activated contract.</p>
-                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{['Decision Ledger','Decision Governance','Decision Authority','Decision Assurance','Outcome Intelligence','Financial Impact','Institutional Learning','Decision Integrity','Enterprise Reporting','War Room','War Room Synthesis'].map(name=><div key={name} className="rounded-lg border p-3" style={{borderColor:'var(--app-border)'}}><p className="text-sm font-medium">{name}</p><p className="text-xs mt-1" style={{color:'var(--app-text-secondary)'}}>Availability not established</p></div>)}</div>
-                <details><summary className="cursor-pointer text-sm font-medium">Integration readiness</summary><p className="text-sm mt-2">Credential issuance, module activation, usage metering and webhooks are not enabled. No credentials can be generated from this preview.</p></details>
-              </section>
+              <OrganizationApiSection key={currentOrg.id} organizationId={currentOrg.id} />
             )}
             {/* Ownership transfer (org owner and eligible admin successors) */}
             {currentOrg && (
