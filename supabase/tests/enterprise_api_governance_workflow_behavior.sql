@@ -55,17 +55,24 @@ BEGIN
  IF r->>'status' IS DISTINCT FROM 'unavailable' THEN RAISE EXCEPTION 'disabled governance snapshot returned'; END IF;
  r:=public.enterprise_api_read_decision_bundle(repeat('a',64),did,ARRAY['analysis','evidence_identification'],0,10,true);
  IF r->>'status' IS DISTINCT FROM 'ok' OR r->'sections'->'analysis'->>'status' IS DISTINCT FROM 'completed' OR r->'sections'->'analysis'->'governance_preflight' IS DISTINCT FROM snap OR r->'sections'->'evidence_identification'->'data'->'claims'->0->>'statement' IS DISTINCT FROM 'A customer assertion' THEN RAISE EXCEPTION 'governed bundle recovery failed: %',r; END IF;
--- Leave a second governed request queued for the subsequent scope removal.
+-- Leave one claimed and one queued request for subsequent scope removal.
  r:=public.enterprise_api_start_governed_analysis(repeat('a',64),gen_random_uuid(),inp,'[]');
  IF r->>'status' IS DISTINCT FROM 'running' THEN RAISE EXCEPTION 'second job failed'; END IF;
+ SELECT * INTO j FROM public.enterprise_api_claim_war_room_job();
+ IF j.session_id IS DISTINCT FROM (r->>'session_id')::uuid THEN RAISE EXCEPTION 'second job not claimed'; END IF;
+ r:=public.enterprise_api_start_governed_analysis(repeat('a',64),gen_random_uuid(),inp,'[]');
+ IF r->>'status' IS DISTINCT FROM 'running' THEN RAISE EXCEPTION 'third job failed'; END IF;
 END $$;
 RESET ROLE;
 DELETE FROM public.enterprise_api_key_scopes WHERE product_code='decision_assurance' AND key_id=(SELECT id FROM public.enterprise_api_keys WHERE key_digest=repeat('a',64));
 SET LOCAL ROLE service_role;
 DO $$
-DECLARE req uuid; did uuid; sid uuid;
+DECLARE req uuid; did uuid; sid uuid; j public.enterprise_api_war_room_jobs%ROWTYPE;
 BEGIN
  IF EXISTS(SELECT 1 FROM public.enterprise_api_claim_war_room_job()) THEN RAISE EXCEPTION 'revoked governance scope still claimed'; END IF;
+ SELECT * INTO j FROM public.enterprise_api_war_room_jobs WHERE state='claimed';
+ IF j.session_id IS NULL OR NOT public.enterprise_api_finish_war_room_job(j.session_id,j.claim_token,'{"synthesis":{"executive_summary":"Late result"}}') THEN RAISE EXCEPTION 'late worker completion failed'; END IF;
+ IF EXISTS(SELECT 1 FROM public.decision_events WHERE event_type='agent_analysis' AND payload->>'session_id'=j.session_id::text) THEN RAISE EXCEPTION 'revoked scope published late result'; END IF;
  FOR req IN SELECT w.api_registration_request_id FROM public.workspaces w JOIN public.enterprise_api_keys k ON k.account_id=w.api_origin_account_id WHERE k.key_digest=repeat('a',64) LOOP
   IF public.enterprise_api_read_decision_analysis(repeat('a',64),req) IS NOT NULL THEN RAISE EXCEPTION 'revoked governance scope still reads'; END IF;
   SELECT id INTO did FROM public.workspaces WHERE api_registration_request_id=req;
