@@ -73,3 +73,4 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218121947_enterprise_linked_war_room.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218122500_enterprise_api_decision_registration.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_orchestration_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_governance_workflow_behavior.sql
