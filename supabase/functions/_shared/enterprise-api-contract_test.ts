@@ -17,3 +17,25 @@ Deno.test("combined reservation requires atomic session identifier",async()=>{
  const client={rpc:async(name:string,args:Record<string,unknown>)=>{assert(name==="enterprise_api_begin_war_room");assert(!("p_product" in args));return {data:{status:"accepted",account_id:"a",key_id:"k",session_id:"s"},error:null};}};
  assert((await reserveEnterpriseRequest(client,req,"war_room",true)).http===200);
 });
+
+Deno.test("linked War Room parses one optional UUID without accepting tenant or actor overrides",()=>{
+ const id="12345678-1234-1234-1234-123456789abc";
+ assert(parseWarRoomInput({question:"example",decision_id:id}).decision_id===id);
+ for(const input of [{question:"x",decision_id:"bad"},{question:"x",decision_id:null},{question:"x",decision_id:id,account_id:"foreign"},{question:"x",decision_id:id,actor_id:"fake"}]){
+  let rejected=false;try{parseWarRoomInput(input);}catch{rejected=true;}assert(rejected);
+ }
+});
+Deno.test("linked reservation routes through tenant-authorized RPC and rejects incorrect link confirmation",async()=>{
+ const id="12345678-1234-1234-1234-123456789abc";
+ const req=new Request("https://example.invalid",{headers:{authorization:"Bearer pdl_live_"+"a".repeat(64),"idempotency-key":id}});
+ for(const [status,http,confirmed] of [["accepted",200,id],["accepted",503,"other"],["unauthorized",401,id],["duplicate",409,id]] as const){
+  const client={rpc:async(name:string,args:Record<string,unknown>)=>{
+   assert(name==="enterprise_api_enqueue_linked_war_room");assert(args.p_decision===id);
+   assert(JSON.stringify(args.p_input)===JSON.stringify({question:"example"}));
+   return {data:{status,account_id:"a",key_id:"k",session_id:"s",decision_id:confirmed},error:null};
+  }};
+  assert((await reserveEnterpriseRequest(client,req,"war_room",true,{question:"example",decision_id:id})).http===http);
+ }
+ const old={rpc:async(name:string,args:Record<string,unknown>)=>{assert(name==="enterprise_api_enqueue_war_room");assert(JSON.stringify(args.p_input)===JSON.stringify({question:"example",context:""}));return {data:{status:"accepted",account_id:"a",key_id:"k",session_id:"s"},error:null};}};
+ assert((await reserveEnterpriseRequest(old,req,"war_room",true,{question:"example",context:""})).http===200);
+});
