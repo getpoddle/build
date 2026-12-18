@@ -11,7 +11,7 @@ export async function runDecisionWorkflow({key,requestId,input,signal,onUpdate,f
   onUpdate(data);
   return data;
  }
- let data=input?await send("/v1/decisions",{method:"POST",headers:{...headers,"Content-Type":"application/json","Idempotency-Key":requestId},body:JSON.stringify({...input,workflow:"analysis"})}):await send(query,{method:"GET",headers});
+ let data=input?await send("/v1/decisions",{method:"POST",headers:{...headers,"Content-Type":"application/json","Idempotency-Key":requestId},body:JSON.stringify({...input,workflow:input.workflow==="governance"?"governance":"analysis"})}):await send(query,{method:"GET",headers});
  for(let i=0;data.status==="running"&&i<maxChecks;i++){
   await sleep(i<6?5000:10000);
   data=await send(query,{method:"GET",headers});
