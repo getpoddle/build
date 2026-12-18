@@ -15,3 +15,8 @@ CREATE FUNCTION public.get_organization_role(uuid,uuid) RETURNS text LANGUAGE sq
 CREATE FUNCTION public.enterprise_check_workspace_slot(uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{"allowed":true}'::jsonb $$;
 GRANT SELECT,INSERT,UPDATE ON public.workspaces,public.decision_events,public.decision_lifecycles,public.workspace_creation_log TO service_role;
 GRANT SELECT ON public.organization_members TO service_role;
+
+-- Match the existing Frankfurt service-role grants verified read-only. The
+-- PostgreSQL CI bootstrap does not install Supabase's default privileges.
+GRANT SELECT,UPDATE ON public.enterprise_accounts TO service_role;
+GRANT SELECT ON public.enterprise_contracts TO service_role;
