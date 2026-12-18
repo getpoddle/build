@@ -43,3 +43,15 @@ test("sanitize non-JSON and network failures",async()=>{
  assert.equal((await makeGateway(async()=>new Response("<html>error</html>"))(req())).status,502);
  assert.equal((await makeGateway(async()=>{throw Error("private");})(req())).status,503);
 });
+
+test("API-only decision create and retrieve routes use fixed destination and no user session",async()=>{
+ const gateway=makeGateway(async(url,init)=>{
+  assert.equal(init.headers.get("authorization"),auth);assert.equal(init.headers.get("cookie"),null);
+  if(init.method==="POST"){assert.equal(url,"https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/enterprise-api-decisions");assert.equal(init.headers.get("idempotency-key"),"request-id");assert.equal(new TextDecoder().decode(init.body),'{"title":"Test","description":"Example"}');}
+  else {assert.equal(url,"https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/enterprise-api-decisions?decision_id=test");}
+  return new Response('{"status":"ok"}',{status:init.method==="POST"?201:200,headers:{"content-type":"application/json"}});
+ });
+ assert.equal((await gateway(request("/v1/decisions",{method:"POST",headers:{authorization:auth,"content-type":"application/json","idempotency-key":"request-id"},body:'{"title":"Test","description":"Example"}'}))).status,201);
+ assert.equal((await gateway(request("/v1/decisions?decision_id=test",{headers:{authorization:auth}}))).status,200);
+ assert.equal((await gateway(request("/v1/decisions",{method:"DELETE",headers:{authorization:auth}}))).status,405);
+});
