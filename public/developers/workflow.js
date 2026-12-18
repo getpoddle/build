@@ -53,3 +53,5 @@ el("start").disabled=el("check").disabled=false;
 
 el("record-link").addEventListener("click",()=>{if(activeDecision)document.getElementById("bundle-decision").value=activeDecision;});
 el("outcome-link").addEventListener("click",()=>{if(activeDecision)document.getElementById("outcome-decision").value=activeDecision;});
+
+el("agent-link").addEventListener("click",()=>{if(activeDecision)document.getElementById("agent-decision").value=activeDecision;});

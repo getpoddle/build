@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import EnterpriseApi from '../components/admin/EnterpriseApi';
-const mocks=vi.hoisted(()=>({rpc:vi.fn(),from:vi.fn()}));
+const mocks=vi.hoisted(()=>({rpc:vi.fn(),from:vi.fn(),functions:{invoke:vi.fn()}}));
 vi.mock('../lib/supabase',()=>({supabase:mocks}));
 vi.mock('../components/admin/EnterpriseApiCredits',()=>({default:()=>null}));
 vi.mock('../components/admin/EnterpriseApiExecution',()=>({default:()=>null}));
@@ -11,13 +11,16 @@ vi.mock('../components/admin/EnterpriseApiDevelopers',()=>({default:()=>null}));
 vi.mock('../components/admin/EnterpriseApiCosts',()=>({default:()=>null}));
 vi.mock('../components/admin/EnterpriseApiCommercial',()=>({default:()=>null}));
 afterEach(()=>{cleanup();vi.clearAllMocks();});
-function setup(withContract=false){
+function setup(withContract=false,withAgent=false){
  const accounts=[{id:'a',legal_company_name:'Internal A',status:'active',organization_id:'org-a'},{id:'b',legal_company_name:'Internal B',status:'paused',organization_id:'org-b'}];
- let entitlements:Record<string,unknown>[]=[];
+ const products=[{code:'decision_ledger',display_name:'Decision Ledger',family:'governance',enabled:true,runtime_ready:true},...(withAgent?[{code:'decision_assurance',display_name:'Decision Assurance',family:'governance',enabled:true,runtime_ready:true},{code:'delegation_of_authority',display_name:'Delegation of Authority',family:'governance',enabled:true,runtime_ready:true},{code:'war_room',display_name:'War Room',family:'decision_intelligence',enabled:true,runtime_ready:true}]:[])];
+ let entitlements:Record<string,unknown>[]=withAgent?products.map(p=>({account_id:'a',contract_id:'c',product_code:p.code,enabled:true,monthly_limit:10,requests_per_minute:10,valid_from:'2026-01-01T00:00:00Z',valid_until:'2027-01-01T00:00:00Z'})):[];
+ mocks.functions.invoke.mockResolvedValue({data:{credential:'synthetic-test-secret',agent_id:'agent-fixture'},error:null});
  mocks.rpc.mockImplementation(async (name:string,args?:any)=>{
+  if(name==='enterprise_api_admin_agent_grants')return {data:[],error:null};
   if(name==='enterprise_api_admin_suites')return {data:[{suite_code:'decision_governance',product_code:'decision_ledger'}],error:null};
   if(name==='enterprise_api_admin_allocate_public_suites'){entitlements=args.p_include.map((product_code:string)=>({account_id:'a',contract_id:'c',product_code,enabled:true,monthly_limit:args.p_limit,requests_per_minute:args.p_rate,valid_from:args.p_from,valid_until:args.p_until}));return {data:{status:'ok'},error:null};}
-  return {data:{products:[{code:'decision_ledger',display_name:'Decision Ledger',family:'governance',enabled:true,runtime_ready:true}],keys:[],entitlements,scopes:[],usage:[]},error:null};
+  return {data:{products,keys:[],entitlements,scopes:[],usage:[]},error:null};
  });
  mocks.from.mockImplementation((table:string)=>({select:()=>table==='enterprise_accounts'?{order:async()=>({data:accounts,error:null})}:Promise.resolve({data:withContract?(table==='enterprise_licences'?[{account_id:'a',contract_id:'c',organization_id:'org-a',status:'active',access_start:'2026-01-01',access_end:'2027-01-01'}]:[{id:'c',account_id:'a',status:'active',start_date:'2026-01-01',end_date:'2027-01-01'}]):[],error:null})}));
  render(<EnterpriseApi/>);
@@ -56,4 +59,25 @@ describe('enterprise admin navigation',()=>{
    expect((await screen.findByRole('checkbox',{name:/decision governance/i}) as HTMLInputElement).checked).toBe(true);
   }finally{confirm.mockRestore();}
  });
+});
+
+it('provisions an explicitly constrained agent using least privilege by default',async()=>{
+ setup(true,true);
+ fireEvent.click(await screen.findByRole('button',{name:'Customer access'}));
+ fireEvent.change(screen.getByLabelText('Customer'),{target:{value:'a'}});
+ fireEvent.click(screen.getByRole('button',{name:'Credentials'}));
+ await waitFor(()=>expect((screen.getByRole('option',{name:'Dedicated AI agent (review only)'}) as HTMLOptionElement).disabled).toBe(false));
+ fireEvent.change(screen.getByLabelText('Credential type'),{target:{value:'agent'}});
+ expect((screen.getByRole('checkbox',{name:'War Room'}) as HTMLInputElement).checked).toBe(false);
+ fireEvent.change(screen.getByLabelText('Agent name'),{target:{value:'Test agent'}});
+ fireEvent.change(screen.getByLabelText('Exact action code'),{target:{value:'erp.purchase_order.create'}});
+ fireEvent.change(screen.getByLabelText('Maximum amount (minor currency units)'),{target:{value:'10000'}});
+ fireEvent.change(screen.getByLabelText('Customer delegation reference'),{target:{value:'DOC-1'}});
+ fireEvent.change(screen.getByLabelText('Credential duration'),{target:{value:'test'}});
+ await waitFor(()=>expect((screen.getByRole('button',{name:'Generate API key (test)'}) as HTMLButtonElement).disabled).toBe(false));
+ fireEvent.click(screen.getByRole('button',{name:'Generate API key (test)'}));
+ await waitFor(()=>expect(mocks.functions.invoke).toHaveBeenCalledWith('enterprise-api-admin-credential',expect.objectContaining({body:expect.objectContaining({account_id:'a',products:expect.arrayContaining(['decision_ledger','decision_assurance','delegation_of_authority']),agent:expect.objectContaining({agent_name:'Test agent',action_code:'erp.purchase_order.create',max_amount_minor:10000,authority_reference:'DOC-1'})})})));
+ const body=mocks.functions.invoke.mock.calls[0][1].body;
+ expect(body.products).toHaveLength(3);
+ expect(await screen.findByText(/Dedicated agent ID: agent-fixture/)).toBeTruthy();
 });
