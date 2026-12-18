@@ -13,7 +13,7 @@ export async function reserveEnterpriseRequest(client: {rpc: (name:string,args:R
  if(error||!data||typeof data!=="object")return {status:"unavailable",http:503};
  const result=data as {status:string;account_id?:string;key_id?:string;remaining?:number;session_id?:string;decision_id?:string};
  switch(result.status){
- case "accepted": return result.account_id&&result.key_id&&(!beginSession||result.session_id)?{...result,http:200}:{status:"unavailable",http:503};
+ case "accepted": return result.account_id&&result.key_id&&(!beginSession||result.session_id)&&(!linkedDecision||result.decision_id===linkedDecision)?{...result,http:200}:{status:"unavailable",http:503};
  case "invalid_input":return {status:result.status,http:400};
  case "unauthorized":return {status:result.status,http:401};
  case "duplicate":return {status:result.status,http:409};
