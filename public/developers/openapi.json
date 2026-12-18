@@ -3854,7 +3854,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Successful response; linked sessions include decision_id only while the caller has access to that decision.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4309,6 +4309,11 @@
                     },
                     "status": {
                       "const": "running"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "Present for linked decision analysis."
                     }
                   }
                 }
@@ -4456,6 +4461,11 @@
                   "context": {
                     "type": "string",
                     "maxLength": 12000
+                  },
+                  "decision_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Optional ID of an existing, unencrypted organization decision. Requires both War Room and Decision Ledger scopes and asynchronous execution. Completion records advisory analysis on that decision; it does not approve or commit it."
                   }
                 }
               }
