@@ -16,3 +16,10 @@ export function parseDecisionInput(value:unknown):DecisionInput{
  const source=field("source_system",200),ref=field("external_reference",500);
  return {title,description,...(category?{category:category as typeof categories[number]}:{}),...(source?{source_system:source}:{}),...(ref?{external_reference:ref}:{})};
 }
+
+export function parseDecisionSubmission(value:unknown):{input:DecisionInput;workflow:"register"|"analysis"}{
+ if(!value||typeof value!=="object"||Array.isArray(value))throw Error("invalid_input");
+ const {workflow,...fields}=value as Record<string,unknown>;
+ if(workflow!==undefined&&workflow!=="analysis"&&workflow!=="register")throw Error("invalid_workflow");
+ return {input:parseDecisionInput(fields),workflow:workflow==="analysis"?"analysis":"register"};
+}
