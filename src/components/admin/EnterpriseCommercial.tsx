@@ -1166,7 +1166,7 @@ export default function EnterpriseCommercial() {
         )}
         {savedKey === 'contract' && <p className="text-xs text-green-700 mb-3">Contract saved.</p>}
         {savedKey === 'licence' && <p className="text-xs text-green-700 mb-3">Licence provisioned — it is pending activation.</p>}
-        {savedKey === 'org-provisioned' && <p className="text-xs text-green-700 mb-3">Organization provisioned. Invite its administrator below, then provision and activate its licence.</p>}
+        {savedKey === 'org-provisioned' && <p className="text-xs text-green-700 mb-3">Organization provisioned. Invite one designated administrator to become its owner, then provision and activate its licence.</p>}
         {savedKey === 'org-email-sent' && <p role="status" className="text-sm text-green-700 mb-3">Invitation accepted by the email service. Inbox delivery is not yet confirmed.</p>}
         {savedKey === 'org-invited' && <p className="text-xs text-green-700 mb-3">Invitation created — valid for 7 days, single-use, bound to the invited email.</p>}
 
@@ -1191,7 +1191,7 @@ export default function EnterpriseCommercial() {
         <section className="rounded-lg border border-blue-200 bg-blue-50 p-4 mb-5 space-y-3">
           <PlatformInvitations />
           <h4 className="font-bold text-slate-900">Customer invitations</h4>
-          <p className="text-sm text-slate-600">Invite the first customer administrator or an employee to an existing organization. Send an invitation email as the primary action. If delivery fails, copy the secure link and share it directly.</p>
+          <p className="text-sm text-slate-600">For a new organization, invite exactly one designated customer administrator first. They become the organization owner when they accept. Invite additional administrators and employees after onboarding. Send an invitation email as the primary action. If delivery fails, copy the secure link and share it directly.</p>
           {orgs.length === 0 ? <p className="text-sm text-slate-600">No organizations available. Provision a customer organization in Onboarding first.</p> : <>
             <div className="grid gap-2 sm:grid-cols-3">
               <label className="text-xs font-semibold">Organization<select className={inputCls} value={inviteForm?.organization_id ?? ''} onChange={e => setInviteForm(e.target.value ? { organization_id: e.target.value, email: '', role: 'admin' } : null)}><option value="">Select organization</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
@@ -1245,7 +1245,7 @@ export default function EnterpriseCommercial() {
             </div>
             {orgForm && (
               <div className="space-y-3">
-                <p className="text-xs text-slate-500">Creates the organization, links it to an approved enterprise account, and optionally creates the first email-bound admin invitation. The invitation does not activate a licence — activate one explicitly from the account after onboarding.</p>
+                <p className="text-xs text-slate-500">Creates the organization, links it to an approved enterprise account, and optionally creates the first email-bound admin invitation. The first designated administrator becomes its owner on acceptance. The invitation does not activate a licence — activate one explicitly from the account after onboarding.</p>
                 <div className="grid sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Organization name</label>
