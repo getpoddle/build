@@ -20,3 +20,10 @@ GRANT SELECT ON public.organization_members TO service_role;
 -- PostgreSQL CI bootstrap does not install Supabase's default privileges.
 GRANT SELECT,UPDATE ON public.enterprise_accounts TO service_role;
 GRANT SELECT ON public.enterprise_contracts TO service_role;
+
+ALTER TABLE public.decision_claims ADD COLUMN agent_role text, ADD COLUMN agent_name text, ADD COLUMN evidence_refs jsonb, ADD COLUMN confidence numeric, ADD COLUMN validity_period_days integer, ADD COLUMN supporting_notes text;
+ALTER TABLE public.decision_governance_policies ADD COLUMN designated_authorities uuid[] NOT NULL DEFAULT '{}';
+CREATE TABLE public.domain_owners(workspace_id uuid,category_key text,owner_user_id uuid);
+CREATE TABLE public.decision_outcome_plans(workspace_id uuid);
+GRANT INSERT ON public.decision_claims TO service_role;
+GRANT SELECT ON public.domain_owners,public.decision_outcome_plans TO service_role;
