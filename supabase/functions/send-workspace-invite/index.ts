@@ -161,11 +161,13 @@ Deno.serve(async (req: Request) => {
         } catch { console.warn("organization_invite_audit_failed"); }
       }
 
-      const results: { email: string; success: boolean; error?: string }[] = [];
+      console.info("organization_invite_send_requested", emails.length);
+      const results: { email: string; success: boolean; error?: string; invitation_token?: string }[] = [];
 
       for (const email of emails) {
         let createdInviteId: string | null = null;
         let providerSubmitted = false;
+        let invitationToken: string | undefined;
         try {
           // Handles owner/admin authorization, already-member, grace period,
           // atomic seat check, and single-live-invite (expires prior pending).
@@ -201,6 +203,10 @@ Deno.serve(async (req: Request) => {
           }
 
           createdInviteId = inviteRow.id;
+          // The caller already passed organization authorization. Only the platform
+          // admin explicitly requesting a shareable link receives the token.
+          invitationToken = isPlatformAdmin && body.return_link === true ? inviteRow.token : undefined;
+          console.info("organization_invite_created", { providerConfigured: !!resendKey });
           await logInviteEvent({
             p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "created", p_details: { email, role: p_role },
           });
@@ -215,7 +221,7 @@ Deno.serve(async (req: Request) => {
             await logInviteEvent({
               p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "email_failed", p_details: { email, error: "provider_not_configured" },
             });
-            results.push({ email, success: false, error: "Email delivery is not configured" });
+            results.push({ email, success: false, error: "Email delivery is not configured in Frankfurt", invitation_token: invitationToken });
             continue;
           }
 
@@ -268,13 +274,14 @@ Deno.serve(async (req: Request) => {
             }).eq("id", inviteRow.id).eq("delivery_status", "pending").select("id").maybeSingle();
             if (saveError || !saved) {
               console.warn("organization_invite_provider_accepted_status_unconfirmed");
-              results.push({ email, success: false, error: "Email provider accepted the request, but status could not be saved. Check invitation history before retrying." });
+              results.push({ email, success: false, error: "Email provider accepted the request, but status could not be saved. Check invitation history before retrying.", invitation_token: invitationToken });
               continue;
             }
             await logInviteEvent({
               p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "email_sent", p_details: { email },
             });
-            results.push({ email, success: true });
+            console.info("organization_invite_provider_accepted");
+            results.push({ email, success: true, invitation_token: invitationToken });
           } else {
             await serviceSupabase.from("organization_invites").update({
               delivery_status: "failed", delivery_attempts: 1, last_delivery_error: `Email provider HTTP ${emailRes.status}`,
@@ -284,7 +291,7 @@ Deno.serve(async (req: Request) => {
               p_organization_id: organization_id, p_invitation_id: inviteRow.id, p_action: "email_failed", p_details: { email, status: emailRes.status },
             });
             console.warn("organization_invite_provider_rejected", emailRes.status);
-            results.push({ email, success: false, error: "Email provider rejected the invitation (HTTP " + emailRes.status + "). Contact your administrator." });
+            results.push({ email, success: false, error: "Email provider rejected the invitation (HTTP " + emailRes.status + "). Contact your administrator.", invitation_token: invitationToken });
           }
         } catch (e) {
           if (createdInviteId) {
@@ -296,12 +303,13 @@ Deno.serve(async (req: Request) => {
               }).eq("id", createdInviteId).eq("delivery_status", "pending");
             } catch { console.warn("organization_invite_delivery_status_failed"); }
           }
-          results.push({ email, success: false, error: "Failed to send invite" });
+          console.warn("organization_invite_send_failed", { created: !!createdInviteId, providerAttempted: providerSubmitted });
+          results.push({ email, success: false, error: "Failed to send invite", invitation_token: invitationToken });
         }
       }
 
       return new Response(JSON.stringify({ results }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     }
 

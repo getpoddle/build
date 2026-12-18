@@ -28,6 +28,7 @@ export default function EnterpriseApi() {
  const [account,setAccount]=useState('');
  const [scopes,setScopes]=useState<string[]>([]);
  const [expiry,setExpiry]=useState('');
+ const [accessMode,setAccessMode]=useState<'production'|'test'>('production');
  const [rotate,setRotate]=useState<string|null>(null);
  const [secret,setSecret]=useState('');
  const [error,setError]=useState('');
@@ -46,22 +47,31 @@ export default function EnterpriseApi() {
   finally {setBusy(false);}
  }
  async function rpc(name:string,args:Record<string,unknown>) {const {error}=await supabase.rpc(name,args);if(error)throw error;}
- function selectAccount(id:string){setAccount(id);setScopes([]);setRotate(null);setExpiry(localDate(new Date(Date.now()+86400000).toISOString()));setSecret('');}
+ function selectAccount(id:string){setAccount(id);setScopes([]);setRotate(null);setExpiry('');setSecret('');}
  const today=new Date().toISOString().slice(0,10);
  const eligible=(data?.entitlements||[]).filter(e=>accounts.some(a=>a.id===account&&a.status==='active')&&contracts.some(c=>c.id===e.contract_id&&c.account_id===account&&c.status==='active'&&!!c.start_date&&!!c.end_date&&c.start_date<=today&&c.end_date>=today)&&e.account_id===account&&e.enabled&&new Date(e.valid_from)<=new Date()&&new Date(e.valid_until)>new Date()&&data?.products.some(p=>p.code===e.product_code&&p.enabled&&p.runtime_ready));
  const eligibleCodes=eligible.map(e=>e.product_code).sort().join(',');
- useEffect(()=>{if(view==='keys'&&!rotate&&!secret){setScopes(eligibleCodes?eligibleCodes.split(','):[]);setExpiry(localDate(new Date(Date.now()+86400000).toISOString()));}},[account,view,eligibleCodes,rotate,secret]);
+ const expiryBound = Math.min(Date.now()+(accessMode==='test'?1:364)*86400000,...eligible.filter(e=>scopes.includes(e.product_code)).map(e=>Date.parse(e.valid_until)));
+ const expiryDate=Date.parse(expiry);
+ const expiryValid=Number.isFinite(expiryDate)&&expiryDate>Date.now()&&expiryDate<=expiryBound;
+ useEffect(()=>{if(view==='keys'&&!rotate&&!secret){setScopes(eligibleCodes?eligibleCodes.split(','):[]);}},[account,view,eligibleCodes,rotate,secret]);
+ const contractExpiryKey = eligible.filter(e=>scopes.includes(e.product_code)).map(e=>e.valid_until).sort().join(',');
+ useEffect(()=>{
+   if(view!=='keys'||secret||!scopes.length)return;
+   const until=Math.min(Date.now()+(accessMode==='test'?1:364)*86400000,...contractExpiryKey.split(',').filter(Boolean).map(s=>Date.parse(s)));
+   setExpiry(localDate(new Date(until).toISOString()));
+ },[account,view,accessMode,contractExpiryKey,rotate,secret,scopes.length]);
  const selectedAccount=accounts.find(a=>a.id===account);
  const name=(id:string)=>accounts.find(a=>a.id===id)?.legal_company_name||id;
  return <section className="space-y-5 rounded-xl bg-white p-3 sm:p-6 text-slate-900 min-w-0">
  <h2 className="text-xl font-bold">Enterprise API</h2>
- <p className="text-sm text-slate-600">Select a customer, choose permitted capabilities and generate an API key.</p>
+ <p className="text-sm text-slate-600">Configure live production access for contracted customers, or use a short-lived internal test credential.</p>
  {error&&<p role="alert" className="text-red-700">{error}</p>}{notice&&<p role="status">{notice}</p>}
  <button disabled={busy} onClick={()=>void run(async()=>{})} className={button}>Refresh</button>
  {!data&&!error&&<p>Loading…</p>}
  {data&&<>
  <nav aria-label="API management sections" className="flex flex-wrap gap-2 border-b pb-4">
- {([['keys','API credentials'],['setup','Customer API setup'],['products','Product catalogue'],['overview','Overview'],['commercial','Commercial'],['monitor','Usage & monitoring'],['developers','Developer tools'],['test','Test API access']] as const).map(([id,label])=><button key={id} type="button" disabled={busy||!!secret} aria-current={view===id?'page':undefined} onClick={()=>setView(id)} className={'rounded-lg px-4 py-2 text-sm font-medium '+(view===id?'bg-violet-100 text-violet-900':'text-slate-600 hover:bg-slate-100')}>{label}</button>)}
+ {([['keys','Live API credentials'],['setup','Customer API setup'],['products','Product catalogue'],['overview','Overview'],['commercial','Commercial'],['monitor','Usage & monitoring'],['developers','Developer tools'],['test','Test API access']] as const).map(([id,label])=><button key={id} type="button" disabled={busy||!!secret} aria-current={view===id?'page':undefined} onClick={()=>setView(id)} className={'rounded-lg px-4 py-2 text-sm font-medium '+(view===id?'bg-violet-100 text-violet-900':'text-slate-600 hover:bg-slate-100')}>{label}</button>)}
  </nav>
  {view==='overview'&&<div className="space-y-4">
  <div className="grid gap-3 sm:grid-cols-3">{[['Enterprise customers',accounts.length],['Available capabilities',data.products.filter(p=>p.enabled).length],['Unexpired keys',data.keys.filter(k=>!k.revoked_at&&new Date(k.expires_at)>new Date()).length]].map(([label,count])=><div key={label} className="rounded-xl border p-4"><p className="text-sm text-slate-600">{label}</p><p className="mt-2 text-3xl font-semibold">{count}</p></div>)}</div>
@@ -77,14 +87,16 @@ export default function EnterpriseApi() {
  {(view==='setup'||view==='keys')&&account&&<div className="grid gap-3 sm:grid-cols-3">{[['Configured capabilities',data.entitlements.filter(e=>e.account_id===account).length],['Currently eligible capabilities',eligible.length],['Unexpired keys',data.keys.filter(k=>k.account_id===account&&!k.revoked_at&&new Date(k.expires_at)>new Date()).length]].map(([label,count])=><div key={label} className="rounded-xl border p-4"><p className="text-sm text-slate-600">{label}</p><strong className="text-2xl">{count}</strong></div>)}</div>}
  {view==='setup'&&account&&<SuiteSetup key={account} account={account} accounts={accounts} contracts={contracts} data={data} busy={busy} run={run} rpc={rpc} onKeys={()=>{setScopes([]);setView('keys');}}/>}
  {view==='keys'&&account&&<div className="space-y-4 rounded-xl border p-4">
- <h3 className="font-semibold">Issue or rotate API key</h3><p className="text-sm text-slate-600">Select the capabilities this key can use. The key is shown only once.</p>
+ <h3 className="font-semibold">Issue or rotate API key</h3><p className="text-sm text-slate-600">Production credentials are contract-bound and shown only once. Use only on your server.</p>
  {!eligible.length&&<div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{selectedAccount?.status!=='active'?'Activate this customer in Customers & contracts.':!contracts.some(c=>c.account_id===account&&c.status==='active'&&!!c.start_date&&!!c.end_date&&c.start_date<=today&&c.end_date>=today)?'This customer needs a current active contract.':!data.products.some(p=>p.enabled&&p.runtime_ready)?'No API capabilities have been released yet.':'Enable customer access for an available capability.'} <button className={button} onClick={()=>setView('setup')}>Configure access</button> <button className={button} onClick={()=>setView('products')}>Product catalogue</button></div>}
- <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(secret||!scopes.length||!expiry||selectedAccount?.status!=='active'||scopes.some(code=>!eligible.some(e=>e.product_code===code))||new Date(expiry)<=new Date())return;if(rotate&&!window.confirm('Rotate and immediately revoke the old key?'))return;void run(async()=>{const {data,error}=await supabase.functions.invoke('enterprise-api-admin-credential',{body:{account_id:account,products:scopes,expires_at:new Date(expiry).toISOString(),rotate_key_id:rotate}});if(error||typeof data?.credential!=='string')throw new Error('Issuance failed');setSecret(data.credential);setRotate(null);});}}>
+ <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(secret||!scopes.length||!expiryValid||selectedAccount?.status!=='active'||scopes.some(code=>!eligible.some(e=>e.product_code===code)))return;if(rotate&&!window.confirm('Rotate and immediately revoke the old key?'))return;void run(async()=>{const {data,error}=await supabase.functions.invoke('enterprise-api-admin-credential',{body:{account_id:account,products:scopes,expires_at:new Date(expiry).toISOString(),rotate_key_id:rotate}});if(error||typeof data?.credential!=='string')throw new Error('Issuance failed');setSecret(data.credential);setRotate(null);});}}>
  <fieldset disabled={busy||!account||!!secret} className="space-y-2"><p>{rotate?'Rotating '+rotate:'New credential'}</p>
+ <label className="block font-medium">Credential duration<select className={field} value={accessMode} onChange={e=>setAccessMode(e.target.value as 'production'|'test')}><option value="production">Production — until entitlement expiry (max. 1 year)</option><option value="test">Internal test — up to 24 hours</option></select></label>
+ <p className="text-sm text-slate-600">{accessMode==='production'?'Live access uses the customer’s active contract, scopes and quotas.':'Short-lived live credential for isolated internal testing; this is not a separate sandbox.'}</p>
  <div className="flex gap-2"><button type="button" className={button} onClick={()=>setScopes(eligible.map(e=>e.product_code))}>Select all eligible capabilities</button><button type="button" className={button} onClick={()=>setScopes([])}>Clear selection</button></div>
  {eligible.map(e=><label key={e.product_code} className="block"><input type="checkbox" checked={scopes.includes(e.product_code)} onChange={v=>setScopes(old=>v.target.checked?[...old,e.product_code]:old.filter(x=>x!==e.product_code))}/> {data.products.find(p=>p.code===e.product_code)?.display_name||e.product_code}</label>)}
- <label className="block">Expires (local time)<input required type="datetime-local" className={field} value={expiry} onChange={e=>setExpiry(e.target.value)}/></label>
- <button type="submit" disabled={!expiry||!Number.isFinite(new Date(expiry).getTime())||new Date(expiry)<=new Date()||new Date(expiry).getTime()>Date.now()+365*86400000||!scopes.length||selectedAccount?.status!=='active'||scopes.some(code=>!eligible.some(e=>e.product_code===code))} className="rounded-lg bg-violet-700 text-white px-4 py-2 font-medium disabled:opacity-50">{rotate?'Rotate credential':'Generate API key'}</button> {rotate&&<button type="button" className={button} onClick={()=>setRotate(null)}>Cancel rotation</button>}</fieldset></form>
+ <label className="block">Expires (local time)<input required type="datetime-local" className={field} value={expiry} max={Number.isFinite(expiryBound)?localDate(new Date(expiryBound).toISOString()):undefined} onChange={e=>setExpiry(e.target.value)}/></label>
+ <button type="submit" disabled={!expiryValid||!scopes.length||selectedAccount?.status!=='active'||scopes.some(code=>!eligible.some(e=>e.product_code===code))} className="rounded-lg bg-violet-700 text-white px-4 py-2 font-medium disabled:opacity-50">{rotate?'Rotate credential':accessMode==='production'?'Generate live API key':'Generate API key (test)'}</button> {rotate&&<button type="button" className={button} onClick={()=>setRotate(null)}>Cancel rotation</button>}</fieldset></form>
  {secret&&<div className="border rounded p-3"><p>Copy this credential now. It cannot be retrieved again.</p><input aria-label="New credential" readOnly value={secret} className={field} autoComplete="off"/><button className={button} onClick={()=>void navigator.clipboard.writeText(secret).catch(()=>setError('Copy failed; select the credential manually.'))}>Copy</button> <button className={button} onClick={()=>setSecret('')}>Dismiss permanently</button></div>}
  <h3 className="font-semibold">Credentials</h3>
  {data.keys.filter(k=>!account||k.account_id===account).map(k=><div key={k.id} className="border-b py-2 break-all"><p>{name(k.account_id)} · {k.id}</p><p>{k.revoked_at?'Revoked':new Date(k.expires_at)<=new Date()?'Expired':'Not revoked'} · Expires {k.expires_at}</p><p>{data.scopes.filter(s=>s.key_id===k.id).map(s=>s.product_code).join(', ')}</p>{!k.revoked_at&&<><button disabled={busy||!!secret} className={button} onClick={()=>{selectAccount(k.account_id);setRotate(k.id);setScopes(data.scopes.filter(s=>s.key_id===k.id).map(s=>s.product_code));}}>Rotate</button> <button disabled={busy} className={button} onClick={()=>{if(window.confirm('Revoke this credential permanently?'))void run(()=>rpc('enterprise_api_admin_revoke',{p_key:k.id}));}}>Revoke</button></>}</div>)}

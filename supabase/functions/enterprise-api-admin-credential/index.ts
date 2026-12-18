@@ -15,7 +15,7 @@ Deno.serve(async (req) => {
  const {data:{user},error:authError}=await client.auth.getUser();
  if(authError||!user)return reply(401,{error:"Unauthorized"});
  const body=await req.json();
- if(typeof body.account_id!=="string"||!Array.isArray(body.products)||body.products.length<1||body.products.length>20||body.products.some((p:unknown)=>typeof p!=="string")||typeof body.expires_at!=="string")return reply(400,{error:"Invalid input"});
+ if(typeof body.account_id!=="string"||!Array.isArray(body.products)||body.products.length<1||body.products.length>100||body.products.some((p:unknown)=>typeof p!=="string")||typeof body.expires_at!=="string")return reply(400,{error:"Invalid input"});
  const {raw,digest}=await generateEnterpriseApiCredential();
  const {data,error}=await client.rpc("enterprise_api_issue_key",{p_account:body.account_id,p_digest:digest,p_expires:body.expires_at,p_products:body.products,p_rotate:body.rotate_key_id??null});
  if(error)return reply(error.code==="42501"?403:400,{error:"Credential issuance rejected"});
