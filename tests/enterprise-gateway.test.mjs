@@ -55,3 +55,15 @@ test("API-only decision create and retrieve routes use fixed destination and no 
  assert.equal((await gateway(request("/v1/decisions?decision_id=test",{headers:{authorization:auth}}))).status,200);
  assert.equal((await gateway(request("/v1/decisions",{method:"DELETE",headers:{authorization:auth}}))).status,405);
 });
+
+test("customer access and outcome reporting remain Frankfurt-only and authenticated",async()=>{
+ const gateway=makeGateway(async(url,init)=>{
+  assert.equal(init.headers.get("authorization"),auth);
+  if(init.method==="POST"){assert.equal(url,"https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/enterprise-api-outcome-intelligence");assert.equal(init.headers.get("idempotency-key"),"report-id");}
+  else assert.equal(url,"https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/enterprise-api-access");
+  return new Response('{"status":"ok"}',{headers:{"content-type":"application/json"}});
+ });
+ assert.equal((await gateway(request("/v1/access",{headers:{authorization:auth}}))).status,200);
+ assert.equal((await gateway(request("/v1/access"))).status,401);
+ assert.equal((await gateway(request("/v1/outcome-intelligence",{method:"POST",headers:{authorization:auth,"content-type":"application/json","idempotency-key":"report-id"},body:'{"observation":"Test"}'}))).status,200);
+});
