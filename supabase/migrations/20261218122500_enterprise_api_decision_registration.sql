@@ -142,3 +142,46 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_get_decision(text,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_get_decision(text,uuid) TO service_role;
+
+-- Phase 2: one atomic request registers a decision and enqueues linked analysis.
+-- Both product quotas are reserved by the existing RPCs. An enqueue rejection
+-- rolls back the registration and its quota, audit, and workspace slot usage.
+CREATE FUNCTION public.enterprise_api_start_decision_analysis(p_digest text,p_request uuid,p_input jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path TO '' AS $$
+DECLARE r jsonb; q jsonb; d uuid;
+BEGIN
+ IF current_user <> 'service_role' OR p_request IS NULL THEN RETURN jsonb_build_object('status','unauthorized'); END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.enterprise_api_authorize(p_digest,'decision_ledger') l JOIN public.enterprise_api_authorize(p_digest,'war_room') a ON a.account_id=l.account_id AND a.key_id=l.key_id) THEN
+ RETURN jsonb_build_object('status','unauthorized'); END IF;
+ BEGIN
+  r:=public.enterprise_api_register_decision(p_digest,p_request,p_input);
+  IF r->>'status' IS DISTINCT FROM 'created' THEN RETURN r; END IF;
+  d:=(r->>'decision_id')::uuid;
+  q:=public.enterprise_api_enqueue_linked_war_room(p_digest,p_request,jsonb_build_object('question',p_input->>'title','context',p_input->>'description'),d);
+  IF q->>'status' IS DISTINCT FROM 'accepted' THEN RAISE SQLSTATE 'PD001' USING MESSAGE='Analysis reservation rejected'; END IF;
+  RETURN jsonb_build_object('status','running','decision_id',d,'session_id',q->>'session_id','request_id',p_request,'workflow','analysis','authorization_status','not_evaluated');
+ EXCEPTION WHEN SQLSTATE 'PD001' THEN
+  RETURN jsonb_build_object('status',coalesce(q->>'status','unavailable'));
+ END;
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_start_decision_analysis(text,uuid,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_start_decision_analysis(text,uuid,jsonb) TO service_role;
+
+-- Read-only recovery after a network failure. The request ID is scoped to the
+-- authorized account; both scopes and current commercial access are required.
+-- Uses existing War Room session-read semantics (no additional AI execution).
+CREATE FUNCTION public.enterprise_api_read_decision_analysis(p_digest text,p_request uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO '' AS $$
+ SELECT jsonb_build_object('status',s.status,'decision_id',w.id,'session_id',s.id,'request_id',p_request,
+ 'workflow','analysis','authorization_status','not_evaluated','result',s.result,
+ 'analysis_recorded',EXISTS(SELECT 1 FROM public.decision_events ev WHERE ev.workspace_id=w.id AND ev.event_type='agent_analysis' AND ev.payload->>'session_id'=s.id::text),
+ 'created_at',s.created_at,'completed_at',s.completed_at)
+ FROM public.enterprise_api_authorize(p_digest,'decision_ledger') l
+ JOIN public.enterprise_api_authorize(p_digest,'war_room') a ON a.account_id=l.account_id AND a.key_id=l.key_id
+ JOIN public.enterprise_accounts e ON e.id=l.account_id
+ JOIN public.workspaces w ON w.api_origin_account_id=e.id AND w.api_registration_request_id=p_request AND w.organization_id=e.organization_id AND w.source='api'
+ JOIN public.enterprise_api_war_room_sessions s ON s.account_id=e.id AND s.decision_id=w.id AND s.request_id=p_request AND s.decision_link_requested
+ WHERE current_user='service_role' AND NOT coalesce(w.is_encrypted,true);
+$$;
+REVOKE ALL ON FUNCTION public.enterprise_api_read_decision_analysis(text,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_read_decision_analysis(text,uuid) TO service_role;
