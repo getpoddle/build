@@ -1,6 +1,7 @@
 -- Phase 1: link an existing, accessible decision to an asynchronous War Room execution.
 -- No ownership changes, automatic commit, or expansion of existing credentials.
-ALTER TABLE public.enterprise_api_war_room_sessions ADD COLUMN decision_id uuid REFERENCES public.workspaces(id) ON DELETE SET NULL;
+ALTER TABLE public.enterprise_api_war_room_sessions ADD COLUMN decision_id uuid REFERENCES public.workspaces(id) ON DELETE SET NULL,
+ ADD COLUMN decision_link_requested boolean NOT NULL DEFAULT false;
 CREATE INDEX enterprise_war_room_decision_id_idx ON public.enterprise_api_war_room_sessions(decision_id) WHERE decision_id IS NOT NULL;
 
 CREATE FUNCTION public.enterprise_api_enqueue_linked_war_room(p_digest text,p_request uuid,p_input jsonb,p_decision uuid)
@@ -18,7 +19,7 @@ BEGIN
  r:=public.enterprise_api_enqueue_war_room(p_digest,p_request,p_input);
  IF r->>'status' IS DISTINCT FROM 'accepted' THEN RETURN r; END IF;
  IF (r->>'account_id')::uuid IS DISTINCT FROM v_account OR (r->>'key_id')::uuid IS DISTINCT FROM v_key THEN RAISE EXCEPTION 'authorization changed'; END IF;
- UPDATE public.enterprise_api_war_room_sessions SET decision_id=p_decision WHERE id=(r->>'session_id')::uuid AND account_id=v_account;
+ UPDATE public.enterprise_api_war_room_sessions SET decision_id=p_decision,decision_link_requested=true WHERE id=(r->>'session_id')::uuid AND account_id=v_account;
  IF NOT FOUND THEN RAISE EXCEPTION 'session missing'; END IF;
  RETURN r||jsonb_build_object('decision_id',p_decision);
 END $$;
@@ -68,4 +69,16 @@ BEGIN
  END IF;
  RETURN v_result;
 END $function$
+;
+
+-- Revalidate linked decision access before the worker initiates any AI usage.
+CREATE OR REPLACE FUNCTION public.enterprise_api_claim_war_room_job()
+ RETURNS SETOF enterprise_api_war_room_jobs
+ LANGUAGE sql
+ SET search_path TO ''
+AS $function$
+ UPDATE public.enterprise_api_war_room_jobs j SET state='claimed',claimed_at=now(),claim_token=gen_random_uuid()
+ WHERE j.session_id=(SELECT q.session_id FROM public.enterprise_api_war_room_jobs q JOIN public.enterprise_api_war_room_sessions s ON s.id=q.session_id AND s.account_id=q.account_id WHERE q.state='queued' AND s.status='running' AND EXISTS (SELECT 1 FROM public.enterprise_accounts e JOIN public.enterprise_api_entitlements en ON en.account_id=e.id AND en.product_code='war_room' JOIN public.enterprise_api_products p ON p.code='war_room' AND p.enabled AND p.runtime_ready JOIN public.enterprise_licences l ON l.account_id=e.id AND l.organization_id=e.organization_id AND l.contract_id=en.contract_id WHERE e.id=q.account_id AND e.status='active' AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date) AND EXISTS (SELECT 1 FROM public.enterprise_api_requests r JOIN public.enterprise_api_keys k ON k.id=r.key_id AND k.account_id=r.account_id CROSS JOIN LATERAL public.enterprise_api_authorize(k.key_digest,'war_room') a WHERE r.account_id=q.account_id AND r.request_id=q.request_id AND r.product_code='war_room' AND a.account_id=q.account_id AND a.key_id=k.id AND (NOT s.decision_link_requested OR EXISTS (SELECT 1 FROM public.enterprise_api_authorize(k.key_digest,'decision_ledger') la JOIN public.enterprise_accounts e ON e.id=la.account_id JOIN public.workspaces w ON w.organization_id=e.organization_id AND w.id=s.decision_id WHERE la.account_id=q.account_id AND la.key_id=k.id AND NOT coalesce(w.is_encrypted,true)))) ORDER BY q.created_at,q.session_id LIMIT 1 FOR UPDATE OF q SKIP LOCKED)
+ RETURNING j.*;
+$function$
 ;
