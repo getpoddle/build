@@ -1,4 +1,4 @@
-import {parseDecisionInput} from "./enterprise-decision-contract.ts";
+import {parseDecisionInput,parseDecisionSubmission} from "./enterprise-decision-contract.ts";
 import {parseWarRoomInput,parseWarRoomSynthesis} from "./enterprise-war-room-contract.ts";
 import {reserveEnterpriseRequest} from "./enterprise-api-gateway.ts";
 function assert(ok:unknown){if(!ok)throw Error("Assertion failed");}
@@ -46,5 +46,14 @@ Deno.test("API-only decisions need no user identity and reject client-selected p
  assert(value.title==="New decision"&&value.description==="Synthetic"&&value.source_system==="ERP");
  for(const bad of [{title:"x",description:"y",owner_id:"fake"},{title:"x",description:"y",account_id:"foreign"},{title:"x",description:"y",organization_id:"foreign"},{title:"x",description:"y",status:"approved"},{title:"x",description:"y",is_public:true},{title:"x",description:"y",category:"invalid"},{title:"x",description:" "},{title:"x",description:"y",source_system:12},{title:"x",description:"y",external_reference:"x".repeat(501)}]){
   let rejected=false;try{parseDecisionInput(bad);}catch{rejected=true;}assert(rejected);
+ }
+});
+
+Deno.test("governance input accepts only unverified external claims and rejects privilege fields",()=>{
+ const base={title:"Q",description:"C"};
+ assert(parseDecisionSubmission(base).workflow==="register");
+ assert(parseDecisionSubmission({...base,workflow:"governance",evidence:[{statement:" claim ",source_reference:"DOC"}]}).evidence[0].statement==="claim");
+ for(const bad of [{...base,workflow:"analysis",evidence:[]},{...base,workflow:"governance",evidence:[{statement:"claim",verification_status:"verified"}]},{...base,workflow:"governance",evidence:Array(6).fill({statement:"claim"})},{...base,workflow:"governance",authorization_status:"approved"},{...base,workflow:"governance",evidence:[{statement:""}]}]){
+  let rejected=false;try{parseDecisionSubmission(bad);}catch{rejected=true;}assert(rejected);
  }
 });
