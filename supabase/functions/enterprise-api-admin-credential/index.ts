@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {parseAgentGrant,agentScopes} from "../_shared/enterprise-agent-contract.ts";
 import { generateEnterpriseApiCredential } from "../_shared/enterprise-api-credential.ts";
 Deno.serve(async (req) => {
  const origin=req.headers.get("origin");
@@ -16,9 +17,11 @@ Deno.serve(async (req) => {
  if(authError||!user)return reply(401,{error:"Unauthorized"});
  const body=await req.json();
  if(typeof body.account_id!=="string"||!Array.isArray(body.products)||body.products.length<1||body.products.length>100||body.products.some((p:unknown)=>typeof p!=="string")||typeof body.expires_at!=="string")return reply(400,{error:"Invalid input"});
+ const agent=body.agent===undefined?null:parseAgentGrant(body.agent);
+ if(agent&&(Deno.env.get("ENTERPRISE_AGENT_GOVERNANCE_ENABLED")!=="true"||!agentScopes.every(p=>body.products.includes(p))))return reply(400,{error:"Agent governance unavailable or required scopes missing"});
  const {raw,digest}=await generateEnterpriseApiCredential();
- const {data,error}=await client.rpc("enterprise_api_issue_key",{p_account:body.account_id,p_digest:digest,p_expires:body.expires_at,p_products:body.products,p_rotate:body.rotate_key_id??null});
+ const {data,error}=agent?await client.rpc("enterprise_api_issue_agent_key",{p_account:body.account_id,p_digest:digest,p_expires:body.expires_at,p_products:body.products,p_rotate:body.rotate_key_id??null,p_agent:agent}):await client.rpc("enterprise_api_issue_key",{p_account:body.account_id,p_digest:digest,p_expires:body.expires_at,p_products:body.products,p_rotate:body.rotate_key_id??null});
  if(error)return reply(error.code==="42501"?403:400,{error:"Credential issuance rejected"});
- return reply(201,{id:data,credential:raw});
+ return reply(201,agent?{id:data.id,agent_id:data.agent_id,mode:data.mode,credential:raw}:{id:data,credential:raw});
  }catch{return reply(400,{error:"Request failed"});}
 });

@@ -1,3 +1,4 @@
+import {parseAgentGrant,parseAgentAction} from "./enterprise-agent-contract.ts";
 import {parseDecisionInput,parseDecisionSubmission,parseBundleQuery} from "./enterprise-decision-contract.ts";
 import {parseWarRoomInput,parseWarRoomSynthesis} from "./enterprise-war-room-contract.ts";
 import {reserveEnterpriseRequest} from "./enterprise-api-gateway.ts";
@@ -65,4 +66,12 @@ Deno.test("bundle query requires explicit distinct allowed sections, bounded pag
  for(const q of ["include=analysis","decision_id="+id+"&include=analysis,analysis","decision_id="+id+"&include=all","decision_id="+id+"&include=analysis&limit=26","decision_id="+id+"&include=analysis&offset=-1","decision_id="+id+"&include=analysis&request_id="+id,"decision_id="+id+"&include=analysis&include=decision_trail","decision_id="+id+"&include=analysis&account_id=foreign","decision_id="+id+"&include=analysis,decision_trail,decision_replay,decision_map,decision_ownership,decision_assurance,decision_exposure"]){
   let rejected=false;try{parseBundleQuery(new URLSearchParams(q));}catch{rejected=true;}assert(rejected);
  }
+});
+
+Deno.test("dedicated agents reject caller-chosen identities, unknown fields and unsafe amounts",()=>{
+ const grant={agent_name:"Agent",action_code:"erp.purchase_order.create",category:"financial",max_amount_minor:10000,currency:"EUR",authority_reference:"DOC-1"};
+ const action={decision_id:"12345678-1234-1234-1234-123456789abc",action_code:grant.action_code,amount_minor:10000,currency:"EUR",external_reference:"PO-1",action_digest:"f".repeat(64)};
+ assert(parseAgentGrant(grant).max_amount_minor===10000&&parseAgentAction(action).action.action_code===grant.action_code);
+ for(const bad of [{...grant,agent_id:"fake"},{...grant,category:"unknown"},{...grant,max_amount_minor:-1},{...grant,max_amount_minor:1.5},{...grant,authority_reference:" "}]){let rejected=false;try{parseAgentGrant(bad);}catch{rejected=true;}assert(rejected);}
+ for(const bad of [{...action,execution_allowed:true},{...action,agent_id:"fake"},{...action,account_id:"foreign"},{...action,amount_minor:"1"},{...action,amount_minor:1e13},{...action,action_digest:"bad"},{...action,currency:"eur"}]){let rejected=false;try{parseAgentAction(bad);}catch{rejected=true;}assert(rejected);}
 });

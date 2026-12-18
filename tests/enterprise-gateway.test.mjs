@@ -67,3 +67,16 @@ test("customer access and outcome reporting remain Frankfurt-only and authentica
  assert.equal((await gateway(request("/v1/access"))).status,401);
  assert.equal((await gateway(request("/v1/outcome-intelligence",{method:"POST",headers:{authorization:auth,"content-type":"application/json","idempotency-key":"report-id"},body:'{"observation":"Test"}'}))).status,200);
 });
+
+test("agent authorization requests preserve idempotency and use Frankfurt gateway",async()=>{
+ const gateway=makeGateway(async(url,init)=>{
+  assert.equal(init.headers.get("authorization"),auth);
+  assert.equal(url,"https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/enterprise-api-authorizations"+(init.method==="GET"?"?request_id=test":""));
+  if(init.method==="POST")assert.equal(init.headers.get("idempotency-key"),"test");
+  return new Response('{"status":"review_required","execution_allowed":false}',{headers:{"content-type":"application/json"}});
+ });
+ assert.equal((await gateway(request("/v1/authorizations?request_id=test",{headers:{authorization:auth}}))).status,200);
+ assert.equal((await gateway(request("/v1/authorizations",{method:"POST",headers:{authorization:auth,"content-type":"application/json","idempotency-key":"test"},body:"{}"}))).status,200);
+ assert.equal((await gateway(request("/v1/authorizations",{method:"POST",headers:{authorization:auth,"content-type":"application/json"},body:"x".repeat(8193)}))).status,413);
+ assert.equal((await gateway(request("/v1/authorizations"))).status,401);
+});

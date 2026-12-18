@@ -466,3 +466,151 @@ BEGIN
  END IF;
  RETURN NEW;
 END $$;
+
+-- Phase 6: dedicated, explicitly provisioned agent identities and a fail-closed
+-- pre-execution decision gate. A matching request is NOT an execution permit.
+CREATE TABLE public.enterprise_api_agent_grants (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ account_id uuid NOT NULL REFERENCES public.enterprise_accounts(id) ON DELETE RESTRICT,
+ key_id uuid NOT NULL UNIQUE,
+ agent_name text NOT NULL CHECK(length(btrim(agent_name)) BETWEEN 1 AND 100),
+ action_code text NOT NULL CHECK(action_code ~ '^[a-z][a-z0-9_.-]{2,79}$'),
+ category text NOT NULL CHECK(category IN ('strategic','operational','people','financial','product','other')),
+ max_amount_minor bigint NOT NULL CHECK(max_amount_minor BETWEEN 0 AND 1000000000000),
+ currency text NOT NULL CHECK(currency ~ '^[A-Z]{3}$'),
+ authority_reference text NOT NULL CHECK(length(btrim(authority_reference)) BETWEEN 1 AND 500),
+ provisioned_by uuid NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(key_id,account_id) REFERENCES public.enterprise_api_keys(id,account_id) ON DELETE RESTRICT
+);
+ALTER TABLE public.enterprise_api_agent_grants ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.enterprise_api_agent_grants FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT,INSERT ON TABLE public.enterprise_api_agent_grants TO service_role;
+CREATE TABLE public.enterprise_api_action_requests (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ agent_id uuid NOT NULL REFERENCES public.enterprise_api_agent_grants(id) ON DELETE RESTRICT,
+ decision_id uuid NOT NULL REFERENCES public.workspaces(id) ON DELETE RESTRICT,
+ request_id uuid NOT NULL,
+ proposed_action jsonb NOT NULL,
+ result jsonb NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(agent_id,request_id)
+);
+ALTER TABLE public.enterprise_api_action_requests ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.enterprise_api_action_requests FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT,INSERT ON TABLE public.enterprise_api_action_requests TO service_role;
+
+-- Uses the existing privileged contract-aware issuance path, with an explicit
+-- auth.uid() admin guard and a transaction-bound immutable agent registration.
+-- The recorded document reference is an attestation, not verified consent.
+CREATE FUNCTION public.enterprise_api_issue_agent_key(p_account uuid,p_digest text,p_expires timestamptz,p_products text[],p_rotate uuid,p_agent jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
+DECLARE actor uuid:=auth.uid(); k uuid; a uuid; money numeric;
+BEGIN
+ IF actor IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=actor) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;
+ IF p_agent IS NULL OR jsonb_typeof(p_agent)<>'object'
+ OR (p_agent-'agent_name'-'action_code'-'category'-'max_amount_minor'-'currency'-'authority_reference')<>'{}'::jsonb
+ OR jsonb_typeof(p_agent->'agent_name') IS DISTINCT FROM 'string' OR length(btrim(p_agent->>'agent_name')) NOT BETWEEN 1 AND 100
+ OR jsonb_typeof(p_agent->'action_code') IS DISTINCT FROM 'string' OR (p_agent->>'action_code') !~ '^[a-z][a-z0-9_.-]{2,79}$'
+ OR jsonb_typeof(p_agent->'category') IS DISTINCT FROM 'string' OR (p_agent->>'category') NOT IN ('strategic','operational','people','financial','product','other')
+ OR jsonb_typeof(p_agent->'currency') IS DISTINCT FROM 'string' OR (p_agent->>'currency') !~ '^[A-Z]{3}$'
+ OR jsonb_typeof(p_agent->'authority_reference') IS DISTINCT FROM 'string' OR length(btrim(p_agent->>'authority_reference')) NOT BETWEEN 1 AND 500
+ OR jsonb_typeof(p_agent->'max_amount_minor') IS DISTINCT FROM 'number' THEN RAISE EXCEPTION 'Invalid agent parameters'; END IF;
+ money:=(p_agent->>'max_amount_minor')::numeric;
+ IF money<0 OR money>1000000000000 OR money<>trunc(money) OR p_products IS NULL OR NOT (p_products @> ARRAY['decision_ledger','decision_assurance','delegation_of_authority'])
+ OR NOT EXISTS(SELECT 1 FROM public.enterprise_accounts WHERE id=p_account AND organization_id IS NOT NULL AND status='active') THEN RAISE EXCEPTION 'Agent grant unavailable'; END IF;
+ k:=public.enterprise_api_issue_key(p_account,p_digest,p_expires,p_products,p_rotate);
+ INSERT INTO public.enterprise_api_agent_grants(account_id,key_id,agent_name,action_code,category,max_amount_minor,currency,authority_reference,provisioned_by)
+ VALUES(p_account,k,btrim(p_agent->>'agent_name'),p_agent->>'action_code',p_agent->>'category',money::bigint,p_agent->>'currency',btrim(p_agent->>'authority_reference'),actor) RETURNING id INTO a;
+ RETURN jsonb_build_object('id',k,'agent_id',a,'mode','review_required');
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_issue_agent_key(uuid,text,timestamptz,text[],uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_issue_agent_key(uuid,text,timestamptz,text[],uuid,jsonb) TO authenticated;
+
+-- Registered identity is derived from the credential, never supplied by caller.
+CREATE FUNCTION public.enterprise_api_agent_profile(p_digest text)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO '' AS $$
+ SELECT jsonb_build_object('agent_id',g.id,'agent_name',g.agent_name,'action_code',g.action_code,'category',g.category,'max_amount_minor',g.max_amount_minor,'currency',g.currency,'mode','review_required')
+ FROM public.enterprise_api_authorize(p_digest,'decision_ledger') a
+ JOIN public.enterprise_api_authorize(p_digest,'decision_assurance') b ON b.account_id=a.account_id AND b.key_id=a.key_id
+ JOIN public.enterprise_api_authorize(p_digest,'delegation_of_authority') c ON c.account_id=a.account_id AND c.key_id=a.key_id
+ JOIN public.enterprise_api_agent_grants g ON g.account_id=a.account_id AND g.key_id=a.key_id WHERE current_user='service_role';
+$$;
+REVOKE ALL ON FUNCTION public.enterprise_api_agent_profile(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_agent_profile(text) TO service_role;
+
+CREATE FUNCTION public.enterprise_api_request_action(p_digest text,p_request uuid,p_decision uuid,p_action jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path TO '' AS $$
+DECLARE g public.enterprise_api_agent_grants%ROWTYPE; w public.workspaces%ROWTYPE; r jsonb; result jsonb; reasons jsonb:='[]'; snap jsonb; money numeric; product text; failure text; id uuid:=gen_random_uuid(); verdict text;
+BEGIN
+ IF current_user<>'service_role' OR p_request IS NULL OR p_decision IS NULL THEN RETURN NULL; END IF;
+ IF p_action IS NULL OR jsonb_typeof(p_action)<>'object' OR (p_action-'action_code'-'amount_minor'-'currency'-'external_reference'-'action_digest')<>'{}'::jsonb
+ OR jsonb_typeof(p_action->'action_code') IS DISTINCT FROM 'string' OR (p_action->>'action_code') !~ '^[a-z][a-z0-9_.-]{2,79}$'
+ OR jsonb_typeof(p_action->'amount_minor') IS DISTINCT FROM 'number'
+ OR jsonb_typeof(p_action->'currency') IS DISTINCT FROM 'string' OR (p_action->>'currency') !~ '^[A-Z]{3}$'
+ OR jsonb_typeof(p_action->'external_reference') IS DISTINCT FROM 'string' OR length(btrim(p_action->>'external_reference')) NOT BETWEEN 1 AND 500
+ OR jsonb_typeof(p_action->'action_digest') IS DISTINCT FROM 'string' OR (p_action->>'action_digest') !~ '^[0-9a-f]{64}$' THEN RETURN jsonb_build_object('status','invalid_input'); END IF;
+ money:=(p_action->>'amount_minor')::numeric;
+ IF money<0 OR money>1000000000000 OR money<>trunc(money) THEN RETURN jsonb_build_object('status','invalid_input'); END IF;
+ SELECT x.* INTO g FROM public.enterprise_api_agent_grants x
+ JOIN public.enterprise_api_authorize(p_digest,'decision_ledger') a ON a.key_id=x.key_id AND a.account_id=x.account_id
+ JOIN public.enterprise_api_authorize(p_digest,'decision_assurance') b ON b.key_id=x.key_id AND b.account_id=x.account_id
+ JOIN public.enterprise_api_authorize(p_digest,'delegation_of_authority') c ON c.key_id=x.key_id AND c.account_id=x.account_id;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ SELECT ws.* INTO w FROM public.workspaces ws JOIN public.enterprise_accounts e ON e.id=g.account_id AND e.organization_id=ws.organization_id
+ WHERE ws.id=p_decision AND ws.source='api' AND ws.api_origin_account_id=g.account_id AND NOT coalesce(ws.is_encrypted,true) FOR SHARE OF ws,e;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ IF w.decision_category IS DISTINCT FROM g.category THEN reasons:=reasons||jsonb_build_array('CATEGORY_OUTSIDE_GRANT'); END IF;
+ IF p_action->>'action_code' IS DISTINCT FROM g.action_code THEN reasons:=reasons||jsonb_build_array('ACTION_OUTSIDE_GRANT'); END IF;
+ IF p_action->>'currency' IS DISTINCT FROM g.currency THEN reasons:=reasons||jsonb_build_array('CURRENCY_OUTSIDE_GRANT'); END IF;
+ IF money>g.max_amount_minor THEN reasons:=reasons||jsonb_build_array('AMOUNT_OUTSIDE_GRANT'); END IF;
+ verdict:=CASE WHEN jsonb_array_length(reasons)>0 THEN 'denied' ELSE 'review_required' END;
+ IF verdict='review_required' THEN
+  reasons:=reasons||jsonb_build_array('BOUND_INDEPENDENT_APPROVAL_REQUIRED');
+  snap:=public.enterprise_api_governance_preflight(p_decision);
+  IF snap IS NULL THEN reasons:=reasons||jsonb_build_array('POLICY_EVALUATION_UNAVAILABLE');
+  ELSE snap:=jsonb_build_object('status',snap->>'status','blockers',coalesce(snap->'blockers','[]'::jsonb),'advisory_only',true); END IF;
+ END IF;
+ BEGIN
+  FOREACH product IN ARRAY ARRAY['decision_assurance','delegation_of_authority'] LOOP
+   r:=public.enterprise_api_reserve_request(p_digest,product,p_request);
+   IF r->>'status' IS DISTINCT FROM 'accepted' THEN failure:=coalesce(r->>'status','unavailable'); RAISE SQLSTATE 'PD004'; END IF;
+   IF (r->>'account_id')::uuid IS DISTINCT FROM g.account_id OR (r->>'key_id')::uuid IS DISTINCT FROM g.key_id THEN RAISE EXCEPTION 'Authorization changed'; END IF;
+  END LOOP;
+  result:=jsonb_build_object('status',verdict,'execution_allowed',false,'authorization_id',id,'request_id',p_request,'decision_id',p_decision,'agent_id',g.id,'proposed_action',p_action,'reason_codes',reasons,'governance_preflight',snap,'evaluated_at',now(),'approval_status','not_granted');
+  INSERT INTO public.enterprise_api_action_requests(id,agent_id,decision_id,request_id,proposed_action,result) VALUES(id,g.id,p_decision,p_request,p_action,result);
+  INSERT INTO public.decision_events(workspace_id,event_type,actor_type,actor_id,payload)
+  VALUES(p_decision,'team_note','agent','enterprise_api:'||g.id::text,jsonb_build_object('action','api_action_authorization_requested','authorization_id',id,'request_id',p_request,'agent_id',g.id,'credential_id',g.key_id,'account_id',g.account_id,'verdict',verdict,'execution_allowed',false,'reason_codes',reasons));
+  RETURN result;
+ EXCEPTION WHEN SQLSTATE 'PD004' THEN
+  RETURN jsonb_build_object('status',failure,'execution_allowed',false);
+ END;
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_request_action(text,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_request_action(text,uuid,uuid,jsonb) TO service_role;
+
+-- Recovery is historical and never turns a request into an execution permit.
+CREATE FUNCTION public.enterprise_api_read_action_request(p_digest text,p_request uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO '' AS $$
+ SELECT r.result FROM public.enterprise_api_agent_grants g JOIN public.enterprise_api_action_requests r ON r.agent_id=g.id
+ JOIN public.enterprise_api_authorize(p_digest,'decision_ledger') a ON a.key_id=g.key_id AND a.account_id=g.account_id
+ JOIN public.enterprise_api_authorize(p_digest,'decision_assurance') b ON b.key_id=g.key_id AND b.account_id=g.account_id
+ JOIN public.enterprise_api_authorize(p_digest,'delegation_of_authority') c ON c.key_id=g.key_id AND c.account_id=g.account_id
+ JOIN public.enterprise_accounts e ON e.id=g.account_id JOIN public.workspaces w ON w.id=r.decision_id AND w.api_origin_account_id=e.id AND w.organization_id=e.organization_id AND w.source='api' AND NOT coalesce(w.is_encrypted,true)
+ WHERE current_user='service_role' AND r.request_id=p_request;
+$$;
+REVOKE ALL ON FUNCTION public.enterprise_api_read_action_request(text,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_read_action_request(text,uuid) TO service_role;
+
+-- Platform administrator view; no raw credential, digest or proposed action data.
+CREATE FUNCTION public.enterprise_api_admin_agent_grants(p_account uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
+DECLARE actor uuid:=auth.uid(); r jsonb;
+BEGIN
+ IF actor IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=actor) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;
+ SELECT coalesce(jsonb_agg(jsonb_build_object('agent_id',g.id,'key_id',g.key_id,'agent_name',g.agent_name,'action_code',g.action_code,'category',g.category,'max_amount_minor',g.max_amount_minor,'currency',g.currency,'authority_reference',g.authority_reference) ORDER BY g.created_at DESC),'[]'::jsonb)
+ INTO r FROM (SELECT * FROM public.enterprise_api_agent_grants WHERE account_id=p_account ORDER BY created_at DESC LIMIT 500) g;
+ RETURN r;
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_admin_agent_grants(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_admin_agent_grants(uuid) TO authenticated;

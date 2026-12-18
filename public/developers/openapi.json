@@ -5409,6 +5409,515 @@
           }
         }
       }
+    },
+    "/v1/authorizations": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "Agent Governance"
+        ],
+        "operationId": "request_agent_authorization",
+        "summary": "Record an agent action request for governance review",
+        "description": "Dedicated agent credential provisioned by a platform admin; requires Decision Ledger, Decision Assurance and Delegation of Authority. Scope and organization constraints are checked. Metered once in each of Assurance and Delegation, atomically. No current authorization or execution permit is issued. HTTP 201 only means the request was recorded. No independent confirmation of the external action digest, action details, currency or amount. Never execute on the basis of this response. Use a fresh UUID for each request and recover ambiguously submitted requests with GET.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "decision_id",
+                  "action_code",
+                  "amount_minor",
+                  "currency",
+                  "external_reference",
+                  "action_digest"
+                ],
+                "properties": {
+                  "decision_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "action_code": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_.-]{2,79}$"
+                  },
+                  "amount_minor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000000,
+                    "description": "Customer-asserted amount in minor currency units."
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "external_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "action_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "Caller-supplied SHA-256 of external action payload, not independently verified."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded denied or review-required request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "execution_allowed",
+                    "authorization_id",
+                    "request_id",
+                    "decision_id",
+                    "agent_id",
+                    "reason_codes",
+                    "approval_status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "denied",
+                        "review_required"
+                      ]
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "authorization_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "agent_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "reason_codes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "proposed_action": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "approval_status": {
+                      "const": "not_granted"
+                    },
+                    "governance_preflight": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "evaluated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "Agent Governance"
+        ],
+        "operationId": "read_agent_authorization_request",
+        "summary": "Retrieve historical agent request",
+        "description": "Use the same registered agent credential and original request UUID. Scopes and current licence are revalidated; no quota reservation. Result never grants permission to execute.",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Historical denied or review-required request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "execution_allowed",
+                    "authorization_id",
+                    "request_id",
+                    "decision_id",
+                    "agent_id",
+                    "reason_codes",
+                    "approval_status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "denied",
+                        "review_required"
+                      ]
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "authorization_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "agent_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "reason_codes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "proposed_action": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "approval_status": {
+                      "const": "not_granted"
+                    },
+                    "governance_preflight": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "evaluated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

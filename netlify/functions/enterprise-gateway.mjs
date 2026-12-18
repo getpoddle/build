@@ -1,5 +1,6 @@
 const routes = Object.freeze({
   "decisions": "GET, POST",
+  "authorizations": "GET, POST",
   "war-room": "POST",
   "quick-analysis": "POST",
   "decision-trail": "GET",
@@ -37,7 +38,7 @@ export function makeGateway(fetcher = fetch) {
   try {
    if(request.method==="POST") {
     if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||"")) return json(415,"unsupported_media_type",id);
-    const limit=route==="quick-analysis"||route==="outcome-intelligence"?32768:65536;
+    const limit=route==="authorizations"?8192:route==="quick-analysis"||route==="outcome-intelligence"?32768:65536;
     const reader=request.body?.getReader();
     if(!reader) return json(400,"invalid_input",id);
     const chunks=[];let size=0;
