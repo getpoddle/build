@@ -4152,7 +4152,8 @@
               "format": "uuid"
             }
           }
-        ]
+        ],
+        "description": " Linked sessions require Decision Ledger in addition to War Room. Governed sessions additionally require Decision Assurance, Delegation of Authority and Evidence Identification and their enabled runtime gates; missing scope yields 404. Standalone sessions are unchanged."
       }
     },
     "/v1/quick-analysis": {

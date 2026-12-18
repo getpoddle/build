@@ -419,3 +419,50 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_read_decision_bundle(text,uuid,text[],integer,integer,boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_read_decision_bundle(text,uuid,text[],integer,integer,boolean) TO service_role;
+
+-- The legacy session endpoint must not circumvent linked workflow scopes.
+-- Unlinked War Room and synthesis sessions preserve their existing contract.
+CREATE OR REPLACE FUNCTION public.enterprise_api_read_session(p_digest text,p_product text,p_session uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path TO '' AS $$
+DECLARE a uuid; k uuid; r jsonb;
+BEGIN
+ IF current_user<>'service_role' OR p_product IS NULL OR p_product NOT IN ('war_room','war_room_synthesis') OR p_session IS NULL THEN RETURN NULL; END IF;
+ SELECT z.account_id,z.key_id INTO a,k FROM public.enterprise_api_authorize(p_digest,p_product) z;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ IF p_product='war_room' THEN
+  SELECT jsonb_build_object('session_id',s.id,'status',s.status,'result',s.result,'created_at',s.created_at,'completed_at',s.completed_at)
+   || CASE WHEN s.decision_link_requested THEN jsonb_build_object('decision_id',s.decision_id,'workflow',CASE WHEN s.governance_preflight IS NULL THEN 'analysis' ELSE 'governance' END) ELSE '{}'::jsonb END
+  INTO r FROM public.enterprise_api_war_room_sessions s
+  WHERE s.account_id=a AND s.id=p_session
+  AND (NOT s.decision_link_requested OR EXISTS(SELECT 1 FROM public.enterprise_api_authorize(p_digest,'decision_ledger') z JOIN public.enterprise_accounts e ON e.id=z.account_id JOIN public.workspaces w ON w.id=s.decision_id AND w.organization_id=e.organization_id WHERE z.account_id=a AND z.key_id=k AND NOT coalesce(w.is_encrypted,true)))
+  AND (s.governance_preflight IS NULL OR NOT EXISTS(SELECT 1 FROM unnest(ARRAY['decision_assurance','delegation_of_authority','evidence_identification']) t(product) WHERE NOT EXISTS(SELECT 1 FROM public.enterprise_api_authorize(p_digest,t.product) z WHERE z.account_id=a AND z.key_id=k)));
+ ELSE
+  SELECT jsonb_build_object('session_id',s.id,'status',s.status,'result',s.result,'created_at',s.created_at,'completed_at',s.completed_at)
+  INTO r FROM public.enterprise_api_synthesis_sessions s WHERE s.account_id=a AND s.id=p_session;
+ END IF;
+ RETURN r;
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_read_session(text,text,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_read_session(text,text,uuid) TO service_role;
+
+-- Recheck governed scopes at completion before publishing the decision audit event.
+CREATE OR REPLACE FUNCTION public.enterprise_api_record_linked_war_room() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO '' AS $$
+BEGIN
+ IF NEW.decision_id IS NULL OR NEW.status <> 'completed' OR OLD.status = 'completed' OR NEW.result IS NULL THEN RETURN NEW; END IF;
+ IF EXISTS (
+  SELECT 1 FROM public.enterprise_accounts a
+  JOIN public.workspaces w ON w.organization_id=a.organization_id AND w.id=NEW.decision_id
+  JOIN public.enterprise_api_requests r ON r.account_id=a.id AND r.request_id=NEW.request_id AND r.product_code='war_room'
+  JOIN public.enterprise_api_keys k ON k.account_id=a.id AND k.id=r.key_id
+  CROSS JOIN LATERAL public.enterprise_api_authorize(k.key_digest,'war_room') wa
+  CROSS JOIN LATERAL public.enterprise_api_authorize(k.key_digest,'decision_ledger') la
+  WHERE a.id=NEW.account_id AND NOT coalesce(w.is_encrypted,true) AND wa.account_id=a.id AND wa.key_id=k.id AND la.account_id=a.id AND la.key_id=k.id
+  AND (NEW.governance_preflight IS NULL OR NOT EXISTS(SELECT 1 FROM unnest(ARRAY['decision_assurance','delegation_of_authority','evidence_identification']) t(product) WHERE NOT EXISTS(SELECT 1 FROM public.enterprise_api_authorize(k.key_digest,t.product) z WHERE z.account_id=a.id AND z.key_id=k.id)))
+ ) THEN
+  INSERT INTO public.decision_events(workspace_id,event_type,actor_type,actor_id,payload)
+  VALUES(NEW.decision_id,'agent_analysis','agent','enterprise_api:war_room',
+    jsonb_build_object('source','enterprise_api','session_id',NEW.id,'request_id',NEW.request_id,'analysis_type','war_room','executive_summary',NEW.result->'synthesis'->>'executive_summary','advisory_only',true));
+ END IF;
+ RETURN NEW;
+END $$;

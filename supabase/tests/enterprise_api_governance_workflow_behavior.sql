@@ -47,6 +47,8 @@ BEGIN
  SELECT * INTO j FROM public.enterprise_api_claim_war_room_job();
  IF j.session_id IS DISTINCT FROM (r->>'session_id')::uuid OR j.input->>'context' NOT LIKE '%unverified claim%A customer assertion%' THEN RAISE EXCEPTION 'evidence not carried to analysis'; END IF;
  IF NOT public.enterprise_api_finish_war_room_job(j.session_id,j.claim_token,'{"synthesis":{"executive_summary":"Synthetic analysis"}}') THEN RAISE EXCEPTION 'completion failed'; END IF;
+ s:=public.enterprise_api_read_session(repeat('a',64),'war_room',j.session_id);
+ IF s->>'status' IS DISTINCT FROM 'completed' OR s->>'workflow' IS DISTINCT FROM 'governance' THEN RAISE EXCEPTION 'governed legacy session read failed: %',s; END IF;
  s:=public.enterprise_api_read_decision_analysis(repeat('a',64),req);
  IF s->>'status' IS DISTINCT FROM 'completed' OR s->'governance_preflight' IS DISTINCT FROM snap OR s->>'authorization_status' IS DISTINCT FROM 'not_evaluated' THEN RAISE EXCEPTION 'approval implied or snapshot lost'; END IF;
  r:=public.enterprise_api_read_decision_bundle(repeat('a',64),did,ARRAY['analysis','evidence_identification'],0,10,false);
@@ -61,12 +63,14 @@ RESET ROLE;
 DELETE FROM public.enterprise_api_key_scopes WHERE product_code='decision_assurance' AND key_id=(SELECT id FROM public.enterprise_api_keys WHERE key_digest=repeat('a',64));
 SET LOCAL ROLE service_role;
 DO $$
-DECLARE req uuid; did uuid;
+DECLARE req uuid; did uuid; sid uuid;
 BEGIN
  IF EXISTS(SELECT 1 FROM public.enterprise_api_claim_war_room_job()) THEN RAISE EXCEPTION 'revoked governance scope still claimed'; END IF;
  FOR req IN SELECT w.api_registration_request_id FROM public.workspaces w JOIN public.enterprise_api_keys k ON k.account_id=w.api_origin_account_id WHERE k.key_digest=repeat('a',64) LOOP
   IF public.enterprise_api_read_decision_analysis(repeat('a',64),req) IS NOT NULL THEN RAISE EXCEPTION 'revoked governance scope still reads'; END IF;
   SELECT id INTO did FROM public.workspaces WHERE api_registration_request_id=req;
+  SELECT id INTO sid FROM public.enterprise_api_war_room_sessions WHERE decision_id=did;
+  IF public.enterprise_api_read_session(repeat('a',64),'war_room',sid) IS NOT NULL THEN RAISE EXCEPTION 'revoked governance scope still reads legacy session'; END IF;
   IF public.enterprise_api_read_decision_bundle(repeat('a',64),did,ARRAY['analysis'],0,10,true) IS NOT NULL THEN RAISE EXCEPTION 'revoked governance scope still reads bundle'; END IF;
  END LOOP;
 END $$;
