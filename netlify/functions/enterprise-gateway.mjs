@@ -1,4 +1,5 @@
 const routes = Object.freeze({
+  "decisions": "GET, POST",
   "war-room": "POST",
   "quick-analysis": "POST",
   "decision-trail": "GET",
@@ -25,7 +26,7 @@ export function makeGateway(fetcher = fetch) {
   const match = /^\/v1\/([a-z-]+)$/.exec(url.pathname);
   const route = match?.[1];
   if (!route || !Object.hasOwn(routes,route)) return json(404,"not_found",id);
-  if (request.method !== routes[route]) return json(405,"method_not_allowed",id,{allow:routes[route]});
+  if (!routes[route].split(", ").includes(request.method)) return json(405,"method_not_allowed",id,{allow:routes[route]});
   const auth = request.headers.get("authorization");
   if (!auth || !/^Bearer pdl_live_[0-9a-f]{64}$/.test(auth)) return json(401,"unauthorized",id);
   const headers = new Headers({authorization:auth,accept:"application/json","x-request-id":id});
