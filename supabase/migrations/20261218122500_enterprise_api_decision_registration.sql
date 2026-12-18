@@ -303,3 +303,67 @@ AS $function$
  RETURNING j.*;
 $function$
 ;
+
+-- Phase 4: external outcome observations are append-only audit events.
+-- They are deliberately distinct from version-bound, human-reviewed outcomes.
+CREATE FUNCTION public.enterprise_api_report_outcome(p_digest text,p_request uuid,p_decision uuid,p_input jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path TO '' AS $$
+DECLARE a uuid; k uuid; d uuid; r jsonb; eid uuid;
+BEGIN
+ IF current_user<>'service_role' OR p_request IS NULL OR p_decision IS NULL THEN RETURN jsonb_build_object('status','unauthorized'); END IF;
+ IF p_input IS NULL OR jsonb_typeof(p_input)<>'object' OR (p_input-'observation'-'lessons_learned'-'source_reference')<>'{}'::jsonb
+ OR jsonb_typeof(p_input->'observation') IS DISTINCT FROM 'string' OR length(btrim(p_input->>'observation')) NOT BETWEEN 1 AND 4000
+ OR (p_input?'lessons_learned' AND (jsonb_typeof(p_input->'lessons_learned') IS DISTINCT FROM 'string' OR length(btrim(p_input->>'lessons_learned')) NOT BETWEEN 1 AND 4000))
+ OR (p_input?'source_reference' AND (jsonb_typeof(p_input->'source_reference') IS DISTINCT FROM 'string' OR length(btrim(p_input->>'source_reference')) NOT BETWEEN 1 AND 500)) THEN RETURN jsonb_build_object('status','invalid_input'); END IF;
+ SELECT z.account_id,z.key_id,w.id INTO a,k,d FROM public.enterprise_api_authorize(p_digest,'outcome_intelligence') z JOIN public.enterprise_accounts e ON e.id=z.account_id
+ JOIN public.workspaces w ON w.organization_id=e.organization_id AND w.api_origin_account_id=e.id AND w.source='api' AND w.id=p_decision
+ WHERE NOT coalesce(w.is_encrypted,true) FOR SHARE OF w,e;
+ IF NOT FOUND THEN RETURN jsonb_build_object('status','not_found'); END IF;
+ r:=public.enterprise_api_reserve_request(p_digest,'outcome_intelligence',p_request);
+ IF r->>'status' IS DISTINCT FROM 'accepted' THEN RETURN r; END IF;
+ IF (r->>'account_id')::uuid IS DISTINCT FROM a OR (r->>'key_id')::uuid IS DISTINCT FROM k THEN RAISE EXCEPTION 'authorization changed'; END IF;
+ INSERT INTO public.decision_events(workspace_id,event_type,actor_type,actor_id,payload)
+ VALUES(d,'outcome_logged','system','enterprise_api',jsonb_build_object('action','api_outcome_observation','account_id',a,'credential_id',k,'request_id',p_request,'observation',btrim(p_input->>'observation'),'lessons_learned',nullif(btrim(p_input->>'lessons_learned'),''),'source_reference',nullif(btrim(p_input->>'source_reference'),''),'review_status','customer_reported_unverified','authorization_status','not_evaluated'))
+ RETURNING id INTO eid;
+ RETURN jsonb_build_object('status','recorded','decision_id',d,'report_id',eid,'request_id',p_request,'review_status','customer_reported_unverified');
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_report_outcome(text,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_report_outcome(text,uuid,uuid,jsonb) TO service_role;
+
+CREATE FUNCTION public.enterprise_api_read_reported_outcomes(p_digest text,p_decision uuid,p_offset integer,p_limit integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path TO '' AS $$
+DECLARE a uuid; k uuid; r jsonb; reports jsonb;
+BEGIN
+ IF current_user<>'service_role' OR p_decision IS NULL OR p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 100000 OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN RETURN NULL; END IF;
+ SELECT z.account_id,z.key_id INTO a,k FROM public.enterprise_api_authorize(p_digest,'outcome_intelligence') z JOIN public.enterprise_accounts e ON e.id=z.account_id
+ JOIN public.workspaces w ON w.organization_id=e.organization_id AND w.api_origin_account_id=e.id AND w.source='api' AND w.id=p_decision WHERE NOT coalesce(w.is_encrypted,true) FOR SHARE OF w,e;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ r:=public.enterprise_api_reserve_request(p_digest,'outcome_intelligence',gen_random_uuid());
+ IF r->>'status' IS DISTINCT FROM 'accepted' THEN RETURN jsonb_build_object('status',r->>'status'); END IF;
+ IF (r->>'account_id')::uuid IS DISTINCT FROM a OR (r->>'key_id')::uuid IS DISTINCT FROM k THEN RAISE EXCEPTION 'authorization changed'; END IF;
+ SELECT coalesce(jsonb_agg(q.report ORDER BY q.created_at DESC,q.id),'[]'::jsonb) INTO reports FROM (
+ SELECT id,created_at,jsonb_build_object('report_id',id,'request_id',payload->>'request_id','reported_at',created_at,'observation',payload->>'observation','lessons_learned',payload->>'lessons_learned','source_reference',payload->>'source_reference','review_status','customer_reported_unverified') report
+ FROM public.decision_events WHERE workspace_id=p_decision AND actor_type='system' AND actor_id='enterprise_api' AND event_type='outcome_logged' AND payload->>'action'='api_outcome_observation' AND payload->>'account_id'=a::text
+ ORDER BY created_at DESC,id OFFSET p_offset LIMIT p_limit) q;
+ RETURN jsonb_build_object('status','ok','decision_id',p_decision,'offset',p_offset,'limit',p_limit,'reports',reports);
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_read_reported_outcomes(text,uuid,integer,integer) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_read_reported_outcomes(text,uuid,integer,integer) TO service_role;
+
+-- Credential self-inspection: no secret, other key, personal contact, billing,
+-- or unlicensed product information is returned. Database authorization only;
+-- the Edge runtime can additionally disable specific products.
+CREATE FUNCTION public.enterprise_api_read_access(p_digest text)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO '' AS $$
+ SELECT jsonb_build_object('status','ok','account_id',e.id,'organization_name',e.legal_company_name,'credential_expires_at',k.expires_at,'usage_month',date_trunc('month',now() AT TIME ZONE 'UTC')::date,
+ 'capabilities',coalesce((SELECT jsonb_agg(jsonb_build_object('code',p.code,'name',p.display_name,'monthly_limit',en.monthly_limit,'consumed',coalesce(u.consumed,0),'remaining',greatest(en.monthly_limit-coalesce(u.consumed,0),0),'requests_per_minute',en.requests_per_minute,'valid_until',en.valid_until) ORDER BY p.display_name)
+ FROM public.enterprise_api_key_scopes sc JOIN public.enterprise_api_products p ON p.code=sc.product_code JOIN public.enterprise_api_entitlements en ON en.account_id=sc.account_id AND en.product_code=sc.product_code
+ CROSS JOIN LATERAL public.enterprise_api_authorize(p_digest,p.code) a
+ LEFT JOIN public.enterprise_api_usage u ON u.account_id=a.account_id AND u.product_code=p.code AND u.period_start=date_trunc('month',now() AT TIME ZONE 'UTC')::date
+ WHERE sc.key_id=k.id AND sc.account_id=e.id AND a.account_id=e.id AND a.key_id=k.id),'[]'::jsonb))
+ FROM public.enterprise_api_keys k JOIN public.enterprise_accounts e ON e.id=k.account_id
+ WHERE current_user='service_role' AND k.key_digest=p_digest AND k.revoked_at IS NULL AND k.expires_at>now() AND e.status='active' AND e.organization_id IS NOT NULL
+ AND EXISTS(SELECT 1 FROM public.enterprise_api_key_scopes sc CROSS JOIN LATERAL public.enterprise_api_authorize(p_digest,sc.product_code) a WHERE sc.key_id=k.id AND a.key_id=k.id AND a.account_id=e.id);
+$;
+REVOKE ALL ON FUNCTION public.enterprise_api_read_access(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_read_access(text) TO service_role;
