@@ -364,6 +364,6 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO '' AS $$
  FROM public.enterprise_api_keys k JOIN public.enterprise_accounts e ON e.id=k.account_id
  WHERE current_user='service_role' AND k.key_digest=p_digest AND k.revoked_at IS NULL AND k.expires_at>now() AND e.status='active' AND e.organization_id IS NOT NULL
  AND EXISTS(SELECT 1 FROM public.enterprise_api_key_scopes sc CROSS JOIN LATERAL public.enterprise_api_authorize(p_digest,sc.product_code) a WHERE sc.key_id=k.id AND a.key_id=k.id AND a.account_id=e.id);
-$;
+$$;
 REVOKE ALL ON FUNCTION public.enterprise_api_read_access(text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_read_access(text) TO service_role;
