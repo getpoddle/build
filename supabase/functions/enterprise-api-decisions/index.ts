@@ -1,5 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2";
-import {DECISION_ID,parseDecisionInput} from "../_shared/enterprise-decision-contract.ts";
+import {DECISION_ID,parseDecisionSubmission} from "../_shared/enterprise-decision-contract.ts";
 import {runtimeOverrideAllows} from "../_shared/enterprise-api-release.ts";
 const reply=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 Deno.serve(async req=>{
@@ -17,10 +17,20 @@ Deno.serve(async req=>{
    if(!req.body)return reply(400,{error:"invalid_input"});
    const reader=req.body.getReader(),decoder=new TextDecoder();let raw="",size=0;
    while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536){await reader.cancel();return reply(413,{error:"payload_too_large"});}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();
-   let input;try{input=parseDecisionInput(JSON.parse(raw));}catch{return reply(400,{error:"invalid_input"});}
-   result=await client.rpc("enterprise_api_register_decision",{p_digest:digest,p_request:id,p_input:input});
+   let submission;try{submission=parseDecisionSubmission(JSON.parse(raw));}catch{return reply(400,{error:"invalid_input"});}
+   if(submission.workflow==="analysis"){
+    if(Deno.env.get("ENTERPRISE_DECISION_ANALYSIS_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_API_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_ASYNC_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_WORKER_ENABLED")!=="true")return reply(503,{error:"workflow_unavailable"});
+    result=await client.rpc("enterprise_api_start_decision_analysis",{p_digest:digest,p_request:id,p_input:submission.input});
+   }else result=await client.rpc("enterprise_api_register_decision",{p_digest:digest,p_request:id,p_input:submission.input});
   }else{
-   const p=new URL(req.url).searchParams;const id=p.get("decision_id");
+   const p=new URL(req.url).searchParams;const id=p.get("decision_id");const request=p.get("request_id");
+   if(request!==null){
+    if(id!==null||!DECISION_ID.test(request)||p.has("offset")||p.has("limit"))return reply(400,{error:"invalid_input"});
+    if(Deno.env.get("ENTERPRISE_DECISION_ANALYSIS_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_API_ENABLED")!=="true")return reply(503,{error:"workflow_unavailable"});
+    const read=await client.rpc("enterprise_api_read_decision_analysis",{p_digest:digest,p_request:request});
+    if(read.error)return reply(503,{error:"unavailable"});
+    return read.data?reply(200,read.data):reply(404,{error:"workflow_not_found"});
+   }
    if(id!==null&&!DECISION_ID.test(id))return reply(400,{error:"invalid_input"});
    const offset=Number(p.get("offset")??"0"),limit=Number(p.get("limit")??"100");
    if(!Number.isInteger(offset)||offset<0||offset>100000||!Number.isInteger(limit)||limit<1||limit>100)return reply(400,{error:"invalid_pagination"});
@@ -31,6 +41,7 @@ Deno.serve(async req=>{
   if(!data)return reply(404,{error:"decision_not_found"});
   switch(data.status){
    case "created":return reply(201,data);
+   case "running":return new Response(JSON.stringify(data),{status:202,headers:{"Content-Type":"application/json","Cache-Control":"no-store","Retry-After":"5"}});
    case "ok":return reply(200,data);
    case "unauthorized":return reply(req.method==="POST"?401:404,{error:req.method==="POST"?"unauthorized":"decision_not_found"});
    case "invalid_input":return reply(400,{error:"invalid_input"});
