@@ -1,3 +1,4 @@
+import {parseDecisionInput} from "./enterprise-decision-contract.ts";
 import {parseWarRoomInput,parseWarRoomSynthesis} from "./enterprise-war-room-contract.ts";
 import {reserveEnterpriseRequest} from "./enterprise-api-gateway.ts";
 function assert(ok:unknown){if(!ok)throw Error("Assertion failed");}
@@ -38,4 +39,12 @@ Deno.test("linked reservation routes through tenant-authorized RPC and rejects i
  }
  const old={rpc:async(name:string,args:Record<string,unknown>)=>{assert(name==="enterprise_api_enqueue_war_room");assert(JSON.stringify(args.p_input)===JSON.stringify({question:"example",context:""}));return {data:{status:"accepted",account_id:"a",key_id:"k",session_id:"s"},error:null};}};
  assert((await reserveEnterpriseRequest(old,req,"war_room",true,{question:"example",context:""})).http===200);
+});
+
+Deno.test("API-only decisions need no user identity and reject client-selected principal fields",()=>{
+ const value=parseDecisionInput({title:" New decision ",description:" Synthetic ",source_system:"ERP",external_reference:"test-1"});
+ assert(value.title==="New decision"&&value.description==="Synthetic"&&value.source_system==="ERP");
+ for(const bad of [{title:"x",description:"y",owner_id:"fake"},{title:"x",description:"y",account_id:"foreign"},{title:"x",description:"y",organization_id:"foreign"},{title:"x",description:"y",status:"approved"},{title:"x",description:"y",is_public:true},{title:"x",description:"y",category:"invalid"},{title:"x",description:" "},{title:"x",description:"y",source_system:12},{title:"x",description:"y",external_reference:"x".repeat(501)}]){
+  let rejected=false;try{parseDecisionInput(bad);}catch{rejected=true;}assert(rejected);
+ }
 });
