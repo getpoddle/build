@@ -172,3 +172,21 @@ describe('Frankfurt invitation repair', () => {
     expect(source).toContain('Inbox delivery is not yet confirmed');
   });
 });
+
+
+describe('live enterprise onboarding and API credentials', () => {
+  it('only returns a manual link to an authorized platform admin requesting it', () => {
+    const source = readEdgeFunction('send-workspace-invite');
+    expect(source).toContain('isPlatformAdmin && body.return_link === true');
+    expect(source).toContain('organization_invite_send_requested');
+    expect(source).toContain('"Cache-Control": "no-store"');
+    expect(readSrc('components/admin/EnterpriseCommercial.tsx')).toContain('return_link: true');
+  });
+  it('defaults to production duration and caps it to access expiry', () => {
+    const source = readSrc('components/admin/EnterpriseApi.tsx');
+    expect(source).toContain("useState<'production'|'test'>('production')");
+    expect(source).toContain('expiryDate<=expiryBound');
+    expect(source).toContain('Internal test — up to 24 hours');
+    expect(source).toContain('Generate live API key');
+  });
+});
