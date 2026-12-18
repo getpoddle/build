@@ -2872,7 +2872,236 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "const": "ok"
+                            },
+                            "decision_id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "product": {
+                              "type": "string"
+                            },
+                            "offset": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "data": {
+                              "type": "object",
+                              "required": [
+                                "metrics",
+                                "measurements",
+                                "reviews"
+                              ],
+                              "properties": {
+                                "metrics": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "name",
+                                      "category",
+                                      "unit",
+                                      "baseline_value",
+                                      "target_value",
+                                      "target_min",
+                                      "target_max",
+                                      "target_date",
+                                      "retired_at"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "description": "Recorded id"
+                                      },
+                                      "name": {
+                                        "description": "Recorded name"
+                                      },
+                                      "category": {
+                                        "description": "Recorded category"
+                                      },
+                                      "unit": {
+                                        "description": "Recorded unit"
+                                      },
+                                      "baseline_value": {
+                                        "description": "Recorded baseline value"
+                                      },
+                                      "target_value": {
+                                        "description": "Recorded target value"
+                                      },
+                                      "target_min": {
+                                        "description": "Recorded target min"
+                                      },
+                                      "target_max": {
+                                        "description": "Recorded target max"
+                                      },
+                                      "target_date": {
+                                        "description": "Recorded target date"
+                                      },
+                                      "retired_at": {
+                                        "description": "Recorded retired at"
+                                      }
+                                    }
+                                  }
+                                },
+                                "measurements": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "metric_id",
+                                      "actual_value",
+                                      "actual_text",
+                                      "milestone_completed",
+                                      "measured_at"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "description": "Recorded id"
+                                      },
+                                      "metric_id": {
+                                        "description": "Recorded metric id"
+                                      },
+                                      "actual_value": {
+                                        "description": "Recorded actual value"
+                                      },
+                                      "actual_text": {
+                                        "description": "Recorded actual text"
+                                      },
+                                      "milestone_completed": {
+                                        "description": "Recorded milestone completed"
+                                      },
+                                      "measured_at": {
+                                        "description": "Recorded measured at"
+                                      }
+                                    }
+                                  }
+                                },
+                                "reviews": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "overall_assessment",
+                                      "executive_summary",
+                                      "lessons_learned",
+                                      "assumptions_validated",
+                                      "assumptions_invalidated",
+                                      "corrective_actions",
+                                      "reviewed_at"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "description": "Recorded id"
+                                      },
+                                      "overall_assessment": {
+                                        "description": "Recorded overall assessment"
+                                      },
+                                      "executive_summary": {
+                                        "description": "Recorded executive summary"
+                                      },
+                                      "lessons_learned": {
+                                        "description": "Recorded lessons learned"
+                                      },
+                                      "assumptions_validated": {
+                                        "description": "Recorded assumptions validated"
+                                      },
+                                      "assumptions_invalidated": {
+                                        "description": "Recorded assumptions invalidated"
+                                      },
+                                      "corrective_actions": {
+                                        "description": "Recorded corrective actions"
+                                      },
+                                      "reviewed_at": {
+                                        "description": "Recorded reviewed at"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "decision_id",
+                            "product",
+                            "offset",
+                            "limit",
+                            "data"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "product",
+                            "offset",
+                            "limit",
+                            "data"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": "ok"
+                            },
+                            "product": {
+                              "type": "string"
+                            },
+                            "offset": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "data": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "decision_id"
+                                ],
+                                "properties": {
+                                  "decision_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "created_at": {
+                                    "type": "string"
+                                  },
+                                  "decision_status": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "decision_category": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
                       "type": "object",
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "reports"
+                      ],
                       "properties": {
                         "status": {
                           "const": "ok"
@@ -2881,210 +3110,24 @@
                           "type": "string",
                           "format": "uuid"
                         },
-                        "product": {
-                          "type": "string"
-                        },
-                        "offset": {
-                          "type": "integer"
-                        },
-                        "limit": {
-                          "type": "integer"
-                        },
-                        "data": {
-                          "type": "object",
-                          "required": [
-                            "metrics",
-                            "measurements",
-                            "reviews"
-                          ],
-                          "properties": {
-                            "metrics": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "required": [
-                                  "id",
-                                  "name",
-                                  "category",
-                                  "unit",
-                                  "baseline_value",
-                                  "target_value",
-                                  "target_min",
-                                  "target_max",
-                                  "target_date",
-                                  "retired_at"
-                                ],
-                                "properties": {
-                                  "id": {
-                                    "description": "Recorded id"
-                                  },
-                                  "name": {
-                                    "description": "Recorded name"
-                                  },
-                                  "category": {
-                                    "description": "Recorded category"
-                                  },
-                                  "unit": {
-                                    "description": "Recorded unit"
-                                  },
-                                  "baseline_value": {
-                                    "description": "Recorded baseline value"
-                                  },
-                                  "target_value": {
-                                    "description": "Recorded target value"
-                                  },
-                                  "target_min": {
-                                    "description": "Recorded target min"
-                                  },
-                                  "target_max": {
-                                    "description": "Recorded target max"
-                                  },
-                                  "target_date": {
-                                    "description": "Recorded target date"
-                                  },
-                                  "retired_at": {
-                                    "description": "Recorded retired at"
-                                  }
-                                }
-                              }
-                            },
-                            "measurements": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "required": [
-                                  "id",
-                                  "metric_id",
-                                  "actual_value",
-                                  "actual_text",
-                                  "milestone_completed",
-                                  "measured_at"
-                                ],
-                                "properties": {
-                                  "id": {
-                                    "description": "Recorded id"
-                                  },
-                                  "metric_id": {
-                                    "description": "Recorded metric id"
-                                  },
-                                  "actual_value": {
-                                    "description": "Recorded actual value"
-                                  },
-                                  "actual_text": {
-                                    "description": "Recorded actual text"
-                                  },
-                                  "milestone_completed": {
-                                    "description": "Recorded milestone completed"
-                                  },
-                                  "measured_at": {
-                                    "description": "Recorded measured at"
-                                  }
-                                }
-                              }
-                            },
-                            "reviews": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "required": [
-                                  "id",
-                                  "overall_assessment",
-                                  "executive_summary",
-                                  "lessons_learned",
-                                  "assumptions_validated",
-                                  "assumptions_invalidated",
-                                  "corrective_actions",
-                                  "reviewed_at"
-                                ],
-                                "properties": {
-                                  "id": {
-                                    "description": "Recorded id"
-                                  },
-                                  "overall_assessment": {
-                                    "description": "Recorded overall assessment"
-                                  },
-                                  "executive_summary": {
-                                    "description": "Recorded executive summary"
-                                  },
-                                  "lessons_learned": {
-                                    "description": "Recorded lessons learned"
-                                  },
-                                  "assumptions_validated": {
-                                    "description": "Recorded assumptions validated"
-                                  },
-                                  "assumptions_invalidated": {
-                                    "description": "Recorded assumptions invalidated"
-                                  },
-                                  "corrective_actions": {
-                                    "description": "Recorded corrective actions"
-                                  },
-                                  "reviewed_at": {
-                                    "description": "Recorded reviewed at"
-                                  }
-                                }
-                              }
-                            }
-                          }
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "decision_id",
-                        "product",
-                        "offset",
-                        "limit",
-                        "data"
-                      ],
-                      "additionalProperties": true
-                    },
-                    {
-                      "type": "object",
-                      "required": [
-                        "status",
-                        "product",
-                        "offset",
-                        "limit",
-                        "data"
-                      ],
-                      "properties": {
-                        "status": {
-                          "const": "ok"
-                        },
-                        "product": {
-                          "type": "string"
-                        },
-                        "offset": {
-                          "type": "integer"
-                        },
-                        "limit": {
-                          "type": "integer"
-                        },
-                        "data": {
+                        "reports": {
                           "type": "array",
                           "items": {
                             "type": "object",
-                            "required": [
-                              "decision_id"
-                            ],
                             "properties": {
-                              "decision_id": {
+                              "report_id": {
                                 "type": "string",
                                 "format": "uuid"
                               },
-                              "created_at": {
+                              "request_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "observation": {
                                 "type": "string"
                               },
-                              "decision_status": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              "decision_category": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
+                              "review_status": {
+                                "const": "customer_reported_unverified"
                               }
                             }
                           }
@@ -3237,8 +3280,124 @@
               "maximum": 100,
               "default": 100
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reported"
+              ]
+            },
+            "description": "Read customer-reported observations for decision_id; default returns existing outcome intelligence."
           }
-        ]
+        ],
+        "description": "undefined When view=reported, requires decision_id and returns metered, paginated unverified observations."
+      },
+      "post": {
+        "summary": "Record a customer-reported external outcome",
+        "operationId": "report_outcome",
+        "description": "Outcome Intelligence scope; API-origin decision in same account only. Append-only observation, not an approved version-bound review, verified measurement or authority. Keep Idempotency-Key and retrieve reports after uncertain result.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "decision_id",
+                  "observation"
+                ],
+                "properties": {
+                  "decision_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "observation": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "lessons_learned": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "source_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Observation recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "recorded"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "report_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "review_status": {
+                      "const": "customer_reported_unverified"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "404": {
+            "description": "Unavailable decision"
+          },
+          "409": {
+            "description": "Duplicate request"
+          },
+          "429": {
+            "description": "Usage limit"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
       }
     },
     "/v1/pattern-intelligence": {
@@ -5095,6 +5254,79 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/access": {
+      "get": {
+        "summary": "Inspect this credential's authorized capabilities and usage",
+        "operationId": "get_access_summary",
+        "description": "No AI call. Only this active credential's database-eligible scopes and usage; no secrets or other keys. Runtime health is not tested.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Credential access summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "organization_name": {
+                      "type": "string"
+                    },
+                    "credential_expires_at": {
+                      "type": "string"
+                    },
+                    "usage_month": {
+                      "type": "string"
+                    },
+                    "capabilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "monthly_limit": {
+                            "type": "integer"
+                          },
+                          "consumed": {
+                            "type": "integer"
+                          },
+                          "remaining": {
+                            "type": "integer"
+                          },
+                          "runtime_override_permits": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "runtime_health": {
+                      "const": "not_checked"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Inactive or unauthorized credential"
+          },
+          "503": {
+            "description": "Unavailable"
           }
         }
       }
