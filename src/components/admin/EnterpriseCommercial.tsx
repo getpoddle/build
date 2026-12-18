@@ -402,6 +402,7 @@ export default function EnterpriseCommercial() {
   async function sendCustomerInvitation() {
     if (!inviteForm || !inviteForm.email.trim() || busy) return;
     setBusy('org-email');
+    setInviteInfo(null);
     setActionError(null);
     setSavedKey(null);
     try {
@@ -410,6 +411,7 @@ export default function EnterpriseCommercial() {
       });
       if (error || !data?.results?.[0]?.success) {
         setActionError(data?.results?.[0]?.error || 'Could not send invitation. Check the email service and invitation status before retrying.');
+        await refreshInvitations();
         return;
       }
       setInviteForm(null);
@@ -1060,7 +1062,10 @@ export default function EnterpriseCommercial() {
                     </div>
                     <button onClick={inviteOrgAdmin} disabled={busy === 'org-invite' || !inviteForm.email.trim()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50">
                       {busy === 'org-invite' ? <div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}
-                      Create invitation
+                      Create link only
+                    </button>
+                    <button onClick={sendCustomerInvitation} disabled={busy !== null || !inviteForm.email.trim()} className="ml-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-700 hover:bg-green-800 disabled:opacity-50">
+                      {busy === 'org-email' ? 'Sending…' : 'Send invitation email'}
                     </button>
                   </div>
                 )}
@@ -1157,6 +1162,7 @@ export default function EnterpriseCommercial() {
         {savedKey === 'contract' && <p className="text-xs text-green-700 mb-3">Contract saved.</p>}
         {savedKey === 'licence' && <p className="text-xs text-green-700 mb-3">Licence provisioned — it is pending activation.</p>}
         {savedKey === 'org-provisioned' && <p className="text-xs text-green-700 mb-3">Organization provisioned. Invite its administrator below, then provision and activate its licence.</p>}
+        {savedKey === 'org-email-sent' && <p role="status" className="text-sm text-green-700 mb-3">Invitation accepted by the email service. Inbox delivery is not yet confirmed.</p>}
         {savedKey === 'org-invited' && <p className="text-xs text-green-700 mb-3">Invitation created — valid for 7 days, single-use, bound to the invited email.</p>}
 
         {inviteInfo && (
@@ -1181,7 +1187,6 @@ export default function EnterpriseCommercial() {
           <PlatformInvitations />
           <h4 className="font-bold text-slate-900">Customer invitations</h4>
           <p className="text-sm text-slate-600">Invite the first customer administrator or an employee to an existing organization. Create a secure link and share it directly with the recipient. Send an invitation by email, or create a secure link for manual sharing.</p>
-          {savedKey === 'org-email-sent' && <p role="status" className="text-sm text-green-700">Invitation accepted by the email service. Inbox delivery is not yet confirmed.</p>}
           {orgs.length === 0 ? <p className="text-sm text-slate-600">No organizations available. Provision a customer organization in Onboarding first.</p> : <>
             <div className="grid gap-2 sm:grid-cols-3">
               <label className="text-xs font-semibold">Organization<select className={inputCls} value={inviteForm?.organization_id ?? ''} onChange={e => setInviteForm(e.target.value ? { organization_id: e.target.value, email: '', role: 'admin' } : null)}><option value="">Select organization</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
