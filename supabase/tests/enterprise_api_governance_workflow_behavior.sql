@@ -52,17 +52,17 @@ BEGIN
 -- Leave a second governed request queued for the subsequent scope removal.
  r:=public.enterprise_api_start_governed_analysis(repeat('a',64),gen_random_uuid(),inp,'[]');
  IF r->>'status' IS DISTINCT FROM 'running' THEN RAISE EXCEPTION 'second job failed'; END IF;
-END $;
+END $$;
 RESET ROLE;
 DELETE FROM public.enterprise_api_key_scopes WHERE product_code='decision_assurance' AND key_id=(SELECT id FROM public.enterprise_api_keys WHERE key_digest=repeat('a',64));
 SET LOCAL ROLE service_role;
-DO $
+DO $$
 DECLARE req uuid;
 BEGIN
  IF EXISTS(SELECT 1 FROM public.enterprise_api_claim_war_room_job()) THEN RAISE EXCEPTION 'revoked governance scope still claimed'; END IF;
  FOR req IN SELECT w.api_registration_request_id FROM public.workspaces w JOIN public.enterprise_api_keys k ON k.account_id=w.api_origin_account_id WHERE k.key_digest=repeat('a',64) LOOP
   IF public.enterprise_api_read_decision_analysis(repeat('a',64),req) IS NOT NULL THEN RAISE EXCEPTION 'revoked governance scope still reads'; END IF;
  END LOOP;
-END $;
+END $$;
 RESET ROLE;
 ROLLBACK;
