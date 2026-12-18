@@ -4477,8 +4477,8 @@
     "/v1/decisions": {
       "post": {
         "operationId": "register_decision",
-        "summary": "Register an organization-owned decision",
-        "description": "Requires Decision Ledger entitlement on an active enterprise API credential. No application user registration required. An organization record and active matched contract/licence remain required. Does not authorize or commit a decision.",
+        "summary": "Register a decision, optionally start linked AI analysis",
+        "description": "Requires Decision Ledger entitlement on an active enterprise API credential. No application user registration required. An organization record and active matched contract/licence remain required. Does not authorize or commit a decision. Use workflow=analysis to atomically create the record and enqueue War Room; both Decision Ledger and War Room scopes, quotas and runtime flags are required. No partial registration if queue reservation fails. On an ambiguous response, retain the Idempotency-Key UUID and recover via GET with request_id. No automatic approval or execution.",
         "security": [
           {
             "bearerAuth": []
@@ -4537,6 +4537,14 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500
+                  },
+                  "workflow": {
+                    "type": "string",
+                    "enum": [
+                      "register",
+                      "analysis"
+                    ],
+                    "default": "register"
                   }
                 }
               }
@@ -4568,6 +4576,54 @@
                       "const": "not_evaluated"
                     }
                   }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Decision registered and linked War Room queued in one transaction",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "running"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "session_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "workflow": {
+                      "const": "analysis"
+                    },
+                    "authorization_status": {
+                      "const": "not_evaluated"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "session_id",
+                    "request_id",
+                    "workflow",
+                    "authorization_status"
+                  ]
                 }
               }
             }
@@ -4687,7 +4743,7 @@
       "get": {
         "operationId": "get_decision",
         "summary": "Retrieve or discover registered decisions",
-        "description": "Requires Decision Ledger scope. Uses the same canonical decision records as the application, excluding encrypted records. Pass decision_id for details, or omit it to discover organization decisions.",
+        "description": "Requires Decision Ledger scope. Uses the same canonical decision records as the application, excluding encrypted records. Pass decision_id for details, or omit it to discover organization decisions. To recover an integrated analysis, pass request_id (the original Idempotency-Key), not decision_id or pagination. Requires both scopes; reads existing status without running AI again.",
         "security": [
           {
             "bearerAuth": []
@@ -4723,6 +4779,15 @@
               "maximum": 100,
               "default": 100
             }
+          },
+          {
+            "name": "request_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Original integrated analysis request ID. Mutually exclusive with decision_id, offset and limit."
           }
         ],
         "responses": {
@@ -4734,6 +4799,12 @@
                   "anyOf": [
                     {
                       "type": "object",
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "title",
+                        "owner_kind"
+                      ],
                       "properties": {
                         "status": {
                           "const": "ok"
@@ -4742,74 +4813,25 @@
                           "type": "string",
                           "format": "uuid"
                         },
-                        "product": {
+                        "title": {
                           "type": "string"
                         },
-                        "offset": {
-                          "type": "integer"
+                        "description": {
+                          "type": "string"
                         },
-                        "limit": {
-                          "type": "integer"
+                        "owner_kind": {
+                          "enum": [
+                            "organization",
+                            "human"
+                          ]
                         },
-                        "data": {
-                          "type": "object",
-                          "required": [
-                            "lifecycle"
-                          ],
-                          "properties": {
-                            "lifecycle": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "required": [
-                                  "workspace_id",
-                                  "status",
-                                  "submitted_at",
-                                  "decided_at",
-                                  "revision_count",
-                                  "approval_cycle",
-                                  "current_version_id",
-                                  "bound_content_hash"
-                                ],
-                                "properties": {
-                                  "workspace_id": {
-                                    "description": "Recorded workspace id"
-                                  },
-                                  "status": {
-                                    "description": "Recorded status"
-                                  },
-                                  "submitted_at": {
-                                    "description": "Recorded submitted at"
-                                  },
-                                  "decided_at": {
-                                    "description": "Recorded decided at"
-                                  },
-                                  "revision_count": {
-                                    "description": "Recorded revision count"
-                                  },
-                                  "approval_cycle": {
-                                    "description": "Recorded approval cycle"
-                                  },
-                                  "current_version_id": {
-                                    "description": "Recorded current version id"
-                                  },
-                                  "bound_content_hash": {
-                                    "description": "Recorded bound content hash"
-                                  }
-                                }
-                              }
-                            }
-                          }
+                        "lifecycle_status": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
-                      "required": [
-                        "status",
-                        "decision_id",
-                        "product",
-                        "offset",
-                        "limit",
-                        "data"
-                      ],
                       "additionalProperties": true
                     },
                     {
@@ -4865,6 +4887,54 @@
                           }
                         }
                       }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "session_id",
+                        "request_id",
+                        "workflow",
+                        "authorization_status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "enum": [
+                            "running",
+                            "completed",
+                            "failed"
+                          ]
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "session_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "request_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "workflow": {
+                          "const": "analysis"
+                        },
+                        "authorization_status": {
+                          "const": "not_evaluated"
+                        },
+                        "analysis_recorded": {
+                          "type": "boolean"
+                        },
+                        "result": {
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        }
+                      },
+                      "additionalProperties": true
                     }
                   ]
                 }
