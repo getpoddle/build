@@ -1,5 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2";
-import {DECISION_ID,parseDecisionSubmission} from "../_shared/enterprise-decision-contract.ts";
+import {DECISION_ID,parseDecisionSubmission,parseBundleQuery} from "../_shared/enterprise-decision-contract.ts";
 import {runtimeOverrideAllows} from "../_shared/enterprise-api-release.ts";
 const reply=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 const governanceEnabled=()=>Deno.env.get("ENTERPRISE_DECISION_GOVERNANCE_WORKFLOW_ENABLED")==="true"&&["DECISION_ASSURANCE","DELEGATION_OF_AUTHORITY","EVIDENCE_IDENTIFICATION"].every(p=>runtimeOverrideAllows(Deno.env.get("ENTERPRISE_"+p+"_API_ENABLED")));
@@ -28,7 +28,20 @@ Deno.serve(async req=>{
    }else result=await client.rpc("enterprise_api_register_decision",{p_digest:digest,p_request:id,p_input:submission.input});
   }else{
    const p=new URL(req.url).searchParams;const id=p.get("decision_id");const request=p.get("request_id");
-   if(request!==null){
+   if(p.has("include")){
+    let bundle;try{bundle=parseBundleQuery(p);}catch{return reply(400,{error:"invalid_input"});}
+    if(Deno.env.get("ENTERPRISE_DECISION_BUNDLE_ENABLED")!=="true")return reply(503,{error:"bundle_unavailable"});
+    for(const section of bundle.sections){
+     if(section==="analysis"){
+      if(Deno.env.get("ENTERPRISE_DECISION_ANALYSIS_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_API_ENABLED")!=="true")return reply(503,{error:"workflow_unavailable"});
+     }else{
+      const product=section==="reported_outcomes"?"outcome_intelligence":section;
+      if(!runtimeOverrideAllows(Deno.env.get("ENTERPRISE_"+product.toUpperCase()+"_API_ENABLED")))return reply(503,{error:"bundle_unavailable"});
+      if(section==="reported_outcomes"&&Deno.env.get("ENTERPRISE_OUTCOME_REPORTING_ENABLED")!=="true")return reply(503,{error:"bundle_unavailable"});
+     }
+    }
+    result=await client.rpc("enterprise_api_read_decision_bundle",{p_digest:digest,p_decision:bundle.decision,p_sections:bundle.sections,p_offset:bundle.offset,p_limit:bundle.limit,p_allow_governance_analysis:governanceEnabled()});
+   }else if(request!==null){
     if(id!==null||!DECISION_ID.test(request)||p.has("offset")||p.has("limit"))return reply(400,{error:"invalid_input"});
     if(Deno.env.get("ENTERPRISE_DECISION_ANALYSIS_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_API_ENABLED")!=="true")return reply(503,{error:"workflow_unavailable"});
     const read=await client.rpc("enterprise_api_read_decision_analysis",{p_digest:digest,p_request:request});
@@ -36,10 +49,12 @@ Deno.serve(async req=>{
     if(read.data?.workflow==="governance"&&!governanceEnabled())return reply(503,{error:"governance_workflow_unavailable"});
     return read.data?reply(200,read.data):reply(404,{error:"workflow_not_found"});
    }
+   else {
    if(id!==null&&!DECISION_ID.test(id))return reply(400,{error:"invalid_input"});
    const offset=Number(p.get("offset")??"0"),limit=Number(p.get("limit")??"100");
    if(!Number.isInteger(offset)||offset<0||offset>100000||!Number.isInteger(limit)||limit<1||limit>100)return reply(400,{error:"invalid_pagination"});
    result=id?await client.rpc("enterprise_api_get_decision",{p_digest:digest,p_decision:id}):await client.rpc("enterprise_api_list_decisions",{p_digest:digest,p_product:"decision_ledger",p_offset:offset,p_limit:limit});
+   }
   }
   if(result.error)return reply(503,{error:"unavailable"});
   const data=result.data;

@@ -1,8 +1,10 @@
 import {runDecisionWorkflow} from "./workflow-client.mjs";
 const el=id=>document.getElementById("workflow-"+id);
-let controller=null;
+let controller=null,activeDecision=null;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function update(data){
+ activeDecision=uuid.test(data.decision_id||'')?data.decision_id:null;
+ el("next").hidden=!activeDecision;
  el("ledger").textContent="Registered · "+data.decision_id;
  el("analysis").textContent=data.status==="completed"?(data.analysis_recorded?"Completed · recorded in decision trail":"Completed · decision-trail attribution not confirmed"):data.status==="failed"?"Failed":"Queued or running";
  el("status").textContent=data.status==="completed"?"Analysis completed.":data.status==="failed"?"Analysis failed. No automatic retry.":"Analysis in progress…";
@@ -34,6 +36,7 @@ async function run(start){
  el("status").textContent=start?"Submitting decision…":"Checking existing request…";
  for(const field of ["summary","recommendation","result"])el(field).textContent="";
  el("blockers").replaceChildren();el("governance").textContent="Awaiting confirmation";el("ledger").textContent="Awaiting confirmation";el("analysis").textContent="Awaiting confirmation";
+ activeDecision=null;el("next").hidden=true;
  controller=new AbortController();
  try{
   const result=await runDecisionWorkflow({key,requestId,input,signal:controller.signal,onUpdate:update});
@@ -47,3 +50,6 @@ el("form").addEventListener("submit",event=>{event.preventDefault();void run(tru
 el("check").addEventListener("click",()=>void run(false));
 el("stop").addEventListener("click",()=>controller?.abort());
 el("start").disabled=el("check").disabled=false;
+
+el("record-link").addEventListener("click",()=>{if(activeDecision)document.getElementById("bundle-decision").value=activeDecision;});
+el("outcome-link").addEventListener("click",()=>{if(activeDecision)document.getElementById("outcome-decision").value=activeDecision;});

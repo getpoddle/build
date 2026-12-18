@@ -367,3 +367,55 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO '' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_read_access(text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_read_access(text) TO service_role;
+
+-- Integrated retrieval: one request, selected capability projections only.
+-- Reuse the canonical, metered readers and roll back all reservations if any
+-- requested section is unavailable. A status read never starts an AI job.
+CREATE FUNCTION public.enterprise_api_read_decision_bundle(p_digest text,p_decision uuid,p_sections text[],p_offset integer,p_limit integer,p_allow_governance_analysis boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path TO '' AS $$
+DECLARE a uuid; k uuid; w public.workspaces%ROWTYPE; section text; product text; r jsonb; base jsonb; sections jsonb:='{}'; failure text;
+BEGIN
+ IF current_user<>'service_role' OR p_decision IS NULL OR p_sections IS NULL OR cardinality(p_sections) NOT BETWEEN 1 AND 6
+ OR p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 100000 OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 25
+ OR EXISTS(SELECT 1 FROM unnest(p_sections) t(s) WHERE s IS NULL OR s NOT IN ('analysis','decision_trail','decision_replay','decision_map','decision_ownership','decision_assurance','decision_exposure','delegation_of_authority','evidence_identification','evidence_verification','outcome_intelligence','reported_outcomes','pattern_intelligence','governance_report'))
+ OR (SELECT count(DISTINCT s) FROM unnest(p_sections) t(s))<>cardinality(p_sections) THEN RETURN jsonb_build_object('status','invalid_input'); END IF;
+ SELECT z.account_id,z.key_id INTO a,k FROM public.enterprise_api_authorize(p_digest,'decision_ledger') z;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ SELECT ws.* INTO w FROM public.workspaces ws JOIN public.enterprise_accounts e ON e.organization_id=ws.organization_id AND e.id=a
+ WHERE ws.id=p_decision AND NOT coalesce(ws.is_encrypted,true) FOR SHARE OF ws,e;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ -- Pre-authorize every requested projection before incurring any usage.
+ FOREACH section IN ARRAY p_sections LOOP
+  product:=CASE section WHEN 'analysis' THEN 'war_room' WHEN 'reported_outcomes' THEN 'outcome_intelligence' ELSE section END;
+  IF NOT EXISTS(SELECT 1 FROM public.enterprise_api_authorize(p_digest,product) z WHERE z.account_id=a AND z.key_id=k) THEN RETURN NULL; END IF;
+  IF section='reported_outcomes' AND (w.source<>'api' OR w.api_origin_account_id IS DISTINCT FROM a) THEN RETURN NULL; END IF;
+ END LOOP;
+ BEGIN
+  base:=public.enterprise_api_get_decision(p_digest,p_decision);
+  IF base->>'status' IS DISTINCT FROM 'ok' THEN failure:=coalesce(base->>'status','not_found'); RAISE SQLSTATE 'PD003' USING MESSAGE='Bundle unavailable'; END IF;
+  -- Stable order reduces contention between bundle requests.
+  FOR section IN SELECT s FROM unnest(p_sections) t(s) ORDER BY s LOOP
+   IF section='analysis' THEN
+    IF w.source='api' AND w.api_origin_account_id=a AND EXISTS(SELECT 1 FROM public.enterprise_api_war_room_sessions q WHERE q.account_id=a AND q.decision_id=w.id AND q.request_id=w.api_registration_request_id AND q.decision_link_requested) THEN
+     r:=public.enterprise_api_read_decision_analysis(p_digest,w.api_registration_request_id);
+     IF r IS NULL THEN failure:='not_found'; RAISE SQLSTATE 'PD003' USING MESSAGE='Bundle unavailable'; END IF;
+     IF r->>'workflow'='governance' AND p_allow_governance_analysis IS DISTINCT FROM true THEN failure:='unavailable'; RAISE SQLSTATE 'PD003' USING MESSAGE='Bundle unavailable'; END IF;
+    ELSE r:=jsonb_build_object('status','not_available'); END IF;
+   ELSIF section='reported_outcomes' THEN
+    r:=public.enterprise_api_read_reported_outcomes(p_digest,p_decision,p_offset,p_limit);
+   ELSIF section IN ('decision_trail','decision_replay') THEN
+    r:=public.enterprise_api_read_decision_history(p_digest,p_decision,section,p_offset,p_limit);
+   ELSE
+    r:=public.enterprise_api_read_governance(p_digest,p_decision,section,p_offset,p_limit);
+   END IF;
+   IF section<>'analysis' AND r->>'status' IS DISTINCT FROM 'ok' THEN failure:=coalesce(r->>'status','not_found'); RAISE SQLSTATE 'PD003' USING MESSAGE='Bundle unavailable'; END IF;
+   sections:=sections||jsonb_build_object(section,r);
+  END LOOP;
+  RETURN jsonb_build_object('status','ok','decision_id',p_decision,'decision',base,'sections',sections,'offset',p_offset,'limit',p_limit,'authorization_status','not_evaluated','retrieved_at',now());
+ EXCEPTION WHEN SQLSTATE 'PD003' THEN
+  IF failure='not_found' OR failure='unauthorized' THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('status',failure);
+ END;
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_read_decision_bundle(text,uuid,text[],integer,integer,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_read_decision_bundle(text,uuid,text[],integer,integer,boolean) TO service_role;

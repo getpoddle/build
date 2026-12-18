@@ -14,6 +14,6 @@ Deno.serve(async req=>{
  if(!data)return reply(401,{error:"unauthorized"});
  // Contract and database eligibility are not a live health check.
  const caps=(data.capabilities as Array<{code:string}>).map(c=>({...c,runtime_override_permits:runtimeOverrideAllows(Deno.env.get("ENTERPRISE_"+c.code.toUpperCase()+"_API_ENABLED"))}));
- return reply(200,{...data,capabilities:caps,runtime_health:"not_checked",workflow_flags:{registration:Deno.env.get("ENTERPRISE_DECISION_REGISTRATION_ENABLED")==="true",analysis:Deno.env.get("ENTERPRISE_DECISION_ANALYSIS_ENABLED")==="true",governance:Deno.env.get("ENTERPRISE_DECISION_GOVERNANCE_WORKFLOW_ENABLED")==="true",outcome_reporting:Deno.env.get("ENTERPRISE_OUTCOME_REPORTING_ENABLED")==="true"}});
+ return reply(200,{...data,capabilities:caps,runtime_health:"not_checked",workflow_flags:{bundle:Deno.env.get("ENTERPRISE_DECISION_BUNDLE_ENABLED")==="true",registration:Deno.env.get("ENTERPRISE_DECISION_REGISTRATION_ENABLED")==="true",analysis:Deno.env.get("ENTERPRISE_DECISION_ANALYSIS_ENABLED")==="true",governance:Deno.env.get("ENTERPRISE_DECISION_GOVERNANCE_WORKFLOW_ENABLED")==="true",outcome_reporting:Deno.env.get("ENTERPRISE_OUTCOME_REPORTING_ENABLED")==="true"}});
  }catch{return reply(503,{error:"unavailable"});}
 });
