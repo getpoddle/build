@@ -17,3 +17,9 @@ test("recovery only reads and polling is bounded",async()=>{
 test("foreign response is rejected",async()=>{
  await assert.rejects(runDecisionWorkflow({key:"synthetic",requestId,onUpdate:()=>assert.fail(),fetcher:async()=>new Response(JSON.stringify({request_id:"other",status:"completed"}))}),/Unexpected/);
 });
+
+test("governance request carries category and unverified evidence in one POST",async()=>{
+ const evidence=[{statement:"Customer claim",source_reference:"DOC-1"}];let count=0;
+ const r=await runDecisionWorkflow({key:"synthetic",requestId,input:{title:"Q",description:"C",workflow:"governance",category:"financial",evidence},onUpdate:()=>{},fetcher:async(url,options)=>{count++;const body=JSON.parse(options.body);assert.equal(body.workflow,"governance");assert.deepEqual(body.evidence,evidence);assert.equal(body.category,"financial");return response(200,"completed");}});
+ assert.equal(r.status,"completed");assert.equal(count,1);
+});
