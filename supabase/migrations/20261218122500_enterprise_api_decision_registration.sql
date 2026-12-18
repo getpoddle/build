@@ -167,13 +167,15 @@ END $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_start_decision_analysis(text,uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_start_decision_analysis(text,uuid,jsonb) TO service_role;
 
+ALTER TABLE public.enterprise_api_war_room_sessions ADD COLUMN governance_preflight jsonb;
+
 -- Read-only recovery after a network failure. The request ID is scoped to the
 -- authorized account; both scopes and current commercial access are required.
 -- Uses existing War Room session-read semantics (no additional AI execution).
 CREATE FUNCTION public.enterprise_api_read_decision_analysis(p_digest text,p_request uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO '' AS $$
  SELECT jsonb_build_object('status',s.status,'decision_id',w.id,'session_id',s.id,'request_id',p_request,
- 'workflow','analysis','authorization_status','not_evaluated','result',s.result,
+ 'workflow',CASE WHEN s.governance_preflight IS NULL THEN 'analysis' ELSE 'governance' END,'authorization_status','not_evaluated','result',s.result,'governance_preflight',s.governance_preflight,
  'analysis_recorded',EXISTS(SELECT 1 FROM public.decision_events ev WHERE ev.workspace_id=w.id AND ev.event_type='agent_analysis' AND ev.payload->>'session_id'=s.id::text),
  'created_at',s.created_at,'completed_at',s.completed_at)
  FROM public.enterprise_api_authorize(p_digest,'decision_ledger') l
@@ -181,7 +183,123 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO '' AS $$
  JOIN public.enterprise_accounts e ON e.id=l.account_id
  JOIN public.workspaces w ON w.api_origin_account_id=e.id AND w.api_registration_request_id=p_request AND w.organization_id=e.organization_id AND w.source='api'
  JOIN public.enterprise_api_war_room_sessions s ON s.account_id=e.id AND s.decision_id=w.id AND s.request_id=p_request AND s.decision_link_requested
- WHERE current_user='service_role' AND NOT coalesce(w.is_encrypted,true);
+ WHERE current_user='service_role' AND NOT coalesce(w.is_encrypted,true)
+ AND (s.governance_preflight IS NULL OR NOT EXISTS(SELECT 1 FROM unnest(ARRAY['decision_assurance','delegation_of_authority','evidence_identification']) AS p(product) WHERE NOT EXISTS(SELECT 1 FROM public.enterprise_api_authorize(p_digest,p.product) z WHERE z.account_id=a.account_id AND z.key_id=a.key_id)));
 $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_read_decision_analysis(text,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_read_decision_analysis(text,uuid) TO service_role;
+
+-- Phase 3: an explicitly advisory governance preflight. Existing human policy
+-- evaluation and bound approval-cycle semantics remain untouched.
+-- Service-role-only helper evaluates recorded current policy requirements.
+-- Missing financial/risk inputs never turn into an authorization.
+CREATE FUNCTION public.enterprise_api_governance_preflight(p_decision uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO '' AS $$
+DECLARE w public.workspaces%ROWTYPE; p record; checks jsonb:='[]'; blockers jsonb:='[]'; applied jsonb:='[]'; n int; total numeric; other int; sev int; unknown_sev int; risk jsonb; applies boolean; min_approvers int:=0; claim_count int; f_count int;
+BEGIN
+ IF current_user<>'service_role' THEN RETURN NULL; END IF;
+ SELECT * INTO w FROM public.workspaces WHERE id=p_decision AND source='api' AND NOT coalesce(is_encrypted,true);
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ SELECT count(*) INTO claim_count FROM public.decision_claims WHERE workspace_id=w.id;
+ SELECT count(*) INTO f_count FROM public.decision_evidence_files WHERE workspace_id=w.id;
+ SELECT risk_signals INTO risk FROM public.workspace_synthesis WHERE workspace_id=w.id ORDER BY generated_at DESC NULLS LAST,id DESC LIMIT 1;
+ IF jsonb_typeof(risk)='array' THEN
+ SELECT max(CASE r->>'severity' WHEN 'low' THEN 1 WHEN 'medium' THEN 2 WHEN 'high' THEN 3 WHEN 'critical' THEN 4 END),count(*) FILTER(WHERE coalesce(r->>'severity','') NOT IN ('low','medium','high','critical')) INTO sev,unknown_sev FROM jsonb_array_elements(risk) r;
+ END IF;
+ FOR p IN SELECT * FROM public.decision_governance_policies WHERE organization_id=w.organization_id AND is_active AND (cardinality(applicable_categories)=0 OR w.decision_category=ANY(applicable_categories)) ORDER BY id LOOP
+  applies:=true;
+  IF p.financial_threshold IS NOT NULL THEN
+   SELECT count(*),coalesce(sum(amount) FILTER(WHERE upper(btrim(currency))=upper(btrim(p.financial_currency))),0),count(*) FILTER(WHERE upper(btrim(currency)) IS DISTINCT FROM upper(btrim(p.financial_currency)) OR currency IS NULL) INTO n,total,other FROM public.decision_financial_commitments WHERE workspace_id=w.id;
+   IF n=0 OR other>0 OR p.financial_currency IS NULL THEN
+    blockers:=blockers||jsonb_build_object('policy_id',p.id,'code',CASE WHEN n=0 THEN 'FINANCIAL_INFO_MISSING' ELSE 'CURRENCY_MISMATCH' END); CONTINUE;
+   END IF;
+   applies:=total>=p.financial_threshold;
+  END IF;
+  IF NOT applies THEN CONTINUE; END IF;
+  IF p.risk_classification IS NOT NULL THEN
+   IF sev IS NULL OR coalesce(unknown_sev,1)>0 OR p.risk_classification NOT IN ('low','medium','high','critical') THEN
+    blockers:=blockers||jsonb_build_object('policy_id',p.id,'code','RISK_DATA_MISSING_OR_UNRELIABLE'); CONTINUE;
+   END IF;
+   IF sev < (CASE p.risk_classification WHEN 'low' THEN 1 WHEN 'medium' THEN 2 WHEN 'high' THEN 3 WHEN 'critical' THEN 4 END) THEN CONTINUE; END IF;
+  END IF;
+  applied:=applied||jsonb_build_object('policy_id',p.id,'name',p.name,'version_number',p.version_number);
+  checks:=checks||jsonb_build_object('policy_id',p.id,'accountable_owner',CASE WHEN p.require_accountable_owner THEN EXISTS(SELECT 1 FROM public.domain_owners WHERE workspace_id=w.id AND category_key=w.decision_category AND owner_user_id IS NOT NULL) ELSE NULL END,
+   'supporting_evidence',CASE WHEN p.require_supporting_evidence THEN f_count>0 ELSE NULL END,
+   'outcome_commitment',CASE WHEN p.require_outcome_commitments THEN EXISTS(SELECT 1 FROM public.decision_outcome_plans WHERE workspace_id=w.id) ELSE NULL END,
+   'risk_assessment',CASE WHEN p.require_risk_assessment THEN sev IS NOT NULL AND coalesce(unknown_sev,1)=0 ELSE NULL END);
+  min_approvers:=greatest(min_approvers,p.min_independent_approvers);
+  IF cardinality(p.designated_authorities)>0 THEN blockers:=blockers||jsonb_build_object('policy_id',p.id,'code','DESIGNATED_AUTHORITY_REVIEW_REQUIRED'); END IF;
+ END LOOP;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(checks) c WHERE c->>'accountable_owner'='false') THEN blockers:=blockers||jsonb_build_object('code','ACCOUNTABLE_OWNER_MISSING'); END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(checks) c WHERE c->>'supporting_evidence'='false') THEN blockers:=blockers||jsonb_build_object('code','EVIDENCE_MISSING'); END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(checks) c WHERE c->>'outcome_commitment'='false') THEN blockers:=blockers||jsonb_build_object('code','OUTCOME_COMMITMENTS_MISSING'); END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(checks) c WHERE c->>'risk_assessment'='false') THEN blockers:=blockers||jsonb_build_object('code','RISK_ASSESSMENT_MISSING'); END IF;
+ IF min_approvers>0 THEN blockers:=blockers||jsonb_build_object('code','INDEPENDENT_APPROVAL_REQUIRED'); END IF;
+ RETURN jsonb_build_object('status',CASE WHEN jsonb_array_length(blockers)>0 THEN 'review_required' WHEN jsonb_array_length(applied)=0 THEN 'no_applicable_policy' ELSE 'preflight_complete' END,
+ 'evaluated_at',now(),'evaluation_mode','draft_current_policy_preflight','applied_policies',applied,'requirements',checks,'blockers',blockers,'min_independent_approvers',min_approvers,'recorded_claim_count',claim_count,'supporting_file_count',f_count,'authorization_status','not_evaluated','advisory_only',true);
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_governance_preflight(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_governance_preflight(uuid) TO service_role;
+
+CREATE FUNCTION public.enterprise_api_start_governed_analysis(p_digest text,p_request uuid,p_input jsonb,p_evidence jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path TO '' AS $$
+DECLARE r jsonb; q jsonb; a uuid; k uuid; d uuid; sid uuid; e jsonb; cid uuid; code text; snap jsonb; product text; analysis_context text;
+BEGIN
+ IF current_user<>'service_role' OR p_request IS NULL THEN RETURN jsonb_build_object('status','unauthorized'); END IF;
+ IF p_evidence IS NULL OR jsonb_typeof(p_evidence)<>'array' THEN RETURN jsonb_build_object('status','invalid_input'); END IF;
+ IF jsonb_array_length(p_evidence)>5 THEN RETURN jsonb_build_object('status','invalid_input'); END IF;
+ analysis_context:=p_input->>'description';
+ FOR e IN SELECT value FROM jsonb_array_elements(p_evidence) LOOP
+  IF jsonb_typeof(e)<>'object' OR (e-'statement'-'source_reference')<>'{}'::jsonb OR jsonb_typeof(e->'statement') IS DISTINCT FROM 'string' OR length(btrim(e->>'statement')) NOT BETWEEN 1 AND 2000 OR (e?'source_reference' AND (jsonb_typeof(e->'source_reference') IS DISTINCT FROM 'string' OR length(btrim(e->>'source_reference')) NOT BETWEEN 1 AND 500)) THEN RETURN jsonb_build_object('status','invalid_input'); END IF;
+  analysis_context:=analysis_context||E'\n\nCustomer-provided unverified claim (not independently established): '||btrim(e->>'statement')||coalesce(E'\nSource reference: '||btrim(e->>'source_reference'),'');
+ END LOOP;
+ IF length(analysis_context)>12000 THEN RETURN jsonb_build_object('status','invalid_input'); END IF;
+ SELECT account_id,key_id INTO a,k FROM public.enterprise_api_authorize(p_digest,'decision_ledger');
+ IF NOT FOUND THEN RETURN jsonb_build_object('status','unauthorized'); END IF;
+ FOREACH product IN ARRAY ARRAY['war_room','decision_assurance','delegation_of_authority','evidence_identification'] LOOP
+  IF NOT EXISTS(SELECT 1 FROM public.enterprise_api_authorize(p_digest,product) z WHERE z.account_id=a AND z.key_id=k) THEN RETURN jsonb_build_object('status','unauthorized'); END IF;
+ END LOOP;
+ BEGIN
+  r:=public.enterprise_api_start_decision_analysis(p_digest,p_request,p_input);
+  IF r->>'status' IS DISTINCT FROM 'running' THEN RETURN r; END IF;
+  d:=(r->>'decision_id')::uuid; sid:=(r->>'session_id')::uuid;
+  UPDATE public.enterprise_api_war_room_jobs SET input=jsonb_build_object('question',p_input->>'title','context',analysis_context) WHERE session_id=sid AND account_id=a AND state='queued';
+  IF NOT FOUND THEN RAISE EXCEPTION 'queue missing'; END IF;
+  -- Same request UUID across products; all five quota reservations are atomic.
+  FOREACH product IN ARRAY ARRAY['decision_assurance','delegation_of_authority','evidence_identification'] LOOP
+   q:=public.enterprise_api_reserve_request(p_digest,product,p_request);
+   IF q->>'status' IS DISTINCT FROM 'accepted' THEN RAISE SQLSTATE 'PD002' USING MESSAGE='Governance reservation rejected'; END IF;
+   IF (q->>'account_id')::uuid IS DISTINCT FROM a OR (q->>'key_id')::uuid IS DISTINCT FROM k THEN RAISE EXCEPTION 'authorization changed'; END IF;
+  END LOOP;
+  FOR e IN SELECT value FROM jsonb_array_elements(p_evidence) LOOP
+   cid:=gen_random_uuid(); code:='EXT-'||replace(cid::text,'-','');
+   INSERT INTO public.decision_claims(id,workspace_id,claim_code,agent_role,agent_name,statement,claim_type,evidence_refs,assumptions,confidence,validity_period_days,evidence_classification,verification_status,source_reference,supporting_notes)
+   VALUES(cid,d,code,'external','Enterprise API submission',btrim(e->>'statement'),'opinion','[]','[]',0,30,'unverified_claim','not_verified',nullif(btrim(e->>'source_reference'),''),'Customer-supplied statement. Confidence not assessed.');
+   INSERT INTO public.decision_events(workspace_id,event_type,actor_type,actor_id,payload)
+   VALUES(d,'evidence_added','system','enterprise_api',jsonb_build_object('action','api_evidence_registered','account_id',a,'credential_id',k,'request_id',p_request,'claim_id',cid,'claim_code',code,'verification_status','not_verified'));
+  END LOOP;
+  snap:=public.enterprise_api_governance_preflight(d);
+  IF snap IS NULL THEN RAISE EXCEPTION 'preflight unavailable'; END IF;
+  UPDATE public.enterprise_api_war_room_sessions SET governance_preflight=snap WHERE id=sid AND account_id=a AND decision_id=d;
+  IF NOT FOUND THEN RAISE EXCEPTION 'session missing'; END IF;
+  INSERT INTO public.decision_events(workspace_id,event_type,actor_type,actor_id,payload)
+  VALUES(d,'team_note','system','enterprise_api:governance',jsonb_build_object('action','api_governance_preflight','account_id',a,'credential_id',k,'request_id',p_request,'preflight_status',snap->>'status','advisory_only',true));
+  RETURN r||jsonb_build_object('workflow','governance','governance_preflight',snap);
+ EXCEPTION WHEN SQLSTATE 'PD002' THEN
+  RETURN jsonb_build_object('status',coalesce(q->>'status','unavailable'));
+ END;
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_start_governed_analysis(text,uuid,jsonb,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_start_governed_analysis(text,uuid,jsonb,jsonb) TO service_role;
+
+-- Recheck all additional governance scopes before claiming integrated jobs.
+CREATE OR REPLACE FUNCTION public.enterprise_api_claim_war_room_job()
+ RETURNS SETOF enterprise_api_war_room_jobs
+ LANGUAGE sql
+ SET search_path TO ''
+AS $function$
+ UPDATE public.enterprise_api_war_room_jobs j SET state='claimed',claimed_at=now(),claim_token=gen_random_uuid()
+ WHERE j.session_id=(SELECT q.session_id FROM public.enterprise_api_war_room_jobs q JOIN public.enterprise_api_war_room_sessions s ON s.id=q.session_id AND s.account_id=q.account_id WHERE q.state='queued' AND s.status='running' AND EXISTS (SELECT 1 FROM public.enterprise_accounts e JOIN public.enterprise_api_entitlements en ON en.account_id=e.id AND en.product_code='war_room' JOIN public.enterprise_api_products p ON p.code='war_room' AND p.enabled AND p.runtime_ready JOIN public.enterprise_licences l ON l.account_id=e.id AND l.organization_id=e.organization_id AND l.contract_id=en.contract_id WHERE e.id=q.account_id AND e.status='active' AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date) AND EXISTS (SELECT 1 FROM public.enterprise_api_requests r JOIN public.enterprise_api_keys k ON k.id=r.key_id AND k.account_id=r.account_id CROSS JOIN LATERAL public.enterprise_api_authorize(k.key_digest,'war_room') a WHERE r.account_id=q.account_id AND r.request_id=q.request_id AND r.product_code='war_room' AND a.account_id=q.account_id AND a.key_id=k.id AND (s.governance_preflight IS NULL OR NOT EXISTS(SELECT 1 FROM unnest(ARRAY['decision_assurance','delegation_of_authority','evidence_identification']) AS p(product) WHERE NOT EXISTS(SELECT 1 FROM public.enterprise_api_authorize(k.key_digest,p.product) z WHERE z.account_id=q.account_id AND z.key_id=k.id))) AND (NOT s.decision_link_requested OR EXISTS (SELECT 1 FROM public.enterprise_api_authorize(k.key_digest,'decision_ledger') la JOIN public.enterprise_accounts e ON e.id=la.account_id JOIN public.workspaces w ON w.organization_id=e.organization_id AND w.id=s.decision_id WHERE la.account_id=q.account_id AND la.key_id=k.id AND NOT coalesce(w.is_encrypted,true)))) ORDER BY q.created_at,q.session_id LIMIT 1 FOR UPDATE OF q SKIP LOCKED)
+ RETURNING j.*;
+$function$
+;
