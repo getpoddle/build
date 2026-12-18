@@ -2,6 +2,7 @@ import {createClient} from "npm:@supabase/supabase-js@2";
 import {DECISION_ID,parseDecisionSubmission} from "../_shared/enterprise-decision-contract.ts";
 import {runtimeOverrideAllows} from "../_shared/enterprise-api-release.ts";
 const reply=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+const governanceEnabled=()=>Deno.env.get("ENTERPRISE_DECISION_GOVERNANCE_WORKFLOW_ENABLED")==="true"&&["DECISION_ASSURANCE","DELEGATION_OF_AUTHORITY","EVIDENCE_IDENTIFICATION"].every(p=>runtimeOverrideAllows(Deno.env.get("ENTERPRISE_"+p+"_API_ENABLED")));
 Deno.serve(async req=>{
  if(req.method!=="GET"&&req.method!=="POST")return reply(405,{error:"method_not_allowed"});
  const token=req.headers.get("authorization")?.match(/^Bearer (pdl_live_[0-9a-f]{64})$/)?.[1];
@@ -18,9 +19,12 @@ Deno.serve(async req=>{
    const reader=req.body.getReader(),decoder=new TextDecoder();let raw="",size=0;
    while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536){await reader.cancel();return reply(413,{error:"payload_too_large"});}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();
    let submission;try{submission=parseDecisionSubmission(JSON.parse(raw));}catch{return reply(400,{error:"invalid_input"});}
-   if(submission.workflow==="analysis"){
+   if(submission.workflow==="analysis"||submission.workflow==="governance"){
     if(Deno.env.get("ENTERPRISE_DECISION_ANALYSIS_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_API_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_ASYNC_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_WORKER_ENABLED")!=="true")return reply(503,{error:"workflow_unavailable"});
-    result=await client.rpc("enterprise_api_start_decision_analysis",{p_digest:digest,p_request:id,p_input:submission.input});
+    if(submission.workflow==="governance"){
+     if(!governanceEnabled())return reply(503,{error:"governance_workflow_unavailable"});
+     result=await client.rpc("enterprise_api_start_governed_analysis",{p_digest:digest,p_request:id,p_input:submission.input,p_evidence:submission.evidence});
+    }else result=await client.rpc("enterprise_api_start_decision_analysis",{p_digest:digest,p_request:id,p_input:submission.input});
    }else result=await client.rpc("enterprise_api_register_decision",{p_digest:digest,p_request:id,p_input:submission.input});
   }else{
    const p=new URL(req.url).searchParams;const id=p.get("decision_id");const request=p.get("request_id");
@@ -29,6 +33,7 @@ Deno.serve(async req=>{
     if(Deno.env.get("ENTERPRISE_DECISION_ANALYSIS_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_API_ENABLED")!=="true")return reply(503,{error:"workflow_unavailable"});
     const read=await client.rpc("enterprise_api_read_decision_analysis",{p_digest:digest,p_request:request});
     if(read.error)return reply(503,{error:"unavailable"});
+    if(read.data?.workflow==="governance"&&!governanceEnabled())return reply(503,{error:"governance_workflow_unavailable"});
     return read.data?reply(200,read.data):reply(404,{error:"workflow_not_found"});
    }
    if(id!==null&&!DECISION_ID.test(id))return reply(400,{error:"invalid_input"});
