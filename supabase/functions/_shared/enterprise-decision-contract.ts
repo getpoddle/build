@@ -17,9 +17,19 @@ export function parseDecisionInput(value:unknown):DecisionInput{
  return {title,description,...(category?{category:category as typeof categories[number]}:{}),...(source?{source_system:source}:{}),...(ref?{external_reference:ref}:{})};
 }
 
-export function parseDecisionSubmission(value:unknown):{input:DecisionInput;workflow:"register"|"analysis"}{
+export type SubmittedEvidence={statement:string;source_reference?:string};
+export function parseDecisionSubmission(value:unknown):{input:DecisionInput;workflow:"register"|"analysis"|"governance";evidence:SubmittedEvidence[]}{
  if(!value||typeof value!=="object"||Array.isArray(value))throw Error("invalid_input");
- const {workflow,...fields}=value as Record<string,unknown>;
- if(workflow!==undefined&&workflow!=="analysis"&&workflow!=="register")throw Error("invalid_workflow");
- return {input:parseDecisionInput(fields),workflow:workflow==="analysis"?"analysis":"register"};
+ const {workflow,evidence,...fields}=value as Record<string,unknown>;
+ if(workflow!==undefined&&workflow!=="analysis"&&workflow!=="register"&&workflow!=="governance")throw Error("invalid_workflow");
+ if(evidence!==undefined&&workflow!=="governance")throw Error("invalid_evidence");
+ if(evidence!==undefined&&(!Array.isArray(evidence)||evidence.length>5))throw Error("invalid_evidence");
+ const claims=(evidence as unknown[]|undefined??[]).map(item=>{
+  if(!item||typeof item!=="object"||Array.isArray(item))throw Error("invalid_evidence");
+  const e=item as Record<string,unknown>;
+  if(Object.keys(e).some(key=>key!=="statement"&&key!=="source_reference")||typeof e.statement!=="string"||!e.statement.trim()||e.statement.trim().length>2000)throw Error("invalid_evidence");
+  if(e.source_reference!==undefined&&(typeof e.source_reference!=="string"||!e.source_reference.trim()||e.source_reference.trim().length>500))throw Error("invalid_evidence");
+  return {statement:e.statement.trim(),...(typeof e.source_reference==="string"?{source_reference:e.source_reference.trim()}:{})};
+ });
+ return {input:parseDecisionInput(fields),workflow:workflow==="analysis"||workflow==="governance"?workflow:"register",evidence:claims};
 }
