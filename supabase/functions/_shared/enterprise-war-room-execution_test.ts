@@ -8,12 +8,14 @@ function fixture(mode:string){
  const fetcher=async (_url:string,init:RequestInit)=>{
   calls++;const synth=Boolean(JSON.parse(String(init.body)).response_format);
   if(synth&&mode==="http")return new Response("{}",{status:503});
-  const content=synth?(mode==="malformed"?"not JSON":valid):(mode==="empty"?"":"Analysis");
+  const content=synth?(mode==="malformed"?"not JSON":valid):((mode==="empty"||(mode==="retry"&&calls===1))?"":"Analysis");
   return new Response(JSON.stringify({choices:[{message:{content}}],model:"mock",provider:"openai",usage:{prompt_tokens:10,completion_tokens:10}}));
  };
  return {slots,get calls(){return calls;},run:()=>executeWarRoom(client,"account","request",{question:"Synthetic test"},fetcher)};
 }
 Deno.test("seven agents and synthesis complete",async()=>{const f=fixture("ok");const r=await f.run();assert(r.agents.length===7&&r.synthesis.recommendation==="Pilot"&&f.calls===8&&new Set(f.slots).size===8);});
-for(const [mode,expected,calls] of [["empty","incomplete_analysis",7],["http","synthesis_failed",8],["malformed","",8]] as const){
+for(const [mode,expected,calls] of [["empty","incomplete_analysis",14],["http","synthesis_failed",8],["malformed","",8]] as const){
  Deno.test("reject "+mode,async()=>{const f=fixture(mode);let error:unknown;try{await f.run();}catch(e){error=e;}assert(error instanceof Error&&error.message.includes(expected)&&f.calls===calls);});
 }
+
+Deno.test("one empty agent is retried once and both billed calls are recorded",async()=>{const f=fixture("retry");const r=await f.run();assert(r.agents.length===7&&f.calls===9&&new Set(f.slots).size===9&&f.slots.filter(s=>s.endsWith("_retry")).length===1);});
