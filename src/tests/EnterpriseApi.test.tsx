@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import EnterpriseApi from '../components/admin/EnterpriseApi';
 const mocks=vi.hoisted(()=>({rpc:vi.fn(),from:vi.fn()}));
 vi.mock('../lib/supabase',()=>({supabase:mocks}));
@@ -12,36 +12,48 @@ vi.mock('../components/admin/EnterpriseApiCosts',()=>({default:()=>null}));
 vi.mock('../components/admin/EnterpriseApiCommercial',()=>({default:()=>null}));
 afterEach(()=>{cleanup();vi.clearAllMocks();});
 function setup(withContract=false){
- const accounts=[{id:'a',legal_company_name:'Internal A',status:'active'},{id:'b',legal_company_name:'Internal B',status:'paused'}];
- mocks.rpc.mockImplementation(async (name:string)=>name==='enterprise_api_admin_suites'?{data:[{suite_code:'decision_governance',product_code:'decision_ledger'}],error:null}:name==='enterprise_api_admin_allocate_suites'?{data:{status:'ok'},error:null}:{data:{products:[{code:'decision_ledger',display_name:'Decision Ledger',family:'governance',enabled:true,runtime_ready:true}],keys:[],entitlements:[],scopes:[],usage:[]},error:null});
- mocks.from.mockImplementation((table:string)=>({select:()=>table==='enterprise_accounts'?{order:async()=>({data:accounts,error:null})}:Promise.resolve({data:withContract?[{id:'c',account_id:'a',status:'active',start_date:'2026-01-01',end_date:'2027-01-01'}]:[],error:null})}));
+ const accounts=[{id:'a',legal_company_name:'Internal A',status:'active',organization_id:'org-a'},{id:'b',legal_company_name:'Internal B',status:'paused',organization_id:'org-b'}];
+ let entitlements:Record<string,unknown>[]=[];
+ mocks.rpc.mockImplementation(async (name:string,args?:any)=>{
+  if(name==='enterprise_api_admin_suites')return {data:[{suite_code:'decision_governance',product_code:'decision_ledger'}],error:null};
+  if(name==='enterprise_api_admin_allocate_public_suites'){entitlements=args.p_include.map((product_code:string)=>({account_id:'a',contract_id:'c',product_code,enabled:true,monthly_limit:args.p_limit,requests_per_minute:args.p_rate,valid_from:args.p_from,valid_until:args.p_until}));return {data:{status:'ok'},error:null};}
+  return {data:{products:[{code:'decision_ledger',display_name:'Decision Ledger',family:'governance',enabled:true,runtime_ready:true}],keys:[],entitlements,scopes:[],usage:[]},error:null};
+ });
+ mocks.from.mockImplementation((table:string)=>({select:()=>table==='enterprise_accounts'?{order:async()=>({data:accounts,error:null})}:Promise.resolve({data:withContract?(table==='enterprise_licences'?[{account_id:'a',contract_id:'c',organization_id:'org-a',status:'active',access_start:'2026-01-01',access_end:'2027-01-01'}]:[{id:'c',account_id:'a',status:'active',start_date:'2026-01-01',end_date:'2027-01-01'}]):[],error:null})}));
  render(<EnterpriseApi/>);
 }
 describe('enterprise admin navigation',()=>{
  it('opens searchable catalogue and filters capabilities',async()=>{
-  setup();fireEvent.click(await screen.findByRole('button',{name:'Product catalogue'}));
+  setup();fireEvent.click(await screen.findByRole('button',{name:'API catalogue'}));
   expect(screen.getByText('Retrieve recorded decisions.')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Search capabilities'),{target:{value:'no match'}});
   expect(screen.queryByText('Retrieve recorded decisions.')).toBeNull();
  });
  it('requires a customer and contract before progressing',async()=>{
-  setup();fireEvent.click(await screen.findByRole('button',{name:'Customer API setup'}));
+  setup();fireEvent.click(await screen.findByRole('button',{name:'Customer access'}));
   fireEvent.change(screen.getByLabelText('Customer'),{target:{value:'a'}});
   expect((screen.getByLabelText('Contract') as HTMLSelectElement).options.length).toBe(1);
   expect(screen.queryByRole('button',{name:'Save enterprise configuration'})).toBeNull();
   fireEvent.change(screen.getByLabelText('Customer'),{target:{value:'b'}});
   expect(screen.getByText('This account is not active. Activate it before testing access.')).toBeTruthy();
-  expect(mocks.rpc.mock.calls.some(([name])=>name==='enterprise_api_admin_allocate_suites')).toBe(false);
+  expect(mocks.rpc.mock.calls.some(([name])=>name==='enterprise_api_admin_allocate_public_suites')).toBe(false);
  });
  it('allocates a suite through the bulk RPC',async()=>{
   setup(true);const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
   try{
-   fireEvent.click(await screen.findByRole('button',{name:'Customer API setup'}));
+   fireEvent.click(await screen.findByRole('button',{name:'Customer access'}));
    fireEvent.change(screen.getByLabelText('Customer'),{target:{value:'a'}});
-   fireEvent.change(screen.getByLabelText('Contract'),{target:{value:'c'}});
-   fireEvent.click(await screen.findByRole('checkbox',{name:/decision governance/i}));
+   const suite=await screen.findByRole('checkbox',{name:/decision governance/i});
+   expect((suite as HTMLInputElement).checked).toBe(false);
+   fireEvent.click(suite);
+   expect((suite as HTMLInputElement).checked).toBe(true);
+   expect(screen.getByText('Unsaved selection')).toBeTruthy();
    fireEvent.click(screen.getByRole('button',{name:'Save enterprise configuration'}));
-   expect(mocks.rpc).toHaveBeenCalledWith('enterprise_api_admin_allocate_suites',expect.objectContaining({p_account:'a',p_contract:'c',p_suites:['decision_governance'],p_include:['decision_ledger']}));
+   expect(mocks.rpc).toHaveBeenCalledWith('enterprise_api_admin_allocate_public_suites',expect.objectContaining({p_account:'a',p_contract:'c',p_suites:[],p_include:['decision_ledger']}));
+   await waitFor(()=>expect(screen.getByText('Saved selection')).toBeTruthy());
+   fireEvent.click(screen.getByRole('button',{name:'Credentials'}));
+   fireEvent.click(screen.getByRole('button',{name:'Capabilities & limits'}));
+   expect((await screen.findByRole('checkbox',{name:/decision governance/i}) as HTMLInputElement).checked).toBe(true);
   }finally{confirm.mockRestore();}
  });
 });
