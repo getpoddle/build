@@ -194,3 +194,7 @@ verify_jwt = false
 
 [functions.enterprise-api-authorizations]
 verify_jwt = false
+
+# Human review deliberately requires a signed-in app user, not an API key.
+[functions.enterprise-api-human-review]
+verify_jwt = true

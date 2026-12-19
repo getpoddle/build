@@ -14,7 +14,7 @@ const LABELS = {
  executive_summary:"Executive summary", blind_spots:"Blind spots", actions:"Recommended actions",
  consensus:"Areas of agreement", conflicts:"Conflicting perspectives", recommendation:"Recommendation",
  matches_current_inputs:"Matches captured inputs", matches_current_claim:"Matches current claim",
- required_approver_count:"Minimum independent approvers", supported_claim_count:"Claims with current support",
+ required_approver_count:"Minimum independent approvers", required_review_count:"Required human recommendations", eligible_designated_count:"Eligible designated reviewers", current_approval_count:"Current approval recommendations", rejection_count:"Rejections", escalation_count:"Escalations", recorded_review_count:"Recorded reviews", supported_claim_count:"Claims with current support",
  claim_count:"Recorded claims", applied_policy_count:"Applicable policies",
  amount_minor:"Amount (minor currency units)", authorization_status:"Authorization status", governance_preflight:"Governance preflight",
  execution_allowed:"Execution allowed", all_satisfied:"Recorded policy requirements satisfied",
@@ -63,6 +63,10 @@ export function authorizationState(payload) {
  if(payload?.execution_allowed===false) {
   if(payload.matches_current_inputs===false) return ["Historical inputs · new review required","warn"];
   if(payload.status==="denied"||payload.policy_binding?.gate_status==="denied") return ["Execution denied","bad"];
+  if(payload.human_review?.status==="rejected")return ["Execution blocked · human review rejected","bad"];
+  if(payload.human_review?.status==="stale"||payload.human_review?.matches_current_inputs===false)return ["Historical human review · new request required","warn"];
+  if(payload.human_review?.status==="escalation_required")return ["Execution blocked · escalation required","warn"];
+  if(payload.human_review?.status==="required_reviews_recorded")return ["Recommendations recorded · execution blocked","warn"];
   return ["Execution blocked · review required","warn"];
  }
  return ["Execution authorization not established","neutral"];
@@ -218,6 +222,14 @@ function authorization(parent,payload){
   fields(sec,b,["gate_status","binding_digest"]);
   if(list(b.blockers).length)values(card(sec,"Requirements to resolve"),b.blockers.map(x=>label(x?.code||"review_required")));
   detailsFields(sec,{binding_digest:b.binding_digest});
+ }
+ if(record(payload.human_review)){
+  const review=payload.human_review,sec=card(parent,"Human review");
+  const state={pending_review:"Awaiting designated reviewers",required_reviews_recorded:"Required recommendations recorded",escalation_required:"Escalation required",rejected:"Rejected by human review",denied:"Policy gate denied",stale:"Historical inputs",inactive_credential:"Credential inactive"}[review.status]||"Review status unavailable";
+  badge(sec,state,review.status==="rejected"||review.status==="denied"?"bad":"warn");
+  paragraph(sec,"Human recommendations are tied to the captured inputs. No execution permission has been granted.","dr-muted");
+  if(review.matches_current_inputs===false)paragraph(sec,"Captured inputs changed or are unavailable. A fresh request is required.","dr-warning");
+  fields(sec,review,["status","binding_digest","matches_current_inputs","execution_allowed","approval_status"]);
  }
  preflight(parent,payload.governance_preflight);
  detailsFields(parent,payload,["status","execution_allowed"]);

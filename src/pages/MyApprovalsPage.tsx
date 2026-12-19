@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import DecisionApprovalPanel from '../components/DecisionApprovalPanel';
 import ApprovalPanelErrorBoundary from '../components/ApprovalPanelErrorBoundary';
 import FeatureGuide from '../components/FeatureGuide';
+import AgentActionReviews from '../components/AgentActionReviews';
 
 interface LifecycleRow {
   workspace_id: string;
@@ -201,6 +202,8 @@ export default function MyApprovalsPage() {
         <p className="text-sm" style={{ color: 'var(--app-text-muted)' }}>Your approval inbox: reviews waiting on you, requests you submitted, and past decisions.</p>
         <div className="mt-2 max-w-2xl"><FeatureGuide guideId="approvals" /></div>
       </header>
+
+      <AgentActionReviews key={user.id} userId={user.id} />
 
       {loading && (
         <div className="flex justify-center py-12">

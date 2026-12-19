@@ -6212,7 +6212,7 @@
         ],
         "operationId": "read_agent_authorization_request",
         "summary": "Retrieve historical agent request",
-        "description": "Use the same registered agent credential and original request UUID. Scopes and current licence are revalidated; no quota reservation. Result never grants permission to execute. With view=policy, bind a snapshot of current policy, registered agent/action, decision inputs and claim attestations; submission reserves Evidence Verification in the same transaction. The policy_binding.gate_status is the stricter separate gate; no response authorizes execution. Recovery reports matches_current_inputs at read time; false requires a new evaluation.",
+        "description": "Use the same registered agent credential and original request UUID. Scopes and current licence are revalidated; no quota reservation. Result never grants permission to execute. With view=policy, bind a snapshot of current policy, registered agent/action, decision inputs and claim attestations; submission reserves Evidence Verification in the same transaction. The policy_binding.gate_status is the stricter separate gate; no response authorizes execution. Recovery reports matches_current_inputs at read time; false requires a new evaluation. When human review is enabled, policy-mode recovery includes an optional content-bound human review summary. Even all required recommendations do not grant execution.",
         "parameters": [
           {
             "name": "request_id",
@@ -6387,6 +6387,74 @@
                     "matches_current_inputs": {
                       "type": "boolean",
                       "description": "Policy mode only. Comparison against current input snapshot; not an execution-time authorization."
+                    },
+                    "human_review": {
+                      "type": "object",
+                      "description": "Optional on policy-mode GET when human review is enabled. Current recommendations and historical review counts; never an execution grant. No reviewer identity or rationale is returned.",
+                      "required": [
+                        "status",
+                        "binding_digest",
+                        "matches_current_inputs",
+                        "required_review_count",
+                        "eligible_designated_count",
+                        "current_approval_count",
+                        "rejection_count",
+                        "escalation_count",
+                        "recorded_review_count",
+                        "execution_allowed",
+                        "approval_status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending_review",
+                            "required_reviews_recorded",
+                            "escalation_required",
+                            "rejected",
+                            "denied",
+                            "stale",
+                            "inactive_credential"
+                          ]
+                        },
+                        "binding_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "matches_current_inputs": {
+                          "type": "boolean"
+                        },
+                        "required_review_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "eligible_designated_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "current_approval_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "rejection_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "escalation_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "recorded_review_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        },
+                        "approval_status": {
+                          "const": "not_granted"
+                        }
+                      }
                     }
                   },
                   "additionalProperties": true

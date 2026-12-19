@@ -87,3 +87,14 @@ test("renderer is present on every response path; errors clear views and raw pay
  for(const id of ["workflow-view","bundle-results","agent-reasons","review-results","outcome-results","result-view"])assert.ok(html.includes('id="'+id+'"'));
  assert.match(html,/response-preview\.html/);
 });
+test("human recommendations and escalation never change execution permission",()=>{
+ const el=root();
+ const payload={status:"review_required",execution_allowed:false,matches_current_inputs:true,policy_binding:{gate_status:"review_required"},human_review:{status:"required_reviews_recorded",execution_allowed:false,approval_status:"not_granted",matches_current_inputs:true,current_approval_count:2,required_review_count:2}};
+ renderResponse(el,payload);
+ assert.match(el.textContent,/Recommendations recorded · execution blocked/);
+ assert.match(el.textContent,/Current approval recommendations/);
+ assert.match(el.textContent,/No execution permission has been granted/);
+ assert.match(authorizationState({...payload,human_review:{...payload.human_review,status:"escalation_required"}})[0],/escalation required/i);
+ assert.match(authorizationState({...payload,human_review:{...payload.human_review,status:"rejected"}})[0],/rejected/i);
+ assert.match(authorizationState({...payload,human_review:{...payload.human_review,status:"stale",matches_current_inputs:false}})[0],/Historical human review/);
+});

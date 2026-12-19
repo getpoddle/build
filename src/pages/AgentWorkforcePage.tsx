@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
+import AgentActionReviews from '../components/AgentActionReviews';
 
 type Organization = { id: string; name: string };
 type Agent = { agent_id: string; agent_name: string; action_code: string; category: string; max_amount_minor: number; currency: string; authority_reference: string; expires_at: string; revoked_at: string | null };
@@ -31,6 +32,7 @@ export default function AgentWorkforcePage() {
     {orgs.isPending && user ? <p role="status">Loading organizations…</p> : orgs.isError ? <p role="alert">Could not load organizations. <button className="underline" onClick={() => void orgs.refetch()}>Retry</button></p> : !organizationId ? <section className="panel p-5"><p>Agent Workforce is available to organization owners and administrators.</p></section> : <>
       <label className="block text-sm max-w-md">Organization<select className="block w-full mt-1 border rounded-lg p-2" style={surface} value={organizationId} onChange={e => setSelected(e.target.value)}>{organizations.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
       <AgentRegistry key={user!.id + ':' + organizationId} userId={user!.id} organizationId={organizationId} />
+      <AgentActionReviews key={user!.id + ':review:' + organizationId} userId={user!.id} organizationId={organizationId} />
     </>}
   </main>;
 }

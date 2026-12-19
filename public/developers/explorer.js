@@ -1,4 +1,4 @@
-import {renderResponse,clearResponse} from "./decision-response.mjs?v=1";
+import {renderResponse,clearResponse} from "./decision-response.mjs?v=2";
 const el=id=>document.getElementById(id);
 const groups={"Decision lifecycle":["register decision","retrieve decision"],"AI Decision Intelligence":["war-room","quick-analysis","session"],"Decision Governance":["decision-ledger","decision-trail","decision-replay","decision-map"],"Accountability & Assurance":["decision-ownership","decision-assurance","decision-exposure","delegation-of-authority"],"Evidence Intelligence":["evidence-identification","evidence-verification"],"Outcome Intelligence":["outcome-intelligence"],"Pattern Intelligence":["pattern-intelligence"],"Enterprise Reporting":["governance-reporting"]};
 try{
