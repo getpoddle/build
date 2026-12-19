@@ -70,7 +70,7 @@ test("individual API outputs remain readable and unsupported evidence is not pro
  renderResponse(el,{status:"ok",data:[{decision_id:"d",decision_status:"draft"}],offset:0,limit:25},{route:"/v1/decision-ledger"});
  assert.match(el.textContent,/Draft/);assert.match(el.textContent,/Page offset 0/);
  renderResponse(el,{status:"review_required",execution_allowed:false,matches_current_inputs:false,policy_binding:{gate_status:"denied",blockers:[{code:"EVIDENCE_MISSING"}]}});
- assert.match(el.textContent,/new review required/);assert.match(el.textContent,/Evidence missing/i);
+ assert.match(el.textContent,/new review required/);assert.match(el.textContent,/restoring changed inputs does not revive/i);assert.match(el.textContent,/Evidence missing/i);
  renderResponse(el,{status:"ok",claim_id:"c",statement:"Claim",authorization_status:"not_evaluated",reviews:[{verdict:"supported",matches_current_claim:false}]});
  assert.match(el.textContent,/Historical claim/);assert.match(el.textContent,/do not establish independent source truth/);
  renderResponse(el,{status:"ok",reports:[{observation:"Reported result",review_status:"customer_reported_unverified"}]});

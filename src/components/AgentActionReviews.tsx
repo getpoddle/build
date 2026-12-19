@@ -108,7 +108,7 @@ function ReviewCard({ item, onChanged }: { item: Item; onChanged: () => void }) 
       <div><dt style={muted}>Current recommendations</dt><dd>{s.current_approval_count} of {s.required_review_count} required</dd></div>
       <div><dt style={muted}>Eligible designated reviewers</dt><dd>{s.eligible_designated_count}</dd></div>
       <div><dt style={muted}>Rejections / escalations</dt><dd>{s.rejection_count} / {s.escalation_count}</dd></div>
-      <div><dt style={muted}>Input status</dt><dd>{s.matches_current_inputs ? 'Matches captured inputs at retrieval' : 'Historical or unavailable'}</dd></div>
+      <div><dt style={muted}>Input status</dt><dd>{s.matches_current_inputs ? 'Matches captured inputs at retrieval' : 'Historical or unavailable — a fresh request is required'}</dd></div>
     </dl>
     <details className="text-sm" open>
       <summary className="font-medium cursor-pointer">Exact captured request</summary>

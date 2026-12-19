@@ -75,14 +75,14 @@ BEGIN
  IF public.enterprise_api_record_bound_human_review(u1,(r->>'authorization_id')::uuid,r->'policy_binding'->>'binding_digest','approve','Attempt deny override')->>'status' IS DISTINCT FROM 'blocked' THEN RAISE EXCEPTION 'Denied action approval'; END IF;
 END $$;
 RESET ROLE;
--- Membership change makes the receipt non-counting while preserving history.
+-- Membership change invalidates all recommendations for the binding; history remains.
 UPDATE public.organization_members SET role='admin' WHERE user_id='93000000-0000-4000-8000-000000000003';
 SET LOCAL ROLE service_role;
 DO $$
 DECLARE r jsonb;
 BEGIN
  r:=public.enterprise_api_read_bound_action_with_human_review(repeat('a',64),'95000000-0000-4000-8000-000000000001');
- IF r->'human_review'->>'current_approval_count' IS DISTINCT FROM '1' OR r->'human_review'->>'status' IS DISTINCT FROM 'pending_review' OR r->'human_review'->>'recorded_review_count' IS DISTINCT FROM '2' THEN RAISE EXCEPTION 'Membership change not detected: %',r; END IF;
+ IF r->'human_review'->>'current_approval_count' IS DISTINCT FROM '0' OR r->'human_review'->>'status' IS DISTINCT FROM 'stale' OR r->'human_review'->>'recorded_review_count' IS DISTINCT FROM '2' THEN RAISE EXCEPTION 'Membership change not detected: %',r; END IF;
 END $$;
 RESET ROLE;
 -- A materially edited policy makes every prior receipt historical.

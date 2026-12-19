@@ -1,4 +1,4 @@
--- P0 Phase 8 review candidate. Isolated CI only, after enterprise-evidence-reviews.review.sql.
+-- P0 Phase 8 + 10a review candidate. Isolated CI only, after enterprise-agent-input-revisions.review.sql.
 -- An immutable input binding is not an approval or execution permit. Keep public
 -- feature flag disabled until production-shaped Frankfurt validation.
 CREATE TABLE public.enterprise_api_action_policy_bindings (
@@ -18,7 +18,7 @@ GRANT SELECT,INSERT ON TABLE public.enterprise_api_action_policy_bindings TO ser
 CREATE FUNCTION public.enterprise_api_action_policy_inputs(p_authorization uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO '' AS $$
 DECLARE w public.workspaces%ROWTYPE; g public.enterprise_api_agent_grants%ROWTYPE; ar public.enterprise_api_action_requests%ROWTYPE;
- policies jsonb; claims jsonb; reviews jsonb; inputs jsonb; row_hashes jsonb; source_hashes jsonb:='{}'; preflight jsonb;
+ policies jsonb; claims jsonb; reviews jsonb; inputs jsonb; revisions jsonb; row_hashes jsonb; source_hashes jsonb:='{}'; preflight jsonb;
  c record; review_count int; claim_count int; supported_count int:=0; contradicted_count int:=0; inconclusive_count int:=0; has_support boolean; has_contradiction boolean; has_inconclusive boolean;
 BEGIN
  IF current_user<>'service_role' OR p_authorization IS NULL THEN RETURN NULL; END IF;
@@ -29,6 +29,8 @@ BEGIN
  SELECT ws.* INTO w FROM public.workspaces ws JOIN public.enterprise_accounts e ON e.id=g.account_id AND e.organization_id=ws.organization_id
  WHERE ws.id=ar.decision_id AND ws.source='api' AND ws.api_origin_account_id=g.account_id AND NOT coalesce(ws.is_encrypted,true);
  IF NOT FOUND THEN RETURN NULL; END IF;
+ revisions:=public.enterprise_api_input_revision_snapshot(w.id,w.organization_id,g.account_id,ar.id);
+ IF revisions IS NULL THEN RETURN NULL; END IF;
  SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.id),'[]'::jsonb) INTO policies FROM (
   SELECT * FROM public.decision_governance_policies WHERE organization_id=w.organization_id AND is_active ORDER BY id LIMIT 101
  ) p;
@@ -97,6 +99,7 @@ BEGIN
  preflight:=public.enterprise_api_governance_preflight(w.id);
  IF preflight IS NULL THEN RETURN NULL; END IF;
  RETURN jsonb_build_object('ruleset','agent_policy_binding_v1','authorization_id',ar.id,
+  'input_revisions',revisions,
   'decision_digest',encode(sha256(convert_to(to_jsonb(w)::text,'UTF8')),'hex'),
   'grant_digest',encode(sha256(convert_to(to_jsonb(g)::text,'UTF8')),'hex'),
   'action',ar.proposed_action,'policies',policies,'preflight',preflight-'evaluated_at',
@@ -160,7 +163,7 @@ END $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_request_bound_action(text,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_request_bound_action(text,uuid,uuid,jsonb) TO service_role;
 
--- Re-check current tenant, key, all scopes, policy content, decision inputs,
+-- Re-check current tenant, key, all scopes, monotonic revisions, policy content, decision inputs,
 -- and reviewer eligibility whenever recovering a bound authorization. A match
 -- is historical read-time observation, not an execution-time authorization.
 CREATE FUNCTION public.enterprise_api_read_bound_action(p_digest text,p_request uuid)

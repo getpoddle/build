@@ -11,6 +11,7 @@ on:
       - 'supabase/tests/**'
       - 'docs/enterprise-war-room-queue.review.sql'
       - 'docs/enterprise-evidence-reviews.review.sql'
+      - 'docs/enterprise-agent-input-revisions.review.sql'
       - 'docs/enterprise-agent-policy-binding.review.sql'
       - 'docs/enterprise-agent-human-review.review.sql'
       - 'docs/enterprise-agent-workforce.review.sql'
@@ -83,8 +84,11 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_agent_governance_behavior.sql
           psql -v ON_ERROR_STOP=1 -f docs/enterprise-evidence-reviews.review.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_evidence_reviews_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-agent-input-revisions.review.sql
           psql -v ON_ERROR_STOP=1 -f docs/enterprise-agent-policy-binding.review.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_agent_policy_binding_behavior.sql
 
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_customer_agent_workforce_behavior.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_bound_human_review_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_input_revision_behavior.sql
+          bash supabase/tests/enterprise_api_input_revision_concurrency.sh

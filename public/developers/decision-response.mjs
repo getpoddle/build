@@ -216,7 +216,7 @@ function authorization(parent,payload){
  if(record(payload.proposed_action))collections(card(parent,"Proposed action · reported"),payload.proposed_action);
  if(record(payload.policy_binding)){
   const b=payload.policy_binding,sec=card(parent,"Policy and evidence binding");
-  if(payload.matches_current_inputs===false)paragraph(sec,"Captured inputs changed or are unavailable. A new review is required.","dr-warning");
+  if(payload.matches_current_inputs===false)paragraph(sec,"Captured inputs changed or are unavailable. Submit a fresh request; restoring changed inputs does not revive the historical review.","dr-warning");
   else if(payload.matches_current_inputs===true)paragraph(sec,"Captured inputs match at retrieval time. This is not a runtime permit.","dr-muted");
   badge(sec,...recordedStatus(b.gate_status));
   fields(sec,b,["gate_status","binding_digest"]);
@@ -228,7 +228,7 @@ function authorization(parent,payload){
   const state={pending_review:"Awaiting designated reviewers",required_reviews_recorded:"Required recommendations recorded",escalation_required:"Escalation required",rejected:"Rejected by human review",denied:"Policy gate denied",stale:"Historical inputs",inactive_credential:"Credential inactive"}[review.status]||"Review status unavailable";
   badge(sec,state,review.status==="rejected"||review.status==="denied"?"bad":"warn");
   paragraph(sec,"Human recommendations are tied to the captured inputs. No execution permission has been granted.","dr-muted");
-  if(review.matches_current_inputs===false)paragraph(sec,"Captured inputs changed or are unavailable. A fresh request is required.","dr-warning");
+  if(review.matches_current_inputs===false)paragraph(sec,"Captured inputs changed or are unavailable. Restoring changed inputs does not revive this review; submit a fresh request.","dr-warning");
   fields(sec,review,["status","binding_digest","matches_current_inputs","execution_allowed","approval_status"]);
  }
  preflight(parent,payload.governance_preflight);
