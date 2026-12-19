@@ -11,6 +11,7 @@ on:
       - 'docs/enterprise-war-room-queue.review.sql'
       - 'docs/enterprise-evidence-reviews.review.sql'
       - 'docs/enterprise-agent-policy-binding.review.sql'
+      - 'docs/enterprise-agent-workforce.review.sql'
       - '.github/workflows/enterprise-api-validation.yml'
   workflow_dispatch:
 permissions:
@@ -82,3 +83,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_evidence_reviews_behavior.sql
           psql -v ON_ERROR_STOP=1 -f docs/enterprise-agent-policy-binding.review.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_agent_policy_binding_behavior.sql
+
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_customer_agent_workforce_behavior.sql
