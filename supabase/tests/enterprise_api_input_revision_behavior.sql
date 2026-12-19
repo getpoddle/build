@@ -91,7 +91,7 @@ RESET ROLE;
 UPDATE public.decision_governance_policies SET name=name WHERE organization_id='92000000-0000-4000-8000-000000000001';
 UPDATE public.enterprise_accounts SET legal_company_name='Changed foreign account' WHERE id='91000000-0000-4000-8000-000000000002';
 UPDATE public.organization_members SET role='admin' WHERE organization_id='92000000-0000-4000-8000-000000000002';
-UPDATE public.enterprise_api_products SET enabled=NOT enabled WHERE code='war_room';
+UPDATE public.enterprise_api_products SET display_name=display_name||' (unrelated test)' WHERE code='war_room';
 DO $$ BEGIN
  BEGIN
   UPDATE public.decision_governance_policies SET min_independent_approvers=4 WHERE organization_id='92000000-0000-4000-8000-000000000001';
@@ -179,8 +179,8 @@ SELECT public.test_revision_assert('96000000-0000-4000-8000-000000000008',true);
 RESET ROLE;
 
 -- Required global product runtime change and restore.
-UPDATE public.enterprise_api_products SET runtime_ready=false WHERE code='evidence_verification';
-UPDATE public.enterprise_api_products SET runtime_ready=true WHERE code='evidence_verification';
+UPDATE public.enterprise_api_products SET runtime_ready=false,enabled=false WHERE code='evidence_verification';
+UPDATE public.enterprise_api_products SET runtime_ready=true,enabled=true WHERE code='evidence_verification';
 SET LOCAL ROLE service_role;
 SELECT public.test_revision_assert('96000000-0000-4000-8000-000000000008',false,0,0);
 SELECT public.test_revision_request('96000000-0000-4000-8000-000000000009',decision_id) FROM public.enterprise_api_action_requests WHERE request_id='96000000-0000-4000-8000-000000000001';
