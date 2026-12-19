@@ -80,3 +80,17 @@ test("agent authorization requests preserve idempotency and use Frankfurt gatewa
  assert.equal((await gateway(request("/v1/authorizations",{method:"POST",headers:{authorization:auth,"content-type":"application/json"},body:"x".repeat(8193)}))).status,413);
  assert.equal((await gateway(request("/v1/authorizations"))).status,401);
 });
+
+test("evidence review routes are authenticated, bounded, and Frankfurt-only",async()=>{
+ const gateway=makeGateway(async(url,init)=>{
+  assert.equal(url,"https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/enterprise-api-evidence-verification?decision_id=test&claim_id=test");
+  assert.equal(init.headers.get("authorization"),auth);
+  if(init.method==="POST")assert.equal(init.headers.get("idempotency-key"),"review-id");
+  return new Response('{"status":"recorded","authorization_status":"not_evaluated"}',{status:201,headers:{"content-type":"application/json"}});
+ });
+ const path="/v1/evidence-verification?decision_id=test&claim_id=test";
+ assert.equal((await gateway(request(path,{headers:{authorization:auth}}))).status,201);
+ assert.equal((await gateway(request(path,{method:"POST",headers:{authorization:auth,"content-type":"application/json","idempotency-key":"review-id"},body:"{}"}))).status,201);
+ assert.equal((await gateway(request(path,{method:"POST",headers:{authorization:auth,"content-type":"application/json"},body:"x".repeat(8193)}))).status,413);
+ assert.equal((await gateway(request(path))).status,401);
+});

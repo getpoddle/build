@@ -2704,6 +2704,105 @@
                           }
                         }
                       }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "claim_id",
+                        "statement",
+                        "claim_digest",
+                        "reviews",
+                        "authorization_status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "claim_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "statement": {
+                          "type": "string"
+                        },
+                        "source_reference": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "claim_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "reviews": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "review_id",
+                              "reviewer_id",
+                              "verdict",
+                              "source_reference",
+                              "rationale",
+                              "claim_digest",
+                              "reviewed_at",
+                              "matches_current_claim"
+                            ],
+                            "properties": {
+                              "review_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "reviewer_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "verdict": {
+                                "type": "string",
+                                "enum": [
+                                  "supported",
+                                  "contradicted",
+                                  "inconclusive"
+                                ]
+                              },
+                              "source_reference": {
+                                "type": "string"
+                              },
+                              "rationale": {
+                                "type": "string"
+                              },
+                              "claim_digest": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "reviewed_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "matches_current_claim": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        },
+                        "review_limit": {
+                          "const": 20
+                        },
+                        "authorization_status": {
+                          "const": "not_evaluated"
+                        },
+                        "independence": {
+                          "const": "separate_registered_credential_only"
+                        }
+                      }
                     }
                   ]
                 }
@@ -2851,8 +2950,274 @@
               "maximum": 100,
               "default": 100
             }
+          },
+          {
+            "name": "claim_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "With decision_id, retrieve content-bound evidence reviews and current claim digest. Requires the evidence review feature to be enabled; review entries are attestations only."
           }
         ]
+      },
+      "post": {
+        "operationId": "record_evidence_review",
+        "summary": "Record a separately credentialed evidence review",
+        "description": "Requires a dedicated reviewer credential with evidence_verification only, an active contract, and the current claim digest from GET. A supported verdict is not independent proof of source truth or execution authorization.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "decision_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "claim_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "claim_digest",
+                  "verdict",
+                  "source_reference",
+                  "rationale"
+                ],
+                "properties": {
+                  "claim_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "verdict": {
+                    "type": "string",
+                    "enum": [
+                      "supported",
+                      "contradicted",
+                      "inconclusive"
+                    ]
+                  },
+                  "source_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "rationale": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Content-bound attestation recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "review_id",
+                    "reviewer_id",
+                    "request_id",
+                    "decision_id",
+                    "claim_id",
+                    "claim_digest",
+                    "verdict",
+                    "authorization_status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "recorded"
+                    },
+                    "review_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "reviewer_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "claim_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "claim_digest": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "verdict": {
+                      "type": "string",
+                      "enum": [
+                        "supported",
+                        "contradicted",
+                        "inconclusive"
+                      ]
+                    },
+                    "authorization_status": {
+                      "const": "not_evaluated"
+                    },
+                    "independence": {
+                      "const": "separate_registered_credential_only"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable record or route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate request or claim changed; retrieve current claim before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or quota limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Invalid upstream response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/outcome-intelligence": {

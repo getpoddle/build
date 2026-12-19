@@ -9,6 +9,7 @@ on:
       - 'supabase/config.toml'
       - 'supabase/tests/**'
       - 'docs/enterprise-war-room-queue.review.sql'
+      - 'docs/enterprise-evidence-reviews.review.sql'
       - '.github/workflows/enterprise-api-validation.yml'
   workflow_dispatch:
 permissions:
@@ -76,3 +77,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_governance_workflow_behavior.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_customer_reporting_behavior.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_agent_governance_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-evidence-reviews.review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_evidence_reviews_behavior.sql
