@@ -26,9 +26,14 @@ BEGIN
   PERFORM public.enterprise_api_issue_evidence_reviewer(a,repeat('c',64),now()+interval '12 hours','Reviewer','Delegation DOC-1');
   RAISE EXCEPTION 'Non-admin issued reviewer';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM public.enterprise_api_admin_evidence_reviewers(a);
+  RAISE EXCEPTION 'Non-admin listed reviewers';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true);
  r:=public.enterprise_api_issue_evidence_reviewer(a,repeat('c',64),now()+interval '12 hours','Reviewer','Delegation DOC-1');
  IF r->>'mode' IS DISTINCT FROM 'evidence_review' OR r->>'reviewer_id' IS NULL THEN RAISE EXCEPTION 'Reviewer issuance failed'; END IF;
+ IF jsonb_array_length(public.enterprise_api_admin_evidence_reviewers(a))<>1 OR public.enterprise_api_admin_evidence_reviewers(a)->0->>'reviewer_id' IS DISTINCT FROM r->>'reviewer_id' THEN RAISE EXCEPTION 'Reviewer listing failed'; END IF;
 END $$;
 RESET ROLE;
 SET LOCAL ROLE service_role;

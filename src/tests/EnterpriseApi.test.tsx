@@ -13,10 +13,11 @@ vi.mock('../components/admin/EnterpriseApiCommercial',()=>({default:()=>null}));
 afterEach(()=>{cleanup();vi.clearAllMocks();});
 function setup(withContract=false,withAgent=false){
  const accounts=[{id:'a',legal_company_name:'Internal A',status:'active',organization_id:'org-a'},{id:'b',legal_company_name:'Internal B',status:'paused',organization_id:'org-b'}];
- const products=[{code:'decision_ledger',display_name:'Decision Ledger',family:'governance',enabled:true,runtime_ready:true},...(withAgent?[{code:'decision_assurance',display_name:'Decision Assurance',family:'governance',enabled:true,runtime_ready:true},{code:'delegation_of_authority',display_name:'Delegation of Authority',family:'governance',enabled:true,runtime_ready:true},{code:'war_room',display_name:'War Room',family:'decision_intelligence',enabled:true,runtime_ready:true}]:[])];
+ const products=[{code:'decision_ledger',display_name:'Decision Ledger',family:'governance',enabled:true,runtime_ready:true},...(withAgent?[{code:'decision_assurance',display_name:'Decision Assurance',family:'governance',enabled:true,runtime_ready:true},{code:'delegation_of_authority',display_name:'Delegation of Authority',family:'governance',enabled:true,runtime_ready:true},{code:'war_room',display_name:'War Room',family:'decision_intelligence',enabled:true,runtime_ready:true},{code:'evidence_verification',display_name:'Evidence Verification',family:'governance',enabled:true,runtime_ready:true}]:[])];
  let entitlements:Record<string,unknown>[]=withAgent?products.map(p=>({account_id:'a',contract_id:'c',product_code:p.code,enabled:true,monthly_limit:10,requests_per_minute:10,valid_from:'2026-01-01T00:00:00Z',valid_until:'2027-01-01T00:00:00Z'})):[];
  mocks.functions.invoke.mockResolvedValue({data:{credential:'synthetic-test-secret',agent_id:'agent-fixture'},error:null});
  mocks.rpc.mockImplementation(async (name:string,args?:any)=>{
+  if(name==='enterprise_api_admin_evidence_reviewers')return {data:[],error:null};
   if(name==='enterprise_api_admin_agent_grants')return {data:[],error:null};
   if(name==='enterprise_api_admin_suites')return {data:[{suite_code:'decision_governance',product_code:'decision_ledger'}],error:null};
   if(name==='enterprise_api_admin_allocate_public_suites'){entitlements=args.p_include.map((product_code:string)=>({account_id:'a',contract_id:'c',product_code,enabled:true,monthly_limit:args.p_limit,requests_per_minute:args.p_rate,valid_from:args.p_from,valid_until:args.p_until}));return {data:{status:'ok'},error:null};}
@@ -80,4 +81,24 @@ it('provisions an explicitly constrained agent using least privilege by default'
  const body=mocks.functions.invoke.mock.calls[0][1].body;
  expect(body.products).toHaveLength(3);
  expect(await screen.findByText(/Dedicated agent ID: agent-fixture/)).toBeTruthy();
+});
+
+it('issues a separate evidence-only reviewer credential without extra scopes',async()=>{
+ setup(true,true);
+ mocks.functions.invoke.mockResolvedValue({data:{credential:'synthetic-review-secret',reviewer_id:'reviewer-fixture'},error:null});
+ fireEvent.click(await screen.findByRole('button',{name:'Customer access'}));
+ fireEvent.change(screen.getByLabelText('Customer'),{target:{value:'a'}});
+ fireEvent.click(screen.getByRole('button',{name:'Credentials'}));
+ await waitFor(()=>expect((screen.getByRole('option',{name:'Dedicated evidence reviewer'}) as HTMLOptionElement).disabled).toBe(false));
+ fireEvent.change(screen.getByLabelText('Credential type'),{target:{value:'reviewer'}});
+ expect((screen.getByRole('checkbox',{name:'Evidence Verification'}) as HTMLInputElement).checked).toBe(true);
+ expect((screen.getByRole('checkbox',{name:'Decision Ledger'}) as HTMLInputElement).checked).toBe(false);
+ expect((screen.getByRole('checkbox',{name:'Decision Ledger'}) as HTMLInputElement).disabled).toBe(true);
+ fireEvent.change(screen.getByLabelText('Reviewer name'),{target:{value:'Independent evidence reviewer'}});
+ fireEvent.change(screen.getByLabelText('Reviewer authority reference'),{target:{value:'DOC-2'}});
+ fireEvent.change(screen.getByLabelText('Credential duration'),{target:{value:'test'}});
+ await waitFor(()=>expect((screen.getByRole('button',{name:'Generate API key (test)'}) as HTMLButtonElement).disabled).toBe(false));
+ fireEvent.click(screen.getByRole('button',{name:'Generate API key (test)'}));
+ await waitFor(()=>expect(mocks.functions.invoke).toHaveBeenCalledWith('enterprise-api-admin-credential',expect.objectContaining({body:expect.objectContaining({account_id:'a',products:['evidence_verification'],reviewer:{name:'Independent evidence reviewer',authority_reference:'DOC-2'}})})));
+ expect(await screen.findByText(/Dedicated reviewer ID: reviewer-fixture/)).toBeTruthy();
 });

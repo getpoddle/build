@@ -13,6 +13,6 @@ The SQL in `docs/enterprise-evidence-reviews.review.sql` is a review candidate (
 5. The canonical Decision Trail gets a review event, with registered credential and reviewer identity; the original claim status and decision lifecycle do not change.
 
 ## Release gates still outstanding
-- Admin UI reviewer issuance/list/revocation experience and commercial developer portal review workflow.
+- Reviewer provisioning and listing in Super Admin and the developer portal claim/review form are included as source candidates. Confirm restricted test credential use and production-shaped runtime UI behavior.
 - Independent source verification adapters or trusted human attestation and proof of role independence beyond separate keys; version-binding policy evaluator, conflict handling and expiry; binding approvals; execution permits and revocation.
 - Isolated Frankfurt migration history, actual grants/RLS and trigger behavior, source and claim changes, suspended/revoked credential, app behavior, and live integration. Do not deploy from this candidate or enable the feature before these checks. No change to PoddleUS.

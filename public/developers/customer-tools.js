@@ -81,3 +81,42 @@ async function agentAction(write){
 el("agent-action-form").addEventListener("submit",e=>{e.preventDefault();void agentAction(true);});
 el("agent-recover").addEventListener("click",()=>void agentAction(false));
 el("agent-submit").disabled=el("agent-recover").disabled=false;
+
+let reviewSnapshot=null;
+const invalidateReview=()=>{reviewSnapshot=null;el("review-fields").disabled=true;el("review-submit").disabled=true;el("review-statement").textContent="";el("review-original-source").textContent="";el("review-results").replaceChildren();el("review-json").textContent="";el("review-status").textContent="Load the claim before recording an assessment.";};
+for(const id of ["review-decision","review-claim"])el(id).addEventListener("input",invalidateReview);
+async function evidenceReview(write){
+ const loadButton=el("review-load"),submit=el("review-submit"),fields=el("review-fields");if(loadButton.disabled)return;
+ const did=el("review-decision").value.trim().toLowerCase(),cid=el("review-claim").value.trim().toLowerCase(),key=el("review-key").value.trim();
+ if(!uuid.test(did)||!uuid.test(cid)||!key||!el("review-consent").checked){el("review-status").textContent="Enter a valid decision and claim ID, a restricted test credential, and authorize usage.";return;}
+ if(write&&(!reviewSnapshot||reviewSnapshot.decision_id!==did||reviewSnapshot.claim_id!==cid||!/^[0-9a-f]{64}$/.test(reviewSnapshot.claim_digest))){invalidateReview();return;}
+ const source=el("review-source").value.trim(),rationale=el("review-rationale").value.trim();
+ if(write&&(!source||!rationale)){el("review-status").textContent="Enter the checked source and your rationale.";return;}
+ const path="/v1/evidence-verification?decision_id="+encodeURIComponent(did)+"&claim_id="+encodeURIComponent(cid);
+ const reqId=write?crypto.randomUUID():null;
+ el("review-key").value="";loadButton.disabled=submit.disabled=fields.disabled=true;el("review-decision").disabled=el("review-claim").disabled=true;el("review-json").textContent="";
+ if(!write){reviewSnapshot=null;el("review-statement").textContent="";el("review-original-source").textContent="";el("review-results").replaceChildren();}
+ el("review-status").textContent=write?"Recording request "+reqId:"Loading claim…";
+ try{
+  const data=await (write?api(path,key,{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":reqId},body:JSON.stringify({claim_digest:reviewSnapshot.claim_digest,verdict:el("review-verdict").value,source_reference:source,rationale})}):api(path,key));
+  if(data.decision_id!==did||data.claim_id!==cid||data.authorization_status!=="not_evaluated")throw Error("Unexpected review response");
+  el("review-json").textContent=JSON.stringify(data,null,2);
+  if(write){
+   if(data.status!=="recorded")throw Error("Unexpected review status");
+   reviewSnapshot=null;el("review-status").textContent="Assessment recorded. Review ID: "+data.review_id+". Reload to view history.";
+   el("review-source").value=el("review-rationale").value="";
+  }else{
+   if(data.status!=="ok"||!/^[0-9a-f]{64}$/.test(data.claim_digest))throw Error("Unexpected claim snapshot");
+   reviewSnapshot={decision_id:did,claim_id:cid,claim_digest:data.claim_digest};
+   el("review-statement").textContent=data.statement||"";
+   el("review-original-source").textContent="Claim source reference: "+(data.source_reference||"Not recorded");
+   for(const review of data.reviews||[])line(el("review-results"),review.verdict+" · "+(review.matches_current_claim?"Current claim":"Historical claim"),review.rationale+" · Source: "+review.source_reference);
+   el("review-status").textContent="Claim loaded. Check the source independently, then re-enter your reviewer credential to submit.";
+  }
+ }catch(err){
+  reviewSnapshot=null;el("review-status").textContent=err.message+(write?" — retain request ID "+reqId+"; reload reviews before resubmitting.":"");
+ }finally{loadButton.disabled=false;fields.disabled=submit.disabled=!reviewSnapshot;el("review-decision").disabled=el("review-claim").disabled=false;el("review-consent").checked=false;}
+}
+el("review-load").addEventListener("click",()=>void evidenceReview(false));
+el("review-form").addEventListener("submit",e=>{e.preventDefault();void evidenceReview(true);});
+el("review-load").disabled=false;

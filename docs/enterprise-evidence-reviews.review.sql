@@ -129,3 +129,15 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_record_evidence_review(text,uuid,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_record_evidence_review(text,uuid,uuid,uuid,jsonb) TO service_role;
+
+-- Super-admin list for credential management; never exposes digests or secrets.
+CREATE FUNCTION public.enterprise_api_admin_evidence_reviewers(p_account uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
+DECLARE actor uuid:=auth.uid(); r jsonb;
+BEGIN
+ IF actor IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=actor) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;
+ SELECT coalesce(jsonb_agg(jsonb_build_object('reviewer_id',id,'key_id',key_id,'reviewer_name',reviewer_name,'authority_reference',authority_reference) ORDER BY created_at DESC),'[]'::jsonb) INTO r FROM public.enterprise_api_evidence_reviewers WHERE account_id=p_account;
+ RETURN r;
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_admin_evidence_reviewers(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_admin_evidence_reviewers(uuid) TO authenticated;
