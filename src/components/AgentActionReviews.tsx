@@ -29,7 +29,7 @@ const descriptions: Record<string, string> = {
 const labels: Record<Verdict, string> = { approve: 'Recommend approval', reject: 'Reject action', escalate: 'Escalate for resolution' };
 const muted = { color: 'var(--app-text-secondary)' };
 const field = { background: 'var(--app-surface)', borderColor: 'var(--app-border)', color: 'var(--app-text-primary)' };
-const readable = (s: string) => s.replaceAll('_', ' ').toLowerCase();
+const readable = (s: string) => s.replace(/_/g, ' ').toLowerCase();
 function isItem(value: unknown): value is Item {
   if (!value || typeof value !== 'object') return false;
   const r = value as Item;
