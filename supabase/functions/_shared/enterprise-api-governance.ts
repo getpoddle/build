@@ -2,8 +2,7 @@ import { runtimeOverrideAllows } from "./enterprise-api-release.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 const headers = {"Content-Type":"application/json","Cache-Control":"no-store"};
 const reply = (status:number,body:unknown) => new Response(JSON.stringify(body),{status,headers});
-export function serveGovernance(product: string) {
-Deno.serve(async req => {
+export async function handleGovernance(product:string,req:Request) {
   if(req.method !== "GET") return reply(405,{error:"method_not_allowed"});
   const token = req.headers.get("authorization")?.match(/^Bearer (pdl_live_[0-9a-f]{64})$/)?.[1];
   if(!token) return reply(401,{error:"unauthorized"});
@@ -28,6 +27,5 @@ Deno.serve(async req => {
     if(data.status!=="ok") return reply(503,{error:"unavailable"});
     return reply(200,data);
   } catch { return reply(503,{error:"unavailable"}); }
-});
-
 }
+export function serveGovernance(product:string){Deno.serve(req=>handleGovernance(product,req));}

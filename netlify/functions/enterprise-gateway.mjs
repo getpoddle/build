@@ -1,4 +1,6 @@
 const routes = Object.freeze({
+  "decisions": "GET, POST",
+  "authorizations": "GET, POST",
   "war-room": "POST",
   "quick-analysis": "POST",
   "decision-trail": "GET",
@@ -10,8 +12,9 @@ const routes = Object.freeze({
   "decision-exposure": "GET",
   "delegation-of-authority": "GET",
   "evidence-identification": "GET",
-  "evidence-verification": "GET",
-  "outcome-intelligence": "GET",
+  "evidence-verification": "GET, POST",
+  "outcome-intelligence": "GET, POST",
+  "access": "GET",
   "pattern-intelligence": "GET",
   "governance-reporting": "GET",
   "session": "GET"
@@ -25,7 +28,7 @@ export function makeGateway(fetcher = fetch) {
   const match = /^\/v1\/([a-z-]+)$/.exec(url.pathname);
   const route = match?.[1];
   if (!route || !Object.hasOwn(routes,route)) return json(404,"not_found",id);
-  if (request.method !== routes[route]) return json(405,"method_not_allowed",id,{allow:routes[route]});
+  if (!routes[route].split(", ").includes(request.method)) return json(405,"method_not_allowed",id,{allow:routes[route]});
   const auth = request.headers.get("authorization");
   if (!auth || !/^Bearer pdl_live_[0-9a-f]{64}$/.test(auth)) return json(401,"unauthorized",id);
   const headers = new Headers({authorization:auth,accept:"application/json","x-request-id":id});
@@ -35,7 +38,7 @@ export function makeGateway(fetcher = fetch) {
   try {
    if(request.method==="POST") {
     if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||"")) return json(415,"unsupported_media_type",id);
-    const limit=route==="quick-analysis"?32768:65536;
+    const limit=route==="authorizations"||route==="evidence-verification"?8192:route==="quick-analysis"||route==="outcome-intelligence"?32768:65536;
     const reader=request.body?.getReader();
     if(!reader) return json(400,"invalid_input",id);
     const chunks=[];let size=0;

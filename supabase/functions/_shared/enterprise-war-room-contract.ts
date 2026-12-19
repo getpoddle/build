@@ -1,11 +1,12 @@
-export type WarRoomInput={question:string;context?:string};
+export type WarRoomInput={question:string;context?:string;decision_id?:string};
 export function parseWarRoomInput(value:unknown):WarRoomInput {
  if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Invalid input");
  const v=value as Record<string,unknown>;
- if(Object.keys(v).some(k=>k!=="question"&&k!=="context"))throw new Error("Unknown field");
+ if(Object.keys(v).some(k=>k!=="question"&&k!=="context"&&k!=="decision_id"))throw new Error("Unknown field");
  if(typeof v.question!=="string"||!v.question.trim()||v.question.length>4000)throw new Error("Invalid question");
  if(v.context!==undefined&&(typeof v.context!=="string"||v.context.length>12000))throw new Error("Invalid context");
- return {question:v.question.trim(),context:typeof v.context==="string"?v.context.trim():undefined};
+ if(v.decision_id!==undefined&&(typeof v.decision_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v.decision_id)))throw new Error("Invalid decision ID");
+ return {question:v.question.trim(),context:typeof v.context==="string"?v.context.trim():undefined,...(typeof v.decision_id==="string"?{decision_id:v.decision_id.toLowerCase()}:{})};
 }
 
 export function parseWarRoomSynthesis(content:unknown){
