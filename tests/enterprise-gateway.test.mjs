@@ -94,3 +94,16 @@ test("evidence review routes are authenticated, bounded, and Frankfurt-only",asy
  assert.equal((await gateway(request(path,{method:"POST",headers:{authorization:auth,"content-type":"application/json"},body:"x".repeat(8193)}))).status,413);
  assert.equal((await gateway(request(path))).status,401);
 });
+
+test("opt-in policy bindings keep the authenticated Frankfurt route and recovery query",async()=>{
+ const gateway=makeGateway(async(url,init)=>{
+  const tail=init.method==="POST"?"?view=policy":"?view=policy&request_id=test";
+  assert.equal(url,"https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/enterprise-api-authorizations"+tail);
+  assert.equal(init.headers.get("authorization"),auth);
+  if(init.method==="POST")assert.equal(init.headers.get("idempotency-key"),"binding");
+  return new Response('{"status":"review_required","execution_allowed":false,"policy_binding":{"execution_allowed":false}}',{headers:{"content-type":"application/json"}});
+ });
+ assert.equal((await gateway(request("/v1/authorizations?view=policy",{method:"POST",headers:{authorization:auth,"content-type":"application/json","idempotency-key":"binding"},body:"{}"}))).status,200);
+ assert.equal((await gateway(request("/v1/authorizations?view=policy&request_id=test",{headers:{authorization:auth}}))).status,200);
+ assert.equal((await gateway(request("/v1/authorizations?view=policy"))).status,401);
+});

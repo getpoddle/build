@@ -5787,7 +5787,7 @@
         ],
         "operationId": "request_agent_authorization",
         "summary": "Record an agent action request for governance review",
-        "description": "Dedicated agent credential provisioned by a platform admin; requires Decision Ledger, Decision Assurance and Delegation of Authority. Scope and organization constraints are checked. Metered once in each of Assurance and Delegation, atomically. No current authorization or execution permit is issued. HTTP 201 only means the request was recorded. No independent confirmation of the external action digest, action details, currency or amount. Never execute on the basis of this response. Use a fresh UUID for each request and recover ambiguously submitted requests with GET.",
+        "description": "Dedicated agent credential provisioned by a platform admin; requires Decision Ledger, Decision Assurance and Delegation of Authority. Scope and organization constraints are checked. Metered once in each of Assurance and Delegation, atomically. No current authorization or execution permit is issued. HTTP 201 only means the request was recorded. No independent confirmation of the external action digest, action details, currency or amount. Never execute on the basis of this response. Use a fresh UUID for each request and recover ambiguously submitted requests with GET. With view=policy, bind a snapshot of current policy, registered agent/action, decision inputs and claim attestations; submission reserves Evidence Verification in the same transaction. The policy_binding.gate_status is the stricter separate gate; no response authorizes execution. Recovery reports matches_current_inputs at read time; false requires a new evaluation.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -5797,6 +5797,18 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "policy"
+              ]
+            },
+            "description": "Opt in to the policy binding workflow. Requires additionally entitled Evidence Verification scope and feature flags. Use the same mode for recovery."
           }
         ],
         "requestBody": {
@@ -5913,6 +5925,92 @@
                     "evaluated_at": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "policy_binding": {
+                      "type": "object",
+                      "required": [
+                        "ruleset",
+                        "binding_digest",
+                        "captured_at",
+                        "gate_status",
+                        "policy_count",
+                        "applied_policy_count",
+                        "required_approver_count",
+                        "claim_count",
+                        "supported_claim_count",
+                        "contradicted_claim_count",
+                        "inconclusive_claim_count",
+                        "blockers",
+                        "execution_allowed"
+                      ],
+                      "properties": {
+                        "ruleset": {
+                          "const": "agent_policy_binding_v1"
+                        },
+                        "binding_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "captured_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "gate_status": {
+                          "enum": [
+                            "denied",
+                            "review_required"
+                          ]
+                        },
+                        "policy_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "applied_policy_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "required_approver_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "supported_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "contradicted_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "inconclusive_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "blockers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "code"
+                            ],
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        }
+                      }
+                    },
+                    "matches_current_inputs": {
+                      "type": "boolean",
+                      "description": "Policy mode only. Comparison against current input snapshot; not an execution-time authorization."
                     }
                   },
                   "additionalProperties": true
@@ -6109,7 +6207,7 @@
         ],
         "operationId": "read_agent_authorization_request",
         "summary": "Retrieve historical agent request",
-        "description": "Use the same registered agent credential and original request UUID. Scopes and current licence are revalidated; no quota reservation. Result never grants permission to execute.",
+        "description": "Use the same registered agent credential and original request UUID. Scopes and current licence are revalidated; no quota reservation. Result never grants permission to execute. With view=policy, bind a snapshot of current policy, registered agent/action, decision inputs and claim attestations; submission reserves Evidence Verification in the same transaction. The policy_binding.gate_status is the stricter separate gate; no response authorizes execution. Recovery reports matches_current_inputs at read time; false requires a new evaluation.",
         "parameters": [
           {
             "name": "request_id",
@@ -6119,6 +6217,18 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "policy"
+              ]
+            },
+            "description": "Opt in to the policy binding workflow. Requires additionally entitled Evidence Verification scope and feature flags. Use the same mode for recovery."
           }
         ],
         "responses": {
@@ -6186,6 +6296,92 @@
                     "evaluated_at": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "policy_binding": {
+                      "type": "object",
+                      "required": [
+                        "ruleset",
+                        "binding_digest",
+                        "captured_at",
+                        "gate_status",
+                        "policy_count",
+                        "applied_policy_count",
+                        "required_approver_count",
+                        "claim_count",
+                        "supported_claim_count",
+                        "contradicted_claim_count",
+                        "inconclusive_claim_count",
+                        "blockers",
+                        "execution_allowed"
+                      ],
+                      "properties": {
+                        "ruleset": {
+                          "const": "agent_policy_binding_v1"
+                        },
+                        "binding_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "captured_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "gate_status": {
+                          "enum": [
+                            "denied",
+                            "review_required"
+                          ]
+                        },
+                        "policy_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "applied_policy_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "required_approver_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "supported_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "contradicted_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "inconclusive_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "blockers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "code"
+                            ],
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        }
+                      }
+                    },
+                    "matches_current_inputs": {
+                      "type": "boolean",
+                      "description": "Policy mode only. Comparison against current input snapshot; not an execution-time authorization."
                     }
                   },
                   "additionalProperties": true

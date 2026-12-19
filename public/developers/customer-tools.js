@@ -64,20 +64,28 @@ async function agentAction(write){
  const submit=el("agent-submit"),recover=el("agent-recover");if(submit.disabled||recover.disabled)return;
  const key=el("agent-key").value.trim();
  if(!key||!el("agent-consent").checked){el("agent-status").textContent="Enter a restricted agent credential and authorize the request.";return;}
+ const bound=el("agent-policy-mode").value==="policy";
  const id=write?crypto.randomUUID():el("agent-request-id").value.trim();
  if(!uuid.test(id)){el("agent-status").textContent="Enter a valid request ID.";return;}
  const payload={decision_id:el("agent-decision").value.trim(),action_code:el("agent-action").value.trim(),amount_minor:Number(el("agent-amount").value),currency:el("agent-currency").value.trim().toUpperCase(),external_reference:el("agent-reference").value.trim(),action_digest:el("agent-digest").value.trim().toLowerCase()};
  if(write&&(!uuid.test(payload.decision_id)||!/^[a-z][a-z0-9_.-]{2,79}$/.test(payload.action_code)||!el("agent-amount").value||!Number.isSafeInteger(payload.amount_minor)||payload.amount_minor<0||payload.amount_minor>1e12||!/^[A-Z]{3}$/.test(payload.currency)||!payload.external_reference||!/^[0-9a-f]{64}$/.test(payload.action_digest))){el("agent-status").textContent="Enter valid action details and a payload digest.";return;}
  el("agent-request-id").value=id;el("agent-key").value="";submit.disabled=recover.disabled=true;el("agent-json").textContent="";el("agent-reasons").replaceChildren();el("agent-status").textContent="Checking request…";
  try{
-  const data=await (write?api("/v1/authorizations",key,{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":id},body:JSON.stringify(payload)}):api("/v1/authorizations?request_id="+encodeURIComponent(id),key));
+  const data=await (write?api("/v1/authorizations"+(bound?"?view=policy":""),key,{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":id},body:JSON.stringify(payload)}):api("/v1/authorizations?request_id="+encodeURIComponent(id)+(bound?"&view=policy":""),key));
   if(data.execution_allowed!==false||!["denied","review_required"].includes(data.status))throw Error("Unexpected response; execution remains blocked.");
-  el("agent-status").textContent=data.status==="denied"?"Denied — outside registered constraints.":"Independent approval required — no execution permission.";
+  if(bound){
+   if(!data.policy_binding||data.policy_binding.execution_allowed!==false||typeof data.matches_current_inputs!=="boolean")throw Error("Unexpected policy binding response; execution remains blocked.");
+   const b=data.policy_binding;
+   el("agent-status").textContent=!data.matches_current_inputs?"Historical policy binding; inputs changed or are unavailable — submit a new request before further review.":b.gate_status==="denied"?"Policy gate denied — no execution permission.":"Policy inputs bound — further review required; no execution permission.";
+   line(el("agent-reasons"),"Bound policy inputs",String(b.applied_policy_count)+" applicable policies · "+String(b.supported_claim_count)+" / "+String(b.claim_count)+" claims with current support · "+String(b.required_approver_count)+" minimum independent approvers");
+   for(const blocker of b.blockers||[])line(el("agent-reasons"),String(blocker.code).replaceAll("_"," "),"");
+  }else el("agent-status").textContent=data.status==="denied"?"Denied — outside registered constraints.":"Independent approval required — no execution permission.";
   for(const reason of data.reason_codes||[])line(el("agent-reasons"),String(reason).replaceAll("_"," "),"");
   el("agent-json").textContent=JSON.stringify(data,null,2);
  }catch(err){el("agent-status").textContent=err.message+" — execution blocked. Retain request ID "+id+" to recover the result.";}
  finally{submit.disabled=recover.disabled=false;el("agent-consent").checked=false;}
 }
+el("agent-policy-mode").addEventListener("change",()=>{el("agent-policy-help").textContent=el("agent-policy-mode").value==="policy"?"Also requires Evidence Verification. Binds existing policy/evidence inputs; recovery checks for changes. Uses Assurance, Delegation and Evidence Verification on submission.":"Requires Decision Ledger, Decision Assurance and Delegation of Authority.";});
 el("agent-action-form").addEventListener("submit",e=>{e.preventDefault();void agentAction(true);});
 el("agent-recover").addEventListener("click",()=>void agentAction(false));
 el("agent-submit").disabled=el("agent-recover").disabled=false;
