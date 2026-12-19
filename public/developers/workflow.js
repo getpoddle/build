@@ -1,3 +1,4 @@
+import {renderResponse,clearResponse} from "./decision-response.mjs?v=1";
 import {runDecisionWorkflow,getUnifiedDecisionRecord} from "./workflow-client.mjs";
 const el=id=>document.getElementById("workflow-"+id);
 let controller=null,activeDecision=null;
@@ -10,16 +11,7 @@ function update(data){
  el("status").textContent=data.status==="completed"?"Analysis completed.":data.status==="failed"?"Analysis failed. No automatic retry.":"Analysis in progress…";
  const g=data.governance_preflight;
  el("governance").textContent=g?({review_required:"Review required",no_applicable_policy:"No applicable policy — authorization not evaluated",preflight_complete:"Preflight complete — not approval"}[g.status]||"Unknown"):"Not requested";
- el("blockers").replaceChildren();
- if(g&&Array.isArray(g.blockers)&&g.blockers.length){
-  const heading=document.createElement("h4");heading.textContent="Requirements to resolve";el("blockers").append(heading);
-  const list=document.createElement("ul");
-  for(const item of g.blockers){const li=document.createElement("li");li.textContent=String(item.code||"REVIEW_REQUIRED").replaceAll("_"," ").toLowerCase();list.append(li);}
-  el("blockers").append(list);
- }
- const synthesis=data.result?.synthesis;
- el("summary").textContent=typeof synthesis?.executive_summary==="string"?synthesis.executive_summary:"";
- el("recommendation").textContent=typeof synthesis?.recommendation==="string"?"Recommendation: "+synthesis.recommendation:"";
+ renderResponse(el("view"),data,{title:"Decision analysis"});
  el("result").textContent=JSON.stringify(data,null,2);
 }
 async function run(start){
@@ -35,8 +27,7 @@ async function run(start){
  const key=el("key").value.trim();el("key").value="";el("request").value=requestId;
  el("start").disabled=el("check").disabled=true;el("stop").disabled=false;
  el("status").textContent=start?"Submitting decision…":"Checking existing request…";
- for(const field of ["summary","recommendation","result"])el(field).textContent="";
- el("blockers").replaceChildren();el("governance").textContent="Awaiting confirmation";el("ledger").textContent="Awaiting confirmation";el("analysis").textContent="Awaiting confirmation";
+ el("result").textContent="";clearResponse(el("view"));el("governance").textContent="Awaiting confirmation";el("ledger").textContent="Awaiting confirmation";el("analysis").textContent="Awaiting confirmation";
  activeDecision=null;el("next").hidden=true;
  controller=new AbortController();
  try{
@@ -48,6 +39,7 @@ async function run(start){
     const record=await getUnifiedDecisionRecord({key,requestId,sections,signal:controller.signal});
     if(record.decision_id!==result.decision_id)throw Error("Decision correlation mismatch.");
     el("result").textContent=JSON.stringify(record,null,2);
+    renderResponse(el("view"),record);
     el("status").textContent="Analysis completed. Unified record includes "+sections.length+" selected section(s). Not execution approval.";
    }catch(error){el("status").textContent="Analysis completed. "+(error instanceof Error?error.message:"Unified retrieval interrupted.")+" Retain the request ID; do not resubmit the decision.";}
   }

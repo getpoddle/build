@@ -1,0 +1,89 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {responseSections,authorizationState,recordedStatus,label,renderResponse,clearResponse} from "../public/developers/decision-response.mjs";
+
+// A minimal element harness exercises the renderer without adding dependencies.
+// Real browser APIs used by the renderer are limited to these DOM operations.
+class Element {
+ constructor(doc,tag){this.ownerDocument=doc;this.tagName=tag;this.children=[];this.attributes={};this.dataset={};this.hidden=false;this.text="";this.listeners={};this.className="";this.classList={add:name=>this.className+=(this.className?" ":"")+name};}
+ set textContent(value){this.text=String(value);this.children=[];}
+ get textContent(){return this.text+this.children.map(x=>x.textContent).join(" ");}
+ append(...items){this.children.push(...items);}
+ replaceChildren(...items){this.children=items;this.text="";}
+ setAttribute(k,v){this.attributes[k]=v;}
+ addEventListener(name,fn){this.listeners[name]=fn;}
+ click(){this.listeners.click?.();}
+}
+const document={createElement(tag){return new Element(this,tag);}};
+const root=()=>document.createElement("div");
+function all(el,predicate){return [el,...el.children.flatMap(x=>all(x,()=>true))].filter(predicate);}
+function buttons(el){return all(el,x=>x.tagName==="button");}
+const record={
+ status:"ok",decision_id:"test-id",authorization_status:"not_evaluated",offset:0,limit:10,
+ decision:{title:"Should we renew?",description:"Decision context",lifecycle_status:"draft"},
+ sections:{
+  analysis:{status:"completed",result:{synthesis:{executive_summary:"Summary",recommendation:"Seek review",consensus:["Common ground"],conflicts:["Conflict"],blind_spots:["Blind spot"],actions:["Request records"]},agents:[{name:"Risk Analyst",role:"Risk",analysis:"<script>alert(1)</script>"}]},governance_preflight:{status:"review_required",blockers:[{code:"INDEPENDENT_APPROVAL_REQUIRED"}]}},
+  evidence_identification:{status:"ok",data:{claims:[{statement:"A recorded claim",source_reference:"Source"}]}},
+  reported_outcomes:{status:"ok",reports:[]},
+  decision_trail:{status:"ok",data:{events:[]}}
+ }
+};
+test("sections are selected from returned projections only; preflight comes from returned analysis",()=>{
+ assert.deepEqual(responseSections(record).map(x=>x.name),["Analysis","Evidence","Review","Results","History"]);
+ assert.deepEqual(responseSections({sections:{analysis:{status:"not_available"}}}).map(x=>x.name),["Analysis"]);
+ assert.deepEqual(responseSections({sections:{}}),[]);
+});
+test("status and policy binding never infer execution permissions",()=>{
+ assert.deepEqual(recordedStatus("not_available"),["Not available","neutral"]);
+ assert.deepEqual(authorizationState({status:"approved"}),["Execution authorization not established","neutral"]);
+ assert.equal(authorizationState({status:"review_required",execution_allowed:false,policy_binding:{gate_status:"denied"}})[0],"Execution denied");
+ assert.match(authorizationState({status:"review_required",execution_allowed:false,matches_current_inputs:false})[0],/Historical inputs/);
+ assert.equal(label("constructor"),"Constructor");
+});
+test("unified record shows app-style overview, returned sections and read-only content",()=>{
+ const el=root();renderResponse(el,record);
+ assert.match(el.textContent,/Should we renew/);assert.match(el.textContent,/Seek review/);
+ assert.match(el.textContent,/Execution authorization not established/);
+ assert.deepEqual(buttons(el).map(x=>x.textContent),["Overview","Analysis","Evidence","Review","Results","History"]);
+ for(const [name,phrase] of [["Analysis","Risk Analyst"],["Evidence","A recorded claim"],["Review","Independent approval required"],["Results","No records returned"],["History","Recorded events"]]){
+  const button=buttons(el).find(x=>x.textContent===name);button.click();
+  assert.equal(button.attributes["aria-pressed"],"true");assert.match(el.textContent,new RegExp(phrase,"i"));
+  if(name==="Analysis"){
+   assert.match(el.textContent,/<script>alert\(1\)<\/script>/);
+   assert.equal(all(el,x=>x.tagName==="script").length,0);
+  }
+ }
+ clearResponse(el);assert.equal(el.hidden,true);assert.equal(el.children.length,0);
+});
+test("limited and unavailable sections are not presented as completed or populated",()=>{
+ const el=root();renderResponse(el,{...record,sections:{analysis:{status:"not_available"}}});
+ assert.deepEqual(buttons(el).map(x=>x.textContent),["Overview","Analysis"]);
+ assert.match(el.textContent,/No analysis content was returned/);
+ assert.doesNotMatch(el.textContent,/Seek review/);
+ renderResponse(el,{status:"running",session_id:"s"});
+ assert.match(el.textContent,/Analysis is not yet complete/);
+});
+test("individual API outputs remain readable and unsupported evidence is not promoted",()=>{
+ const el=root();
+ renderResponse(el,{request_id:"r",analysis:"<img src=x onerror=alert(1)>",advisory_only:true},{route:"/v1/quick-analysis"});
+ assert.match(el.textContent,/<img src=x onerror=alert\(1\)>/);assert.equal(all(el,x=>x.tagName==="img").length,0);
+ renderResponse(el,{status:"ok",data:[{decision_id:"d",decision_status:"draft"}],offset:0,limit:25},{route:"/v1/decision-ledger"});
+ assert.match(el.textContent,/Draft/);assert.match(el.textContent,/Page offset 0/);
+ renderResponse(el,{status:"review_required",execution_allowed:false,matches_current_inputs:false,policy_binding:{gate_status:"denied",blockers:[{code:"EVIDENCE_MISSING"}]}});
+ assert.match(el.textContent,/new review required/);assert.match(el.textContent,/Evidence missing/i);
+ renderResponse(el,{status:"ok",claim_id:"c",statement:"Claim",authorization_status:"not_evaluated",reviews:[{verdict:"supported",matches_current_claim:false}]});
+ assert.match(el.textContent,/Historical claim/);assert.match(el.textContent,/do not establish independent source truth/);
+ renderResponse(el,{status:"ok",reports:[{observation:"Reported result",review_status:"customer_reported_unverified"}]});
+ assert.match(el.textContent,/unverified/i);
+});
+test("renderer is present on every response path; errors clear views and raw payload remains",async()=>{
+ const fs=await import("node:fs/promises");
+ for(const [file,targets] of [["workflow.js",['el("view")']],["customer-tools.js",['el("bundle-results")','el("agent-reasons")','el("review-results")','el("outcome-results")']],["explorer.js",['el("result-view")']]]){
+  const source=await fs.readFile(new URL("../public/developers/"+file,import.meta.url),"utf8");
+  for(const target of targets){assert.ok(source.includes("renderResponse("+target));assert.ok(source.includes("clearResponse("+target));}
+  assert.ok(source.includes("JSON.stringify("));assert.doesNotMatch(source,/innerHTML\s*=/);
+ }
+ const html=await fs.readFile(new URL("../public/developers/index.html",import.meta.url),"utf8");
+ for(const id of ["workflow-view","bundle-results","agent-reasons","review-results","outcome-results","result-view"])assert.ok(html.includes('id="'+id+'"'));
+ assert.match(html,/response-preview\.html/);
+});
