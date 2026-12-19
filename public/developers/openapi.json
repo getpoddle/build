@@ -5303,7 +5303,7 @@
       "get": {
         "operationId": "get_decision",
         "summary": "Retrieve or discover registered decisions",
-        "description": "Requires Decision Ledger scope. Uses the same canonical decision records as the application, excluding encrypted records. Pass decision_id for details, or omit it to discover organization decisions. To recover an integrated analysis, pass request_id (the original Idempotency-Key), not decision_id or pagination. Requires both scopes; reads existing status without running AI again. Governance recovery requires all five original product scopes; preflight snapshot is not a current authorization. For integrated retrieval supply decision_id and include (1–6 comma-separated sections). All sections require current entitlement and runtime availability; Decision Ledger and every metered projection consume their usual quota, while analysis only reads the existing linked session. If any requested projection fails, no data is returned and all bundle reservations roll back. Analysis can be not_available for a decision with no linked API workflow. Reported outcomes require an API-origin decision owned by this account. Bundle limit defaults to 10, maximum 25 per collection; offset applies to each collection independently. No analysis, verification, approval or execution is initiated.",
+        "description": "Requires Decision Ledger scope. Uses the same canonical decision records as the application, excluding encrypted records. Pass decision_id for details, or omit it to discover organization decisions. To recover an integrated analysis, pass request_id (the original Idempotency-Key), not decision_id or pagination. Requires both scopes; reads existing status without running AI again. Governance recovery requires all five original product scopes; preflight snapshot is not a current authorization. For integrated retrieval supply exactly one of decision_id or original registration request_id and include (1–6 comma-separated sections). All sections require current entitlement and runtime availability; Decision Ledger and every metered projection consume their usual quota, while analysis only reads the existing linked session. If any requested projection fails, no data is returned and all bundle reservations roll back. Analysis can be not_available for a decision with no linked API workflow. Reported outcomes require an API-origin decision owned by this account. Bundle limit defaults to 10, maximum 25 per collection; offset applies to each collection independently. No analysis, verification, approval or execution is initiated. The request_id bundle is correlated to the API-origin registration and returns request_id alongside decision_id. Bare request_id retains the non-metered workflow status behavior; include explicitly requests the metered unified record.",
         "security": [
           {
             "bearerAuth": []
@@ -5347,7 +5347,7 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "Original integrated analysis request ID. Mutually exclusive with decision_id, offset and limit."
+            "description": "Original registration Idempotency-Key UUID. With include, retrieves a unified record; without include, retrieves existing analysis status only. Mutually exclusive with decision_id; pagination is valid only with include."
           },
           {
             "name": "include",
@@ -5380,7 +5380,7 @@
                 ]
               }
             },
-            "description": "Requires decision_id; mutually exclusive with request_id. Explicit section names only. Metered separately, including both outcome projections if selected."
+            "description": "Requires exactly one of decision_id or request_id. Explicit section names only. Metered separately, including both outcome projections if selected."
           }
         ],
         "responses": {
@@ -5580,6 +5580,11 @@
                         "retrieved_at": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "request_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "Original registration request ID, present for request_id-based unified retrieval."
                         }
                       },
                       "additionalProperties": false

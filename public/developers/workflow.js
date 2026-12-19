@@ -1,4 +1,4 @@
-import {runDecisionWorkflow} from "./workflow-client.mjs";
+import {runDecisionWorkflow,getUnifiedDecisionRecord} from "./workflow-client.mjs";
 const el=id=>document.getElementById("workflow-"+id);
 let controller=null,activeDecision=null;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,6 +31,7 @@ async function run(start){
  const input=start?{title:el("title").value.trim(),description:el("context").value.trim(),workflow:mode,...(mode==="governance"?{category:el("category").value,evidence:el("evidence").value.trim()?[{statement:el("evidence").value.trim(),...(el("source").value.trim()?{source_reference:el("source").value.trim()}:{})}]:[]}:{})}:undefined;
  if(start&&mode==="governance"&&el("source").value.trim()&&!el("evidence").value.trim()){el("status").textContent="Enter a supporting claim for its source reference.";return;}
  if(start&&(!input.title||!input.description)){el("status").textContent="Enter the question and context.";return;}
+ const sections=el("final-record").value.split(",").filter(Boolean);
  const key=el("key").value.trim();el("key").value="";el("request").value=requestId;
  el("start").disabled=el("check").disabled=true;el("stop").disabled=false;
  el("status").textContent=start?"Submitting decision…":"Checking existing request…";
@@ -41,6 +42,15 @@ async function run(start){
  try{
   const result=await runDecisionWorkflow({key,requestId,input,signal:controller.signal,onUpdate:update});
   if(result.status==="running")el("status").textContent="Still running. Use the existing request ID to check later.";
+  if(result.status==="completed"&&sections.length){
+   el("status").textContent="Analysis completed. Retrieving the selected unified record…";
+   try{
+    const record=await getUnifiedDecisionRecord({key,requestId,sections,signal:controller.signal});
+    if(record.decision_id!==result.decision_id)throw Error("Decision correlation mismatch.");
+    el("result").textContent=JSON.stringify(record,null,2);
+    el("status").textContent="Analysis completed. Unified record includes "+sections.length+" selected section(s). Not execution approval.";
+   }catch(error){el("status").textContent="Analysis completed. "+(error instanceof Error?error.message:"Unified retrieval interrupted.")+" Retain the request ID; do not resubmit the decision.";}
+  }
  }catch(err){
   el("status").textContent=(controller.signal.aborted?"Status checks stopped.":err instanceof Error?err.message:"Connection interrupted.")+" Retain the request ID; do not resubmit if the outcome is uncertain.";
  }finally{controller=null;el("start").disabled=el("check").disabled=false;el("stop").disabled=true;el("consent").checked=false;}
@@ -51,7 +61,7 @@ el("check").addEventListener("click",()=>void run(false));
 el("stop").addEventListener("click",()=>controller?.abort());
 el("start").disabled=el("check").disabled=false;
 
-el("record-link").addEventListener("click",()=>{if(activeDecision)document.getElementById("bundle-decision").value=activeDecision;});
+el("record-link").addEventListener("click",()=>{if(activeDecision){document.getElementById("bundle-id-type").value="decision_id";document.getElementById("bundle-decision").value=activeDecision;}});
 el("outcome-link").addEventListener("click",()=>{if(activeDecision)document.getElementById("outcome-decision").value=activeDecision;});
 
 el("agent-link").addEventListener("click",()=>{if(activeDecision)document.getElementById("agent-decision").value=activeDecision;});

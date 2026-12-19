@@ -62,8 +62,10 @@ Deno.test("governance input accepts only unverified external claims and rejects 
 Deno.test("bundle query requires explicit distinct allowed sections, bounded pages and one decision ID",()=>{
  const id="12345678-1234-1234-1234-123456789abc";
  const accepted=parseBundleQuery(new URLSearchParams("decision_id="+id+"&include=analysis,evidence_verification"));
- assert(accepted.decision===id&&accepted.sections.length===2&&accepted.limit===10&&accepted.offset===0);
- for(const q of ["include=analysis","decision_id="+id+"&include=analysis,analysis","decision_id="+id+"&include=all","decision_id="+id+"&include=analysis&limit=26","decision_id="+id+"&include=analysis&offset=-1","decision_id="+id+"&include=analysis&request_id="+id,"decision_id="+id+"&include=analysis&include=decision_trail","decision_id="+id+"&include=analysis&account_id=foreign","decision_id="+id+"&include=analysis,decision_trail,decision_replay,decision_map,decision_ownership,decision_assurance,decision_exposure"]){
+ assert(accepted.decision===id&&accepted.request===null&&accepted.sections.length===2&&accepted.limit===10&&accepted.offset===0);
+ const recovered=parseBundleQuery(new URLSearchParams('request_id='+id+'&include=analysis,reported_outcomes'));
+ assert(recovered.request===id&&recovered.decision===null&&recovered.sections.length===2);
+ for(const q of ["include=analysis","request_id=bad&include=analysis","request_id="+id+"&request_id="+id+"&include=analysis","decision_id="+id+"&include=analysis,analysis","decision_id="+id+"&include=all","decision_id="+id+"&include=analysis&limit=26","decision_id="+id+"&include=analysis&offset=-1","decision_id="+id+"&include=analysis&request_id="+id,"decision_id="+id+"&include=analysis&include=decision_trail","decision_id="+id+"&include=analysis&account_id=foreign","decision_id="+id+"&include=analysis,decision_trail,decision_replay,decision_map,decision_ownership,decision_assurance,decision_exposure"]){
   let rejected=false;try{parseBundleQuery(new URLSearchParams(q));}catch{rejected=true;}assert(rejected);
  }
 });

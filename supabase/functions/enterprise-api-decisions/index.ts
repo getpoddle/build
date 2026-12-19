@@ -40,7 +40,8 @@ Deno.serve(async req=>{
       if(section==="reported_outcomes"&&Deno.env.get("ENTERPRISE_OUTCOME_REPORTING_ENABLED")!=="true")return reply(503,{error:"bundle_unavailable"});
      }
     }
-    result=await client.rpc("enterprise_api_read_decision_bundle",{p_digest:digest,p_decision:bundle.decision,p_sections:bundle.sections,p_offset:bundle.offset,p_limit:bundle.limit,p_allow_governance_analysis:governanceEnabled()});
+    const args={p_digest:digest,p_sections:bundle.sections,p_offset:bundle.offset,p_limit:bundle.limit,p_allow_governance_analysis:governanceEnabled()};
+    result=bundle.request?await client.rpc("enterprise_api_read_request_bundle",{...args,p_request:bundle.request}):await client.rpc("enterprise_api_read_decision_bundle",{...args,p_decision:bundle.decision});
    }else if(request!==null){
     if(id!==null||!DECISION_ID.test(request)||p.has("offset")||p.has("limit"))return reply(400,{error:"invalid_input"});
     if(Deno.env.get("ENTERPRISE_DECISION_ANALYSIS_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_API_ENABLED")!=="true")return reply(503,{error:"workflow_unavailable"});

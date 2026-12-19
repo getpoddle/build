@@ -22,10 +22,10 @@ BEGIN
 END $$;
 SET LOCAL ROLE service_role;
 DO $$
-DECLARE r jsonb; s jsonb; before_usage jsonb; after_usage jsonb; req uuid:=gen_random_uuid(); did uuid; inp jsonb:='{"observation":"Observed result","lessons_learned":"Reported lesson"}';
+DECLARE r jsonb; s jsonb; before_usage jsonb; after_usage jsonb; req uuid:=gen_random_uuid(); registration uuid:=gen_random_uuid(); did uuid; inp jsonb:='{"observation":"Observed result","lessons_learned":"Reported lesson"}';
 BEGIN
  IF has_function_privilege('authenticated','public.enterprise_api_report_outcome(text,uuid,uuid,jsonb)','EXECUTE') OR has_function_privilege('anon','public.enterprise_api_read_access(text)','EXECUTE') THEN RAISE EXCEPTION 'RPC exposure'; END IF;
- r:=public.enterprise_api_register_decision(repeat('a',64),gen_random_uuid(),'{"title":"Test","description":"No application user"}');
+ r:=public.enterprise_api_register_decision(repeat('a',64),registration,'{"title":"Test","description":"No application user"}');
  IF r->>'status' IS DISTINCT FROM 'created' THEN RAISE EXCEPTION 'registration failed: %',r; END IF;
  did:=(r->>'decision_id')::uuid;
  r:=public.enterprise_api_read_access(repeat('c',64));
@@ -49,10 +49,13 @@ BEGIN
  IF public.enterprise_api_read_decision_bundle(repeat('a',64),did,ARRAY['decision_map'],0,10,true) IS NOT NULL THEN RAISE EXCEPTION 'missing optional scope accepted'; END IF;
  IF public.enterprise_api_read_decision_bundle(repeat('a',64),did,ARRAY['decision_trail','decision_trail'],0,10,true)->>'status' IS DISTINCT FROM 'invalid_input' THEN RAISE EXCEPTION 'duplicate projection accepted'; END IF;
  IF public.enterprise_api_read_decision_bundle(repeat('a',64),did,ARRAY['decision_trail'],0,26,true)->>'status' IS DISTINCT FROM 'invalid_input' THEN RAISE EXCEPTION 'oversized page accepted'; END IF;
- r:=public.enterprise_api_read_decision_bundle(repeat('a',64),did,ARRAY['analysis','decision_trail','evidence_verification','reported_outcomes'],0,10,true);
+ IF has_function_privilege('authenticated','public.enterprise_api_read_request_bundle(text,uuid,text[],integer,integer,boolean)','EXECUTE') OR has_function_privilege('anon','public.enterprise_api_read_request_bundle(text,uuid,text[],integer,integer,boolean)','EXECUTE') THEN RAISE EXCEPTION 'Request bundle RPC exposed'; END IF;
+ IF public.enterprise_api_read_request_bundle(repeat('b',64),registration,ARRAY['decision_trail'],0,10,true) IS NOT NULL OR public.enterprise_api_read_request_bundle(repeat('c',64),registration,ARRAY['reported_outcomes'],0,10,true) IS NOT NULL THEN RAISE EXCEPTION 'Cross-account or missing ledger request access'; END IF;
+ r:=public.enterprise_api_read_request_bundle(repeat('a',64),registration,ARRAY['analysis','decision_trail','evidence_verification','reported_outcomes'],0,10,true);
+ IF r->>'request_id' IS DISTINCT FROM registration::text OR r->>'decision_id' IS DISTINCT FROM did::text THEN RAISE EXCEPTION 'Request correlation failed: %',r; END IF;
  IF r->>'status' IS DISTINCT FROM 'ok' OR r->'decision'->>'title' IS DISTINCT FROM 'Test' OR r->'sections'->'analysis'->>'status' IS DISTINCT FROM 'not_available' OR r->'sections'->'reported_outcomes'->'reports'->0->>'observation' IS DISTINCT FROM 'Observed result' OR r->'sections'->'evidence_verification'->'data'->'verification' IS DISTINCT FROM '[]'::jsonb OR NOT (r->'sections'?'decision_trail') OR r->'sections'?'decision_map' THEN RAISE EXCEPTION 'bundle failed: %',r; END IF;
  before_usage:=public.enterprise_api_read_access(repeat('a',64));
- r:=public.enterprise_api_read_decision_bundle(repeat('a',64),did,ARRAY['decision_trail','evidence_verification'],0,10,true);
+ r:=public.enterprise_api_read_request_bundle(repeat('a',64),registration,ARRAY['decision_trail','evidence_verification'],0,10,true);
  IF r->>'status' IS DISTINCT FROM 'quota_exceeded' OR r?'sections' THEN RAISE EXCEPTION 'partial bundle delivered: %',r; END IF;
  after_usage:=public.enterprise_api_read_access(repeat('a',64));
  IF before_usage->'capabilities' IS DISTINCT FROM after_usage->'capabilities' THEN RAISE EXCEPTION 'bundle failure consumed usage'; END IF;

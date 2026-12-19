@@ -42,10 +42,10 @@ el("bundle-form").addEventListener("submit",async e=>{
  e.preventDefault();const button=el("bundle-submit");if(button.disabled)return;
  const id=el("bundle-decision").value.trim(),key=el("bundle-key").value.trim();
  const selected=Array.from(el("bundle-sections").querySelectorAll("input:checked"),o=>o.value);
- if(!uuid.test(id)||!key||!selected.length||selected.length>6||!el("bundle-consent").checked){el("bundle-status").textContent="Enter a valid decision ID and test credential; choose one to six sections and authorize usage.";return;}
+ if(!uuid.test(id)||!key||!selected.length||selected.length>6||!el("bundle-consent").checked){el("bundle-status").textContent="Enter a valid identifier and test credential; choose one to six sections and authorize usage.";return;}
  el("bundle-key").value="";button.disabled=true;el("bundle-title").textContent="Decision record";el("bundle-results").replaceChildren();el("bundle-json").textContent="";el("bundle-status").textContent="Retrieving selected sections…";
  try{
-  const q=new URLSearchParams({decision_id:id,include:selected.join(","),offset:el("bundle-offset").value,limit:el("bundle-limit").value});
+  const q=new URLSearchParams({[el("bundle-id-type").value]:id,include:selected.join(","),offset:el("bundle-offset").value,limit:el("bundle-limit").value});
   const data=await api("/v1/decisions?"+q,key);
   el("bundle-title").textContent=data.decision?.title||"Decision record";
   el("bundle-status").textContent="Retrieved "+Object.keys(data.sections||{}).length+" sections. Not an authorization.";

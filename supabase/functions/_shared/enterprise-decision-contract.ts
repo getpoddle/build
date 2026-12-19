@@ -36,13 +36,13 @@ export function parseDecisionSubmission(value:unknown):{input:DecisionInput;work
 
 export const bundleSections=["analysis","decision_trail","decision_replay","decision_map","decision_ownership","decision_assurance","decision_exposure","delegation_of_authority","evidence_identification","evidence_verification","outcome_intelligence","reported_outcomes","pattern_intelligence","governance_report"] as const;
 export type BundleSection=typeof bundleSections[number];
-export function parseBundleQuery(p:URLSearchParams):{decision:string;sections:BundleSection[];offset:number;limit:number}{
- const allowed=["decision_id","include","offset","limit"];
+export function parseBundleQuery(p:URLSearchParams):{decision:string|null;request:string|null;sections:BundleSection[];offset:number;limit:number}{
+ const allowed=["decision_id","request_id","include","offset","limit"];
  if([...p.keys()].some(k=>!allowed.includes(k)||p.getAll(k).length!==1))throw Error("invalid_input");
- const decision=p.get("decision_id"),raw=p.get("include");
- if(!decision||!DECISION_ID.test(decision)||!raw)throw Error("invalid_input");
+ const decision=p.get("decision_id"),request=p.get("request_id"),raw=p.get("include");
+ if((decision===null)===(request===null)||!DECISION_ID.test((decision??request)!)||!raw)throw Error("invalid_input");
  const sections=raw.split(",");
  if(sections.length>6||new Set(sections).size!==sections.length||sections.some(s=>!bundleSections.includes(s as BundleSection)))throw Error("invalid_input");
  const numeric=(key:string,fallback:string,min:number,max:number)=>{const v=p.get(key)??fallback;if(!/^[0-9]+$/.test(v)||!Number.isSafeInteger(Number(v))||Number(v)<min||Number(v)>max)throw Error("invalid_pagination");return Number(v);};
- return {decision,sections:sections as BundleSection[],offset:numeric("offset","0",0,100000),limit:numeric("limit","10",1,25)};
+ return {decision,request,sections:sections as BundleSection[],offset:numeric("offset","0",0,100000),limit:numeric("limit","10",1,25)};
 }

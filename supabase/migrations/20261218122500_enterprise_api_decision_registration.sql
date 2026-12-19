@@ -614,3 +614,27 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_admin_agent_grants(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_admin_agent_grants(uuid) TO authenticated;
+
+
+-- Recover the unified decision record from the original registration request.
+-- Tenant and current scope resolution stay inside SQL; the existing bundle
+-- performs all metering, pagination and atomic rollback. No AI jobs are created.
+CREATE FUNCTION public.enterprise_api_read_request_bundle(p_digest text,p_request uuid,p_sections text[],p_offset integer,p_limit integer,p_allow_governance_analysis boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
+AS $$
+DECLARE d uuid; r jsonb;
+BEGIN
+ IF current_user<>'service_role' OR p_request IS NULL THEN RETURN NULL; END IF;
+ SELECT w.id INTO d
+ FROM public.enterprise_api_authorize(p_digest,'decision_ledger') z
+ JOIN public.enterprise_accounts a ON a.id=z.account_id
+ JOIN public.workspaces w ON w.api_origin_account_id=a.id AND w.organization_id=a.organization_id
+ WHERE w.api_registration_request_id=p_request AND w.source='api' AND NOT coalesce(w.is_encrypted,true)
+ FOR SHARE OF w,a;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ r:=public.enterprise_api_read_decision_bundle(p_digest,d,p_sections,p_offset,p_limit,p_allow_governance_analysis);
+ IF r->>'status'='ok' THEN RETURN r||jsonb_build_object('request_id',p_request); END IF;
+ RETURN r;
+END $$;
+REVOKE ALL ON FUNCTION public.enterprise_api_read_request_bundle(text,uuid,text[],integer,integer,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_read_request_bundle(text,uuid,text[],integer,integer,boolean) TO service_role;
