@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       - 'docs/frankfurt-history/baseline/**'
-      - 'scripts/frankfurt-baseline.py'
+      - 'scripts/frankfurt-baseline*.py'
       - 'tests/frankfurt-baseline*'
       - '.github/workflows/frankfurt-baseline-validation.yml'
   workflow_dispatch:
@@ -43,3 +43,12 @@ jobs:
           psql -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-baseline.sql" >/dev/null
       - name: Compare exact catalog exports and verify empty tables
         run: python3 scripts/frankfurt-baseline.py verify
+      - run: python3 tests/frankfurt-baseline-security.test.py
+      - name: Replay screened policies and security-invoker views
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-baseline-security.py sql > "$RUNNER_TEMP/frankfurt-security.sql"
+          psql -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-security.sql" >/dev/null
+      - name: Compare screened policy and view catalogs
+        run: python3 scripts/frankfurt-baseline-security.py verify

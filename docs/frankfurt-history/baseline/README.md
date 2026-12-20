@@ -36,3 +36,17 @@ No branch status has been changed. Continue with the remaining schema layers, a
 complete validated baseline and a backup/approved migration-history repair before
 retrying the default branch. Never reset Frankfurt production or replay old DML,
 credential or external-network migrations blindly.
+
+## First security layer
+
+The follow-up captures and replays 225 public policies whose catalog dependency
+analysis found no public application function dependency and whose expressions passed
+the sensitive-literal screen. Public source inventory: 306 policies, 80 depend on
+public functions and one additional policy was held by the screen. Fourteen
+Storage policies remain for the managed-platform layer. Both public Stripe views
+were recovered with their existing `security_invoker=true` setting. CI validates
+the policy/view catalog, and the synthetic client roles remain unprivileged;
+existing production grants are intentionally not recreated. Auth.uid() is only a
+test stub, not a proof of live user-level authorization. All 324 application
+routines, including 273 SECURITY DEFINER routines, still require recovery and
+privilege review, and remaining policies and triggers require actual routines.
