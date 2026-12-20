@@ -1,0 +1,1 @@
+[{"name":"stripe_order_status","labels":["pending","completed","canceled"]},{"name":"stripe_subscription_status","labels":["not_started","incomplete","incomplete_expired","trialing","active","past_due","canceled","unpaid","paused"]}]
