@@ -1,5 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2";
-import {DECISION_ID,parseDecisionSubmission,parseBundleQuery} from "../_shared/enterprise-decision-contract.ts";
+import {DECISION_ID,parseDecisionSubmission,parseBundleQuery,parseAutomaticQuery,bundleSections,automaticResponseEnabled} from "../_shared/enterprise-decision-contract.ts";
 import {runtimeOverrideAllows} from "../_shared/enterprise-api-release.ts";
 const reply=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 const governanceEnabled=()=>Deno.env.get("ENTERPRISE_DECISION_GOVERNANCE_WORKFLOW_ENABLED")==="true"&&["DECISION_ASSURANCE","DELEGATION_OF_AUTHORITY","EVIDENCE_IDENTIFICATION"].every(p=>runtimeOverrideAllows(Deno.env.get("ENTERPRISE_"+p+"_API_ENABLED")));
@@ -11,7 +11,7 @@ Deno.serve(async req=>{
  try{
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,"0")).join("");
   const client=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
-  let result;
+  let result;let automaticSubmission=false;
   if(req.method==="POST"){
    const id=req.headers.get("idempotency-key");if(!id||!DECISION_ID.test(id))return reply(400,{error:"invalid_request_id"});
    if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get("content-type")||""))return reply(415,{error:"unsupported_media_type"});
@@ -19,16 +19,27 @@ Deno.serve(async req=>{
    const reader=req.body.getReader(),decoder=new TextDecoder();let raw="",size=0;
    while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536){await reader.cancel();return reply(413,{error:"payload_too_large"});}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();
    let submission;try{submission=parseDecisionSubmission(JSON.parse(raw));}catch{return reply(400,{error:"invalid_input"});}
-   if(submission.workflow==="analysis"||submission.workflow==="governance"){
+   automaticSubmission=submission.workflow==="unified";
+   if(automaticSubmission&&!automaticResponseEnabled(k=>Deno.env.get(k)))return reply(503,{error:"automatic_response_unavailable"});
+   if(submission.workflow==="analysis"||submission.workflow==="governance"||submission.workflow==="unified"){
     if(Deno.env.get("ENTERPRISE_DECISION_ANALYSIS_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_API_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_ASYNC_ENABLED")!=="true"||Deno.env.get("ENTERPRISE_WAR_ROOM_WORKER_ENABLED")!=="true")return reply(503,{error:"workflow_unavailable"});
-    if(submission.workflow==="governance"){
+    if(submission.workflow==="governance"||submission.workflow==="unified"){
      if(!governanceEnabled())return reply(503,{error:"governance_workflow_unavailable"});
      result=await client.rpc("enterprise_api_start_governed_analysis",{p_digest:digest,p_request:id,p_input:submission.input,p_evidence:submission.evidence});
     }else result=await client.rpc("enterprise_api_start_decision_analysis",{p_digest:digest,p_request:id,p_input:submission.input});
    }else result=await client.rpc("enterprise_api_register_decision",{p_digest:digest,p_request:id,p_input:submission.input});
   }else{
    const p=new URL(req.url).searchParams;const id=p.get("decision_id");const request=p.get("request_id");
-   if(p.has("include")){
+   if(p.has("view")){
+    let auto;try{auto=parseAutomaticQuery(p);}catch{return reply(400,{error:"invalid_input"});}
+    if(!automaticResponseEnabled(k=>Deno.env.get(k)))return reply(503,{error:"automatic_response_unavailable"});
+    const runtimeSections=bundleSections.filter(section=>{
+     if(section==="analysis")return Deno.env.get("ENTERPRISE_DECISION_ANALYSIS_ENABLED")==="true"&&Deno.env.get("ENTERPRISE_WAR_ROOM_API_ENABLED")==="true";
+     const product=section==="reported_outcomes"?"outcome_intelligence":section;
+     return runtimeOverrideAllows(Deno.env.get("ENTERPRISE_"+product.toUpperCase()+"_API_ENABLED"))&&(section!=="reported_outcomes"||Deno.env.get("ENTERPRISE_OUTCOME_REPORTING_ENABLED")==="true");
+    });
+    result=await client.rpc("enterprise_api_read_automatic_decision",{p_digest:digest,p_request:auto.request,p_decision:auto.decision,p_runtime_sections:runtimeSections,p_offset:auto.offset,p_limit:auto.limit,p_allow_governance_analysis:governanceEnabled()});
+   }else if(p.has("include")){
     let bundle;try{bundle=parseBundleQuery(p);}catch{return reply(400,{error:"invalid_input"});}
     if(Deno.env.get("ENTERPRISE_DECISION_BUNDLE_ENABLED")!=="true")return reply(503,{error:"bundle_unavailable"});
     for(const section of bundle.sections){
@@ -58,7 +69,7 @@ Deno.serve(async req=>{
    }
   }
   if(result.error)return reply(503,{error:"unavailable"});
-  const data=result.data;
+  const data=automaticSubmission&&result.data?.status==="running"?{...result.data,response_mode:"automatic",execution_allowed:false}:result.data;
   if(!data)return reply(404,{error:"decision_not_found"});
   switch(data.status){
    case "created":return reply(201,data);

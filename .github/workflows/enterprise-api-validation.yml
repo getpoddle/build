@@ -11,6 +11,7 @@ on:
       - 'supabase/tests/**'
       - 'docs/enterprise-war-room-queue.review.sql'
       - 'docs/enterprise-evidence-reviews.review.sql'
+      - 'docs/enterprise-automatic-unified-response.review.sql'
       - 'docs/enterprise-agent-execution-permits.review.sql'
       - 'docs/enterprise-agent-action-verification.review.sql'
       - 'docs/enterprise-agent-input-revisions.review.sql'
@@ -95,5 +96,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_input_revision_behavior.sql
           bash supabase/tests/enterprise_api_input_revision_concurrency.sh
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_action_verification_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_automatic_response_behavior.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_execution_permit_behavior.sql
           bash supabase/tests/enterprise_api_execution_permit_concurrency.sh

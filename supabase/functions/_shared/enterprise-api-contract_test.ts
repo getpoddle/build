@@ -77,3 +77,15 @@ Deno.test("dedicated agents reject caller-chosen identities, unknown fields and 
  for(const bad of [{...grant,agent_id:"fake"},{...grant,category:"unknown"},{...grant,max_amount_minor:-1},{...grant,max_amount_minor:1.5},{...grant,authority_reference:" "}]){let rejected=false;try{parseAgentGrant(bad);}catch{rejected=true;}assert(rejected);}
  for(const bad of [{...action,execution_allowed:true},{...action,agent_id:"fake"},{...action,account_id:"foreign"},{...action,amount_minor:"1"},{...action,amount_minor:1e13},{...action,action_digest:"bad"},{...action,currency:"eur"}]){let rejected=false;try{parseAgentAction(bad);}catch{rejected=true;}assert(rejected);}
 });
+
+Deno.test("automatic workflow and selectors require strict shape, bounded pages and flags",async()=>{
+ const {parseAutomaticQuery,parseDecisionSubmission,automaticResponseEnabled}=await import("./enterprise-decision-contract.ts");
+ const id="00000000-0000-4000-8000-000000000001";
+ if(parseDecisionSubmission({title:"Q",description:"Context",workflow:"unified",evidence:[{statement:"Unverified"}]}).workflow!=="unified")throw Error("Unified submission rejected");
+ const good=parseAutomaticQuery(new URLSearchParams({request_id:id,view:"unified"}));
+ if(good.request!==id||good.decision!==null||good.limit!==5)throw Error("Wrong defaults");
+ if(!automaticResponseEnabled(()=>"true")||automaticResponseEnabled(k=>k==="ENTERPRISE_DECISION_BUNDLE_ENABLED"?undefined:"true"))throw Error("Flag failure");
+ for(const bad of ["request_id="+id+"&view=unified&include=analysis","request_id="+id+"&view=unified&limit=26","request_id="+id+"&view=unified&decision_id="+id,"request_id="+id+"&view=unified&view=unified"]){
+  let denied=false;try{parseAutomaticQuery(new URLSearchParams(bad));}catch{denied=true;}if(!denied)throw Error("Invalid automatic selector accepted");
+ }
+});

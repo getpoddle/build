@@ -1,5 +1,5 @@
-import {renderResponse,clearResponse} from "./decision-response.mjs?v=5";
-import {runDecisionWorkflow,getUnifiedDecisionRecord} from "./workflow-client.mjs";
+import {renderResponse,clearResponse} from "./decision-response.mjs?v=6";
+import {runDecisionWorkflow} from "./workflow-client.mjs?v=2";
 const el=id=>document.getElementById("workflow-"+id);
 let controller=null,activeDecision=null;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -7,6 +7,14 @@ function update(data){
  activeDecision=uuid.test(data.decision_id||'')?data.decision_id:null;
  el("next").hidden=!activeDecision;
  el("ledger").textContent="Registered · "+data.decision_id;
+ if(data.status==="ok"&&data.response_mode==="automatic"){
+  el("analysis").textContent=data.analysis_status==="completed"?"Completed":data.analysis_status==="failed"?"Failed":"No linked analysis";
+  const g=data.sections?.analysis?.governance_preflight;
+  el("governance").textContent=g?({review_required:"Review required",no_applicable_policy:"No applicable policy — authorization not evaluated",preflight_complete:"Preflight complete — not approval"}[g.status]||"Unknown"):"Not returned";
+  el("status").textContent="Unified record retrieved · "+data.coverage.included.length+" eligible sections. No execution permission.";
+  renderResponse(el("view"),data);
+  el("result").textContent=JSON.stringify(data,null,2);return;
+ }
  el("analysis").textContent=data.status==="completed"?(data.analysis_recorded?"Completed · recorded in decision trail":"Completed · decision-trail attribution not confirmed"):data.status==="failed"?"Failed":"Queued or running";
  el("status").textContent=data.status==="completed"?"Analysis completed.":data.status==="failed"?"Analysis failed. No automatic retry.":"Analysis in progress…";
  const g=data.governance_preflight;
@@ -20,10 +28,9 @@ async function run(start){
  const requestId=start?crypto.randomUUID():el("request").value.trim().toLowerCase();
  if(!uuid.test(requestId)){el("status").textContent="Enter a valid existing request UUID.";return;}
  const mode=el("mode").value;
- const input=start?{title:el("title").value.trim(),description:el("context").value.trim(),workflow:mode,...(mode==="governance"?{category:el("category").value,evidence:el("evidence").value.trim()?[{statement:el("evidence").value.trim(),...(el("source").value.trim()?{source_reference:el("source").value.trim()}:{})}]:[]}:{})}:undefined;
- if(start&&mode==="governance"&&el("source").value.trim()&&!el("evidence").value.trim()){el("status").textContent="Enter a supporting claim for its source reference.";return;}
+ const input=start?{title:el("title").value.trim(),description:el("context").value.trim(),workflow:mode,...(mode==="governance"||mode==="unified"?{category:el("category").value,evidence:el("evidence").value.trim()?[{statement:el("evidence").value.trim(),...(el("source").value.trim()?{source_reference:el("source").value.trim()}:{})}]:[]}:{})}:undefined;
+ if(start&&(mode==="governance"||mode==="unified")&&el("source").value.trim()&&!el("evidence").value.trim()){el("status").textContent="Enter a supporting claim for its source reference.";return;}
  if(start&&(!input.title||!input.description)){el("status").textContent="Enter the question and context.";return;}
- const sections=el("final-record").value.split(",").filter(Boolean);
  const key=el("key").value.trim();el("key").value="";el("request").value=requestId;
  el("start").disabled=el("check").disabled=true;el("stop").disabled=false;
  el("status").textContent=start?"Submitting decision…":"Checking existing request…";
@@ -31,23 +38,15 @@ async function run(start){
  activeDecision=null;el("next").hidden=true;
  controller=new AbortController();
  try{
-  const result=await runDecisionWorkflow({key,requestId,input,signal:controller.signal,onUpdate:update});
+  const result=await runDecisionWorkflow({key,requestId,input,automatic:mode==="unified",signal:controller.signal,onUpdate:update});
   if(result.status==="running")el("status").textContent="Still running. Use the existing request ID to check later.";
-  if(result.status==="completed"&&sections.length){
-   el("status").textContent="Analysis completed. Retrieving the selected unified record…";
-   try{
-    const record=await getUnifiedDecisionRecord({key,requestId,sections,signal:controller.signal});
-    if(record.decision_id!==result.decision_id)throw Error("Decision correlation mismatch.");
-    el("result").textContent=JSON.stringify(record,null,2);
-    renderResponse(el("view"),record);
-    el("status").textContent="Analysis completed. Unified record includes "+sections.length+" selected section(s). Not execution approval.";
-   }catch(error){el("status").textContent="Analysis completed. "+(error instanceof Error?error.message:"Unified retrieval interrupted.")+" Retain the request ID; do not resubmit the decision.";}
-  }
+
  }catch(err){
   el("status").textContent=(controller.signal.aborted?"Status checks stopped.":err instanceof Error?err.message:"Connection interrupted.")+" Retain the request ID; do not resubmit if the outcome is uncertain.";
  }finally{controller=null;el("start").disabled=el("check").disabled=false;el("stop").disabled=true;el("consent").checked=false;}
 }
-el("mode").addEventListener("change",()=>{const governed=el("mode").value==="governance";el("governance-inputs").hidden=!governed;el("scope").textContent=governed?"Requires five scopes: Decision Ledger, War Room, Decision Assurance, Delegation of Authority and Evidence Identification. Supporting claims are not verified; actual approval is separate.":"Requires Decision Ledger and War Room.";});
+function updateMode(){const mode=el("mode").value,governed=mode==="governance"||mode==="unified";el("governance-inputs").hidden=!governed;el("scope").textContent=mode==="unified"?"Requires Decision Ledger, War Room, Decision Assurance, Delegation of Authority and Evidence Identification. Includes every additional eligible read section; applicable read usage is charged on terminal retrieval.":governed?"Requires five scopes: Decision Ledger, War Room, Decision Assurance, Delegation of Authority and Evidence Identification. Supporting claims are not verified; actual approval is separate.":"Requires Decision Ledger and War Room.";}
+el("mode").addEventListener("change",updateMode);updateMode();
 el("form").addEventListener("submit",event=>{event.preventDefault();void run(true);});
 el("check").addEventListener("click",()=>void run(false));
 el("stop").addEventListener("click",()=>controller?.abort());

@@ -60,6 +60,7 @@ export function responseSections(payload) {
 }
 export function authorizationState(payload) {
  // Historical and advisory responses never grant execution.
+ if(payload?.response_mode==="automatic")return ["Workflow does not grant execution permission","neutral"];
  if(payload?.execution_allowed===false) {
   if(payload.execution_permit?.status==="consumed")return ["Permit consumed · external execution not observed","neutral"];
   if(payload.execution_permit?.status==="issued")return ["Permit issued · consumption required","warn"];
@@ -253,6 +254,15 @@ function authorization(parent,payload){
  detailsFields(parent,payload,["status","execution_allowed"]);
 }
 function overview(parent,payload,groups){
+ if(payload.response_mode==="automatic"&&record(payload.coverage)){
+  const c=card(parent,"Included capabilities");
+  paragraph(c,list(payload.coverage.included).length+" eligible sections returned. "+list(payload.coverage.not_included).length+" not included under current credential scopes or runtime gates.");
+  if(list(payload.coverage.not_included).length){
+   const details=node(parent.ownerDocument,"details","dr-details");details.append(node(parent.ownerDocument,"summary",null,"Sections not included"));
+   values(details,payload.coverage.not_included.map(label));c.append(details);
+  }
+  paragraph(c,"Recorded sections may be empty or unavailable. No new analysis is initiated by retrieval.","dr-muted");
+ }
  const d=record(payload.decision)?payload.decision:payload;
  if(text(d.description))paragraph(card(parent,"What is this decision about?"),d.description);
  const meta={};for(const k of ["category","owner_kind","source","source_system","external_reference","created_at","decision_status","lifecycle_status"])if(known(d[k]))meta[k]=d[k];
@@ -295,7 +305,7 @@ export function renderResponse(root,payload,{route="",title,showStatus=true}={})
   fields(c,Object.fromEntries(["permit_id","authorization_id","binding_digest","action_digest","expires_at","consumed_at"].filter(k=>known(payload[k])).map(k=>[k,payload[k]])));
   return;
  }
- const isAgent=payload.execution_allowed===false;
+ const isAgent=payload.execution_allowed===false&&payload.response_mode!=="automatic";
  const groups=responseSections(payload);
  const isBundle=record(payload.sections);
  const isAnalysis=Boolean(getSynthesis(payload)||record(payload.result)||typeof payload.analysis==="string"||payload.session_id);

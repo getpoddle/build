@@ -118,3 +118,11 @@ test("permit states never turn historical reviews into execution grants or leak 
  assert.match(el.textContent,/external execution not observed/);
  assert.match(el.textContent,/Do not execute from this display/);
 });
+
+test("automatic sections show actual coverage and no authorization grant",()=>{
+ const el=root();
+ renderResponse(el,{...record,response_mode:"automatic",execution_allowed:false,coverage:{included:["analysis"],not_included:["decision_map"]},sections:{analysis:record.sections.analysis}});
+ assert.match(el.textContent,/1 eligible sections returned/);assert.match(el.textContent,/Decision Map/);
+ assert.match(el.textContent,/Workflow does not grant execution permission/);
+ assert.doesNotMatch(el.textContent,/Action review/);
+});

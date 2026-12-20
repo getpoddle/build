@@ -41,3 +41,17 @@ test("unified record rejects partial, foreign and execution-authorizing response
  }
  await assert.rejects(getUnifiedDecisionRecord({key:"synthetic",requestId,sections:["analysis","analysis"],fetcher:async()=>assert.fail()}),/Invalid/);
 });
+
+test("automatic workflow submits once, polls without a section list and returns full eligible record",async()=>{
+ const all=["analysis","decision_trail","decision_replay","decision_map","decision_ownership","decision_assurance","decision_exposure","delegation_of_authority","evidence_identification","evidence_verification","outcome_intelligence","reported_outcomes","pattern_intelligence","governance_report"];
+ const final={status:"ok",response_mode:"automatic",request_id:requestId,decision_id:"d",decision:{decision_id:"d"},authorization_status:"not_evaluated",execution_allowed:false,analysis_status:"completed",sections:{analysis:{status:"completed"},decision_trail:{status:"ok"}},coverage:{included:all.slice(0,2),not_included:all.slice(2)}};
+ const calls=[];const updates=[];
+ const r=await runDecisionWorkflow({key:"synthetic",requestId,input:{title:"Q",description:"C",workflow:"unified"},sleep:async()=>{},onUpdate:d=>updates.push(d.status),fetcher:async(url,options)=>{
+  calls.push([url,options]);return new Response(JSON.stringify(calls.length===1?{status:"running",response_mode:"automatic",request_id:requestId,decision_id:"d",execution_allowed:false,authorization_status:"not_evaluated"}:final),{status:calls.length===1?202:200});
+ }});
+ assert.deepEqual(r,final);assert.deepEqual(updates,["running","ok"]);assert.equal(calls.length,2);
+ assert.equal(JSON.parse(calls[0][1].body).workflow,"unified");assert.equal(calls[1][1].method,"GET");assert.equal(calls[1][0],"/v1/decisions?request_id="+requestId+"&view=unified");
+ for(const bad of [{...final,execution_allowed:true},{...final,coverage:{included:["analysis"],not_included:all.slice(1)}},{...final,request_id:"foreign"},{...final,decision:{decision_id:"other"}}]){
+  await assert.rejects(runDecisionWorkflow({key:"synthetic",requestId,automatic:true,onUpdate:()=>assert.fail(),fetcher:async()=>new Response(JSON.stringify(bad))}),/Unexpected/);
+ }
+});

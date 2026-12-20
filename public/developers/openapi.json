@@ -5003,7 +5003,7 @@
       "post": {
         "operationId": "register_decision",
         "summary": "Register a decision, optionally start linked AI analysis",
-        "description": "Requires Decision Ledger entitlement on an active enterprise API credential. No application user registration required. An organization record and active matched contract/licence remain required. Does not authorize or commit a decision. Use workflow=analysis to atomically create the record and enqueue War Room; both Decision Ledger and War Room scopes, quotas and runtime flags are required. No partial registration if queue reservation fails. On an ambiguous response, retain the Idempotency-Key UUID and recover via GET with request_id. No automatic approval or execution. Optional workflow=governance requires five scopes (decision_ledger, war_room, decision_assurance, delegation_of_authority, evidence_identification), reserves each once, registers up to five unverified claims and records a current-policy preflight before running AI. The context plus labeled claims must fit 12000 characters. This is not a bound policy evaluation, verification, approval or authorization.",
+        "description": "Requires Decision Ledger entitlement on an active enterprise API credential. No application user registration required. An organization record and active matched contract/licence remain required. Does not authorize or commit a decision. Use workflow=analysis to atomically create the record and enqueue War Room; both Decision Ledger and War Room scopes, quotas and runtime flags are required. No partial registration if queue reservation fails. On an ambiguous response, retain the Idempotency-Key UUID and recover via GET with request_id. No automatic approval or execution. Optional workflow=governance requires five scopes (decision_ledger, war_room, decision_assurance, delegation_of_authority, evidence_identification), reserves each once, registers up to five unverified claims and records a current-policy preflight before running AI. The context plus labeled claims must fit 12000 characters. This is not a bound policy evaluation, verification, approval or authorization. workflow=unified uses the same five-scope governed registration and linked War Room execution, enabling automatic final retrieval via GET /v1/decisions?request_id=UUID&view=unified. The initial 202 also carries response_mode=automatic and execution_allowed=false. No automatic decision submission retry. For analysis-only licenses use workflow=analysis, optionally with view=unified for retrieval.",
         "security": [
           {
             "bearerAuth": []
@@ -5068,14 +5068,15 @@
                     "enum": [
                       "register",
                       "analysis",
-                      "governance"
+                      "governance",
+                      "unified"
                     ],
                     "default": "register"
                   },
                   "evidence": {
                     "type": "array",
                     "maxItems": 5,
-                    "description": "Only workflow=governance. Statements are unverified and source references are not fetched.",
+                    "description": "Only workflow=governance or workflow=unified. Statements are unverified and source references are not fetched.",
                     "items": {
                       "type": "object",
                       "additionalProperties": false,
@@ -5174,6 +5175,12 @@
                         "null"
                       ],
                       "description": "Current draft policy snapshot; authorization_status remains not_evaluated."
+                    },
+                    "response_mode": {
+                      "const": "automatic"
+                    },
+                    "execution_allowed": {
+                      "const": false
                     }
                   },
                   "required": [
@@ -5303,7 +5310,7 @@
       "get": {
         "operationId": "get_decision",
         "summary": "Retrieve or discover registered decisions",
-        "description": "Requires Decision Ledger scope. Uses the same canonical decision records as the application, excluding encrypted records. Pass decision_id for details, or omit it to discover organization decisions. To recover an integrated analysis, pass request_id (the original Idempotency-Key), not decision_id or pagination. Requires both scopes; reads existing status without running AI again. Governance recovery requires all five original product scopes; preflight snapshot is not a current authorization. For integrated retrieval supply exactly one of decision_id or original registration request_id and include (1–6 comma-separated sections). All sections require current entitlement and runtime availability; Decision Ledger and every metered projection consume their usual quota, while analysis only reads the existing linked session. If any requested projection fails, no data is returned and all bundle reservations roll back. Analysis can be not_available for a decision with no linked API workflow. Reported outcomes require an API-origin decision owned by this account. Bundle limit defaults to 10, maximum 25 per collection; offset applies to each collection independently. No analysis, verification, approval or execution is initiated. The request_id bundle is correlated to the API-origin registration and returns request_id alongside decision_id. Bare request_id retains the non-metered workflow status behavior; include explicitly requests the metered unified record.",
+        "description": "Requires Decision Ledger scope. Uses the same canonical decision records as the application, excluding encrypted records. Pass decision_id for details, or omit it to discover organization decisions. To recover an integrated analysis, pass request_id (the original Idempotency-Key), not decision_id or pagination. Requires both scopes; reads existing status without running AI again. Governance recovery requires all five original product scopes; preflight snapshot is not a current authorization. For integrated retrieval supply exactly one of decision_id or original registration request_id and include (1–6 comma-separated sections). All sections require current entitlement and runtime availability; Decision Ledger and every metered projection consume their usual quota, while analysis only reads the existing linked session. If any requested projection fails, no data is returned and all bundle reservations roll back. Analysis can be not_available for a decision with no linked API workflow. Reported outcomes require an API-origin decision owned by this account. Bundle limit defaults to 10, maximum 25 per collection; offset applies to each collection independently. No analysis, verification, approval or execution is initiated. The request_id bundle is correlated to the API-origin registration and returns request_id alongside decision_id. Bare request_id retains the non-metered workflow status behavior; include explicitly requests the metered unified record. Automatic mode: use view=unified with exactly one API-owned decision_id or original request_id, without include. While a linked workflow is running returns 202 and non-metered progress. At terminal status, SQL discovers all eligible runtime-enabled projections and returns them transactionally (including coverage.included and coverage.not_included), chargeable Decision Ledger and each included metered projection; no partial response on a quota failure. Both reviewed and customer-reported outcome reads meter separately. If a linked governed workflow loses mandatory scopes/gates, retrieval fails closed. Automatic page size defaults to 5, max 25; limit/offset apply independently to collections. Not a permission to execute.",
         "security": [
           {
             "bearerAuth": []
@@ -5347,7 +5354,7 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "Original registration Idempotency-Key UUID. With include, retrieves a unified record; without include, retrieves existing analysis status only. Mutually exclusive with decision_id; pagination is valid only with include."
+            "description": "Original registration Idempotency-Key UUID. With view=unified, polls and returns automatic terminal response; with include, retrieves selected sections; without either, retrieves analysis status only. Mutually exclusive with decision_id."
           },
           {
             "name": "include",
@@ -5380,7 +5387,16 @@
                 ]
               }
             },
-            "description": "Requires exactly one of decision_id or request_id. Explicit section names only. Metered separately, including both outcome projections if selected."
+            "description": "Requires exactly one of decision_id or request_id. Explicit section names only. Metered separately, including both outcome projections if selected. Mutually exclusive with view=unified."
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "const": "unified"
+            },
+            "description": "Automatic scope-driven response for an account-owned API decision. Mutually exclusive with include. Requires feature gate; no selector list required."
           }
         ],
         "responses": {
@@ -5588,6 +5604,163 @@
                         }
                       },
                       "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "response_mode",
+                        "request_id",
+                        "decision_id",
+                        "decision",
+                        "sections",
+                        "coverage",
+                        "analysis_status",
+                        "offset",
+                        "limit",
+                        "execution_allowed",
+                        "authorization_status",
+                        "retrieved_at"
+                      ],
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "response_mode": {
+                          "const": "automatic"
+                        },
+                        "request_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "decision": {
+                          "type": "object",
+                          "required": [
+                            "decision_id"
+                          ],
+                          "properties": {
+                            "decision_id": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          },
+                          "additionalProperties": true
+                        },
+                        "sections": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "enum": [
+                              "analysis",
+                              "decision_trail",
+                              "decision_replay",
+                              "decision_map",
+                              "decision_ownership",
+                              "decision_assurance",
+                              "decision_exposure",
+                              "delegation_of_authority",
+                              "evidence_identification",
+                              "evidence_verification",
+                              "outcome_intelligence",
+                              "reported_outcomes",
+                              "pattern_intelligence",
+                              "governance_report"
+                            ]
+                          },
+                          "additionalProperties": {
+                            "type": "object"
+                          }
+                        },
+                        "coverage": {
+                          "type": "object",
+                          "required": [
+                            "included",
+                            "not_included"
+                          ],
+                          "properties": {
+                            "included": {
+                              "type": "array",
+                              "uniqueItems": true,
+                              "maxItems": 14,
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "analysis",
+                                  "decision_trail",
+                                  "decision_replay",
+                                  "decision_map",
+                                  "decision_ownership",
+                                  "decision_assurance",
+                                  "decision_exposure",
+                                  "delegation_of_authority",
+                                  "evidence_identification",
+                                  "evidence_verification",
+                                  "outcome_intelligence",
+                                  "reported_outcomes",
+                                  "pattern_intelligence",
+                                  "governance_report"
+                                ]
+                              }
+                            },
+                            "not_included": {
+                              "type": "array",
+                              "uniqueItems": true,
+                              "maxItems": 14,
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "analysis",
+                                  "decision_trail",
+                                  "decision_replay",
+                                  "decision_map",
+                                  "decision_ownership",
+                                  "decision_assurance",
+                                  "decision_exposure",
+                                  "delegation_of_authority",
+                                  "evidence_identification",
+                                  "evidence_verification",
+                                  "outcome_intelligence",
+                                  "reported_outcomes",
+                                  "pattern_intelligence",
+                                  "governance_report"
+                                ]
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "analysis_status": {
+                          "enum": [
+                            "completed",
+                            "failed",
+                            "not_available",
+                            "not_included"
+                          ]
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 25
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        },
+                        "authorization_status": {
+                          "const": "not_evaluated"
+                        },
+                        "retrieved_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "additionalProperties": false
                     }
                   ]
                 }
@@ -5699,6 +5872,54 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Automatic workflow still in progress; no metered projection reads",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "response_mode",
+                    "request_id",
+                    "decision_id",
+                    "execution_allowed",
+                    "authorization_status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "running"
+                    },
+                    "response_mode": {
+                      "const": "automatic"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "authorization_status": {
+                      "const": "not_evaluated"
+                    }
+                  },
                   "additionalProperties": true
                 }
               }
