@@ -1,0 +1,54 @@
+name: Frankfurt relational baseline validation
+on:
+  pull_request:
+    paths:
+      - 'docs/frankfurt-history/baseline/**'
+      - 'scripts/frankfurt-baseline*.py'
+      - 'tests/frankfurt-baseline*'
+      - '.github/workflows/frankfurt-baseline-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  relational-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: frankfurt_baseline_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: local_test_only
+      PGDATABASE: frankfurt_baseline_test
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/frankfurt-baseline.test.py
+      - name: Recreate data-free relational layer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-baseline.py sql > "$RUNNER_TEMP/frankfurt-baseline.sql"
+          psql -v ON_ERROR_STOP=1 -f tests/frankfurt-baseline-fixture.sql
+          psql -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-baseline.sql" >/dev/null
+      - name: Compare exact catalog exports and verify empty tables
+        run: python3 scripts/frankfurt-baseline.py verify
+      - run: python3 tests/frankfurt-baseline-security.test.py
+      - name: Replay screened policies and security-invoker views
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-baseline-security.py sql > "$RUNNER_TEMP/frankfurt-security.sql"
+          psql -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-security.sql" >/dev/null
+      - name: Compare screened policy and view catalogs
+        run: python3 scripts/frankfurt-baseline-security.py verify

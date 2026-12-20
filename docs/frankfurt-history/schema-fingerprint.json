@@ -1,0 +1,56 @@
+{
+  "captured_on": "2026-12-20",
+  "scope": "Frankfurt read-only catalog fingerprint; no table rows",
+  "summary": [
+    {
+      "kind": "columns",
+      "objects": 1439,
+      "fingerprint": "6448811e5fd82c8dc56ecba45d6dec9e21afe9506c4ad55129605b4e5341a971"
+    },
+    {
+      "kind": "constraints",
+      "objects": 660,
+      "fingerprint": "8b36f65e45a84618766b476ae07f4037f173d6c4c239021fe65110bdd7e1108e"
+    },
+    {
+      "kind": "enums",
+      "objects": 2,
+      "fingerprint": "9add996c51b42f3950c39fbbbd6250fb6ab311b0f8487f01d49269e5881e8f74"
+    },
+    {
+      "kind": "extensions",
+      "objects": 8,
+      "fingerprint": "fdc55914db5c5b71c0c2af224c64036a7a57a295bce7eeb4814e19f5b1a969ef"
+    },
+    {
+      "kind": "functions",
+      "objects": 324,
+      "fingerprint": "2ba537d2ef192e15fd5a0204dde4258dc7e5463359e3743f4f042b266a3a231d"
+    },
+    {
+      "kind": "indexes",
+      "objects": 460,
+      "fingerprint": "1aaa930b980db0e4b2e0d68d9bf8bafd421e6caaa42120b0a5d172e1cf790309"
+    },
+    {
+      "kind": "policies",
+      "objects": 320,
+      "fingerprint": "05b020d2773c0f645dc0b50db65dedf4ea68180668507dd1954fc9bcdfbc5e73"
+    },
+    {
+      "kind": "relations",
+      "objects": 164,
+      "fingerprint": "8edda1b90c2fec8989cd49998f25c260128248762618f71f596db511ff8c3832"
+    },
+    {
+      "kind": "schema_grants",
+      "objects": 3,
+      "fingerprint": "cb700b935890abc177070a43003cbd4514eb002c479ab94219427c39d838fd0c"
+    },
+    {
+      "kind": "triggers",
+      "objects": 114,
+      "fingerprint": "e8a6d65710ce5b702f10086a3dd3e4e3ad61b7621733435bbe3315e8cdd01f7a"
+    }
+  ]
+}

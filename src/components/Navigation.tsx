@@ -224,7 +224,7 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
             </button>
             {group.leaves && isOpen && (
               <div className="mt-1 mb-2 space-y-0.5">
-                {group.leaves.map(leaf => {
+                {group.leaves.filter(leaf => leaf.id !== 'agent-workforce' || (governanceAccess.data === true && !governanceAccess.isError)).map(leaf => {
                   const leafActive = activeNavId === leaf.id;
                   return (
                     <button

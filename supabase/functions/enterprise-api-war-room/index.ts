@@ -18,12 +18,13 @@ Deno.serve(async(req)=>{
  let account:string|undefined;let session:string|undefined;
  try{
   const asyncMode=Deno.env.get("ENTERPRISE_WAR_ROOM_ASYNC_ENABLED")==="true";
+  if(input.decision_id&&!asyncMode)return reply(503,{error:"linked_analysis_unavailable"});
   const reservation=await reserveEnterpriseRequest(client,req,"war_room",true,asyncMode?input:undefined);
   if(reservation.status!=="accepted"||!("account_id" in reservation)||!reservation.account_id)return reply(reservation.http,{error:reservation.status});
   account=reservation.account_id;
   if(!("session_id" in reservation)||!reservation.session_id)return reply(503,{error:"session_unavailable"});
   session=reservation.session_id;
-  if(asyncMode)return new Response(JSON.stringify({session_id:session,status:"running"}),{status:202,headers:{...headers,"Retry-After":"5"}});
+  if(asyncMode)return new Response(JSON.stringify({session_id:session,status:"running",...(input.decision_id?{decision_id:input.decision_id}:{})}),{status:202,headers:{...headers,"Retry-After":"5"}});
   const result=await executeWarRoom(client,account,req.headers.get("idempotency-key")!,input);
   const {error:saveError}=await client.from("enterprise_api_war_room_sessions").update({status:"completed",result,completed_at:new Date().toISOString()}).eq("id",session).eq("account_id",account).eq("status","running").select("id").single();
   if(saveError)throw new Error("storage_failure");

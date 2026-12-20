@@ -185,3 +185,32 @@ verify_jwt = false
 # Internal worker authenticates using its dedicated secret.
 [functions.enterprise-api-war-room-worker]
 verify_jwt = false
+
+[functions.enterprise-api-decisions]
+verify_jwt = false
+
+[functions.enterprise-api-access]
+verify_jwt = false
+
+[functions.enterprise-api-authorizations]
+verify_jwt = false
+
+# Human review deliberately requires a signed-in app user, not an API key.
+[functions.enterprise-api-human-review]
+verify_jwt = true
+
+[functions.enterprise-api-action-verifications]
+verify_jwt = false
+
+[functions.enterprise-api-execution-permits]
+verify_jwt = false
+
+[functions.enterprise-api-execution-outcomes]
+verify_jwt = false
+
+# Internal worker; never exposed through the customer gateway.
+[functions.enterprise-api-quick-analysis-worker]
+verify_jwt = false
+
+[functions.enterprise-api-outcome-review]
+verify_jwt = false

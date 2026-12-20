@@ -5,6 +5,17 @@ on:
       - 'src/pages/AdminDashboard.tsx'
       - 'src/components/admin/**'
       - 'src/tests/EnterpriseApi.test.tsx'
+      - 'src/tests/AgentWorkforce.test.tsx'
+      - 'src/tests/AgentActionReviews.test.tsx'
+      - 'src/components/AgentActionReviews.tsx'
+      - 'src/components/ApiDecisionHandoff.tsx'
+      - 'src/tests/ApiDecisionHandoff.test.tsx'
+      - 'src/components/OutcomeDisputes.tsx'
+      - 'src/pages/MyApprovalsPage.tsx'
+      - 'src/pages/AgentWorkforcePage.tsx'
+      - 'src/lib/navStructure.ts'
+      - 'src/components/Navigation.tsx'
+      - 'src/App.tsx'
       - '.github/workflows/admin-ux-validation.yml'
   workflow_dispatch:
 permissions:
@@ -20,5 +31,5 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run typecheck
-      - run: npx vitest run src/tests/EnterpriseApi.test.tsx
+      - run: npx vitest run src/tests/EnterpriseApi.test.tsx src/tests/AgentWorkforce.test.tsx src/tests/AgentActionReviews.test.tsx src/tests/ApiDecisionHandoff.test.tsx
       - run: npm run build

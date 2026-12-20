@@ -47,6 +47,7 @@ export const NAV_STRUCTURE: NavGroup[] = [
     icon: 'shield',
     leaves: [
       { id: 'governance-policies', label: 'Decision Policies' },
+      { id: 'agent-workforce', label: 'Agent Workforce' },
       ...(FLAGS.authorityGrants ? [{ id: 'delegation-of-authority', label: 'Delegation of Authority' }] : []),
       ...(FLAGS.decisionAssurance ? [{ id: 'decision-assurance', label: 'Decision Assurance' }] : []),
       ...(FLAGS.decisionExposure ? [{ id: 'decision-exposure', label: 'Decision Exposure' }] : []),
@@ -103,6 +104,8 @@ export function resolveNavTarget(
       return { page: 'intelligence', initialTab: id, activeId: id };
     case 'governance-policies':
       return { page: 'governance', activeId: id };
+    case 'agent-workforce':
+      return { page: 'agent-workforce', activeId: id };
     case 'decision-assurance':
       return { page: 'decision-assurance', activeId: id };
     case 'decision-exposure':
