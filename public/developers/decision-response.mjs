@@ -211,7 +211,7 @@ function executionOutcomes(parent,receipts){
 }
 function sectionView(parent,key,payload){
  if(key==="governance_preflight"){preflight(parent,payload);return;}
- const section=card(parent,label(key));
+ const section=card(parent,key==="analysis"&&payload?.analysis_type==="quick_analysis"?"Quick Analysis":label(key));
  if(!record(payload)){paragraph(section,"No usable section data returned.","dr-muted");return;}
  badge(section,...recordedStatus(payload.status));
  if(key==="analysis"){analysis(section,payload);return;}
@@ -283,7 +283,7 @@ function overview(parent,payload,groups){
  if(Object.keys(meta).length)fields(card(parent,"Decision details"),meta);
  const section=payload.sections?.analysis;
  if(record(section)) {
-  const c=card(parent,"Analysis summary");badge(c,...recordedStatus(section.status));analysis(c,section,true);
+  const c=card(parent,section.analysis_type==="quick_analysis"?"Quick Analysis summary":"Analysis summary");badge(c,...recordedStatus(section.status));analysis(c,section,true);
   if(record(section.governance_preflight)){
    const g=section.governance_preflight,c=card(parent,"Governance review");badge(c,...recordedStatus(g.status));
    if(Array.isArray(g.blockers))paragraph(c,g.blockers.length?g.blockers.length+" returned requirement(s) need attention. Open Review for details.":"No blockers returned by this preflight. This does not grant authorization.","dr-muted");

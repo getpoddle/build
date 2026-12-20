@@ -55,3 +55,15 @@ test("automatic workflow submits once, polls without a section list and returns 
   await assert.rejects(runDecisionWorkflow({key:"synthetic",requestId,automatic:true,onUpdate:()=>assert.fail(),fetcher:async()=>new Response(JSON.stringify(bad))}),/Unexpected/);
  }
 });
+
+test("linked Quick Analysis sends one explicit quick submission and polls automatic response",async()=>{
+ const all=["analysis","decision_trail","decision_replay","decision_map","decision_ownership","decision_assurance","decision_exposure","delegation_of_authority","evidence_identification","evidence_verification","outcome_intelligence","reported_outcomes","pattern_intelligence","governance_report"];
+ const final={status:"ok",response_mode:"automatic",request_id:requestId,decision_id:"d",decision:{decision_id:"d"},authorization_status:"not_evaluated",execution_allowed:false,analysis_status:"completed",sections:{analysis:{status:"completed",analysis_type:"quick_analysis",result:{analysis:"Advisory response",advisory_only:true}}},coverage:{included:["analysis"],not_included:all.slice(1)}};
+ let count=0;
+ const r=await runDecisionWorkflow({key:"synthetic",requestId,input:{title:"Q",description:"C",workflow:"quick"},sleep:async()=>{},onUpdate:()=>{},fetcher:async(url,options)=>{
+  count++;
+  if(count===1){assert.equal(options.method,"POST");assert.equal(JSON.parse(options.body).workflow,"quick");return new Response(JSON.stringify({status:"running",response_mode:"automatic",request_id:requestId,decision_id:"d",execution_allowed:false,authorization_status:"not_evaluated",analysis_type:"quick_analysis"}),{status:202});}
+  assert.equal(options.method,"GET");assert.equal(url,"/v1/decisions?request_id="+requestId+"&view=unified");return new Response(JSON.stringify(final));
+ }});
+ assert.deepEqual(r,final);assert.equal(count,2);
+});

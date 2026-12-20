@@ -18,10 +18,10 @@ export function parseDecisionInput(value:unknown):DecisionInput{
 }
 
 export type SubmittedEvidence={statement:string;source_reference?:string};
-export function parseDecisionSubmission(value:unknown):{input:DecisionInput;workflow:"register"|"analysis"|"governance"|"unified";evidence:SubmittedEvidence[]}{
+export function parseDecisionSubmission(value:unknown):{input:DecisionInput;workflow:"register"|"analysis"|"governance"|"unified"|"quick";evidence:SubmittedEvidence[]}{
  if(!value||typeof value!=="object"||Array.isArray(value))throw Error("invalid_input");
  const {workflow,evidence,...fields}=value as Record<string,unknown>;
- if(workflow!==undefined&&workflow!=="analysis"&&workflow!=="register"&&workflow!=="governance"&&workflow!=="unified")throw Error("invalid_workflow");
+ if(workflow!==undefined&&workflow!=="analysis"&&workflow!=="register"&&workflow!=="governance"&&workflow!=="unified"&&workflow!=="quick")throw Error("invalid_workflow");
  if(evidence!==undefined&&workflow!=="governance"&&workflow!=="unified")throw Error("invalid_evidence");
  if(evidence!==undefined&&(!Array.isArray(evidence)||evidence.length>5))throw Error("invalid_evidence");
  const claims=(evidence as unknown[]|undefined??[]).map(item=>{
@@ -31,7 +31,7 @@ export function parseDecisionSubmission(value:unknown):{input:DecisionInput;work
   if(e.source_reference!==undefined&&(typeof e.source_reference!=="string"||!e.source_reference.trim()||e.source_reference.trim().length>500))throw Error("invalid_evidence");
   return {statement:e.statement.trim(),...(typeof e.source_reference==="string"?{source_reference:e.source_reference.trim()}:{})};
  });
- return {input:parseDecisionInput(fields),workflow:workflow==="analysis"||workflow==="governance"||workflow==="unified"?workflow:"register",evidence:claims};
+ return {input:parseDecisionInput(fields),workflow:workflow==="analysis"||workflow==="governance"||workflow==="unified"||workflow==="quick"?workflow:"register",evidence:claims};
 }
 
 export const bundleSections=["analysis","decision_trail","decision_replay","decision_map","decision_ownership","decision_assurance","decision_exposure","delegation_of_authority","evidence_identification","evidence_verification","outcome_intelligence","reported_outcomes","pattern_intelligence","governance_report"] as const;

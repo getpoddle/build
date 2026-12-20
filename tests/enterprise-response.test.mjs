@@ -137,3 +137,12 @@ test("consumed permits and conflicting signed outcomes are displayed without imp
  buttons(el).find(b=>b.textContent==="Results").click();
  assert.match(el.textContent,/Registered reports agree/);
 });
+
+test("Quick Analysis is distinguished from War Room in integrated response",()=>{
+ const el=root();
+ renderResponse(el,{...record,response_mode:"automatic",sections:{analysis:{status:"completed",analysis_type:"quick_analysis",result:{analysis:"One-model advisory result",advisory_only:true}}}});
+ assert.match(el.textContent,/Quick Analysis summary/);
+ assert.match(el.textContent,/One-model advisory result/);
+ buttons(el).find(b=>b.textContent==="Analysis").click();
+ assert.match(el.textContent,/Quick Analysis/);
+});

@@ -207,3 +207,7 @@ verify_jwt = false
 
 [functions.enterprise-api-execution-outcomes]
 verify_jwt = false
+
+# Internal worker; never exposed through the customer gateway.
+[functions.enterprise-api-quick-analysis-worker]
+verify_jwt = false

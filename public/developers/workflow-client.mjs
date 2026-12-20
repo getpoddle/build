@@ -1,5 +1,5 @@
 // Same-origin workflow runner. One POST only; subsequent requests are reads.
-export async function runDecisionWorkflow({key,requestId,input,signal,onUpdate,fetcher=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),maxChecks=24,automatic=input?.workflow==="unified"}){
+export async function runDecisionWorkflow({key,requestId,input,signal,onUpdate,fetcher=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),maxChecks=24,automatic=input?.workflow==="unified"||input?.workflow==="quick"}){
  const headers={Authorization:"Bearer "+key};
  const query="/v1/decisions?request_id="+encodeURIComponent(requestId)+(automatic?"&view=unified":"");
  async function send(path,options){
@@ -16,7 +16,7 @@ export async function runDecisionWorkflow({key,requestId,input,signal,onUpdate,f
   onUpdate(data);
   return data;
  }
- let data=input?await send("/v1/decisions",{method:"POST",headers:{...headers,"Content-Type":"application/json","Idempotency-Key":requestId},body:JSON.stringify({...input,workflow:input.workflow==="unified"?"unified":input.workflow==="governance"?"governance":"analysis"})}):await send(query,{method:"GET",headers});
+ let data=input?await send("/v1/decisions",{method:"POST",headers:{...headers,"Content-Type":"application/json","Idempotency-Key":requestId},body:JSON.stringify({...input,workflow:input.workflow==="unified"?"unified":input.workflow==="quick"?"quick":input.workflow==="governance"?"governance":"analysis"})}):await send(query,{method:"GET",headers});
  for(let i=0;data.status==="running"&&i<maxChecks;i++){
   await sleep(i<6?5000:10000);
   data=await send(query,{method:"GET",headers});

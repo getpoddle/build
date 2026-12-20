@@ -26,7 +26,7 @@ SET LOCAL ROLE service_role;
 DO $$
 DECLARE reg uuid:=gen_random_uuid();d uuid; r jsonb; before_usage jsonb; sections text[]:=ARRAY['analysis','decision_trail','decision_replay','decision_map','decision_ownership','decision_assurance','decision_exposure','delegation_of_authority','evidence_identification','evidence_verification','outcome_intelligence','reported_outcomes','pattern_intelligence','governance_report'];
 BEGIN
- IF has_function_privilege('authenticated','public.enterprise_api_read_automatic_decision(text,uuid,uuid,text[],integer,integer,boolean,boolean)','EXECUTE') OR has_function_privilege('anon','public.enterprise_api_read_automatic_decision(text,uuid,uuid,text[],integer,integer,boolean,boolean)','EXECUTE') THEN RAISE EXCEPTION 'Automatic RPC exposure'; END IF;
+ IF has_function_privilege('authenticated','public.enterprise_api_read_automatic_decision(text,uuid,uuid,text[],integer,integer,boolean,boolean,boolean)','EXECUTE') OR has_function_privilege('anon','public.enterprise_api_read_automatic_decision(text,uuid,uuid,text[],integer,integer,boolean,boolean,boolean)','EXECUTE') THEN RAISE EXCEPTION 'Automatic RPC exposure'; END IF;
  r:=public.enterprise_api_register_decision(repeat('a',64),reg,'{"title":"Test automatic response","description":"No application user"}');
  d:=(r->>'decision_id')::uuid;
  IF public.enterprise_api_read_automatic_decision(repeat('b',64),reg,NULL,sections,0,5,true) IS NOT NULL OR public.enterprise_api_read_automatic_decision(repeat('b',64),NULL,d,sections,0,5,true) IS NOT NULL OR public.enterprise_api_read_automatic_decision(repeat('c',64),reg,NULL,sections,0,5,true) IS NOT NULL THEN RAISE EXCEPTION 'Tenant or ledger isolation failed';END IF;

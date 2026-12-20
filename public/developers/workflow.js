@@ -1,5 +1,5 @@
-import {renderResponse,clearResponse} from "./decision-response.mjs?v=7";
-import {runDecisionWorkflow} from "./workflow-client.mjs?v=2";
+import {renderResponse,clearResponse} from "./decision-response.mjs?v=8";
+import {runDecisionWorkflow} from "./workflow-client.mjs?v=3";
 const el=id=>document.getElementById("workflow-"+id);
 let controller=null,activeDecision=null;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -7,6 +7,7 @@ function update(data){
  activeDecision=uuid.test(data.decision_id||'')?data.decision_id:null;
  el("next").hidden=!activeDecision;
  el("ledger").textContent="Registered · "+data.decision_id;
+ el("analysis-label").textContent=data.analysis_type==="quick_analysis"||data.sections?.analysis?.analysis_type==="quick_analysis"?"Quick Analysis":"War Room analysis";
  if(data.status==="ok"&&data.response_mode==="automatic"){
   el("analysis").textContent=data.analysis_status==="completed"?"Completed":data.analysis_status==="failed"?"Failed":"No linked analysis";
   const g=data.sections?.analysis?.governance_preflight;
@@ -38,14 +39,14 @@ async function run(start){
  activeDecision=null;el("next").hidden=true;
  controller=new AbortController();
  try{
-  const result=await runDecisionWorkflow({key,requestId,input,automatic:mode==="unified",signal:controller.signal,onUpdate:update});
+  const result=await runDecisionWorkflow({key,requestId,input,automatic:mode==="unified"||mode==="quick",signal:controller.signal,onUpdate:update});
   if(result.status==="running")el("status").textContent="Still running. Use the existing request ID to check later.";
 
  }catch(err){
   el("status").textContent=(controller.signal.aborted?"Status checks stopped.":err instanceof Error?err.message:"Connection interrupted.")+" Retain the request ID; do not resubmit if the outcome is uncertain.";
  }finally{controller=null;el("start").disabled=el("check").disabled=false;el("stop").disabled=true;el("consent").checked=false;}
 }
-function updateMode(){const mode=el("mode").value,governed=mode==="governance"||mode==="unified";el("governance-inputs").hidden=!governed;el("scope").textContent=mode==="unified"?"Requires Decision Ledger, War Room, Decision Assurance, Delegation of Authority and Evidence Identification. Includes every additional eligible read section; applicable read usage is charged on terminal retrieval.":governed?"Requires five scopes: Decision Ledger, War Room, Decision Assurance, Delegation of Authority and Evidence Identification. Supporting claims are not verified; actual approval is separate.":"Requires Decision Ledger and War Room.";}
+function updateMode(){const mode=el("mode").value,governed=mode==="governance"||mode==="unified";el("governance-inputs").hidden=!governed;el("scope").textContent=mode==="quick"?"Requires Decision Ledger and Quick Analysis. The result is advisory; no governance preflight or War Room call. All eligible read sections are included.":mode==="unified"?"Requires Decision Ledger, War Room, Decision Assurance, Delegation of Authority and Evidence Identification. Includes every additional eligible read section; applicable read usage is charged on terminal retrieval.":governed?"Requires five scopes: Decision Ledger, War Room, Decision Assurance, Delegation of Authority and Evidence Identification. Supporting claims are not verified; actual approval is separate.":"Requires Decision Ledger and War Room.";}
 el("mode").addEventListener("change",updateMode);updateMode();
 el("form").addEventListener("submit",event=>{event.preventDefault();void run(true);});
 el("check").addEventListener("click",()=>void run(false));
