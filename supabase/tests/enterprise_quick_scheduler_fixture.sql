@@ -56,7 +56,8 @@ DO $$ BEGIN
 END $$;
 UPDATE vault.decrypted_secrets SET decrypted_secret=repeat('x',32) WHERE name='enterprise_quick_analysis_worker_secret';
 DO $$ BEGIN
- IF enterprise_internal.dispatch_quick_worker() IS NULL OR (SELECT count(*) FROM net.test_dispatches)<>1 THEN RAISE EXCEPTION 'Valid mock dispatch missing';END IF;
+ IF enterprise_internal.dispatch_quick_worker() IS NULL THEN RAISE EXCEPTION 'Valid mock dispatch rejected';END IF;
+ IF (SELECT count(*) FROM net.test_dispatches)<>1 THEN RAISE EXCEPTION 'Valid mock dispatch missing';END IF;
 END $$;
 SET LOCAL ROLE service_role;
 DO $$ DECLARE j record;BEGIN
@@ -68,7 +69,8 @@ DO $$ BEGIN
 END $$;
 UPDATE public.enterprise_api_quick_analysis_jobs SET claimed_at=clock_timestamp()-interval '31 minutes' WHERE request_id='99500000-0000-4000-8000-000000000003';
 DO $$ BEGIN
- IF enterprise_internal.dispatch_quick_worker() IS NULL OR (SELECT count(*) FROM net.test_dispatches)<>2 THEN RAISE EXCEPTION 'Abandoned claim not dispatched for recovery';END IF;
+ IF enterprise_internal.dispatch_quick_worker() IS NULL THEN RAISE EXCEPTION 'Abandoned claim dispatch rejected';END IF;
+ IF (SELECT count(*) FROM net.test_dispatches)<>2 THEN RAISE EXCEPTION 'Abandoned claim not dispatched for recovery';END IF;
 END $$;
 UPDATE cron.job SET command='SELECT 1;' WHERE jobname='enterprise-quick-analysis-worker';
 DO $$ BEGIN
