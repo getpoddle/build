@@ -56,6 +56,7 @@ BEGIN
   ('decision_claim_evidence','decision','workspace_id'),
   ('domain_owners','decision','workspace_id'),
   ('decision_outcome_plans','decision','workspace_id'),
+  ('decision_outcome_metrics','decision','workspace_id'),
   ('decision_versions','decision','workspace_id'),
   ('decision_lifecycles','decision','workspace_id'),
   ('workspace_synthesis','decision','workspace_id'),

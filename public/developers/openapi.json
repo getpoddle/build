@@ -3262,7 +3262,9 @@
                               "required": [
                                 "metrics",
                                 "measurements",
-                                "reviews"
+                                "reviews",
+                                "review_scope",
+                                "limitations"
                               ],
                               "properties": {
                                 "metrics": {
@@ -3325,7 +3327,11 @@
                                       "actual_value",
                                       "actual_text",
                                       "milestone_completed",
-                                      "measured_at"
+                                      "measured_at",
+                                      "version_id",
+                                      "version_number",
+                                      "version_binding",
+                                      "metric_snapshot"
                                     ],
                                     "properties": {
                                       "id": {
@@ -3345,6 +3351,34 @@
                                       },
                                       "measured_at": {
                                         "description": "Recorded measured at"
+                                      },
+                                      "version_id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "version_number": {
+                                        "type": [
+                                          "integer",
+                                          "null"
+                                        ]
+                                      },
+                                      "version_binding": {
+                                        "type": "string",
+                                        "enum": [
+                                          "current_bound_version",
+                                          "historical_version",
+                                          "not_currently_bound",
+                                          "invalid_version",
+                                          "invalid_metric_snapshot"
+                                        ],
+                                        "description": "Recorded version binding; never execution permission or independent verification."
+                                      },
+                                      "metric_snapshot": {
+                                        "type": [
+                                          "object",
+                                          "null"
+                                        ],
+                                        "description": "Allowlisted original metric fields from the immutable decision version; null if the snapshot or version is invalid."
                                       }
                                     }
                                   }
@@ -3361,7 +3395,11 @@
                                       "assumptions_validated",
                                       "assumptions_invalidated",
                                       "corrective_actions",
-                                      "reviewed_at"
+                                      "reviewed_at",
+                                      "version_id",
+                                      "version_number",
+                                      "version_binding",
+                                      "review_scope"
                                     ],
                                     "properties": {
                                       "id": {
@@ -3387,9 +3425,39 @@
                                       },
                                       "reviewed_at": {
                                         "description": "Recorded reviewed at"
+                                      },
+                                      "version_id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "version_number": {
+                                        "type": [
+                                          "integer",
+                                          "null"
+                                        ]
+                                      },
+                                      "version_binding": {
+                                        "type": "string",
+                                        "enum": [
+                                          "current_bound_version",
+                                          "historical_version",
+                                          "not_currently_bound",
+                                          "invalid_version"
+                                        ],
+                                        "description": "Recorded version binding; never execution permission or independent verification."
+                                      },
+                                      "review_scope": {
+                                        "const": "decision_version",
+                                        "description": "The review assesses the decision version, not every measurement."
                                       }
                                     }
                                   }
+                                },
+                                "review_scope": {
+                                  "const": "decision_version"
+                                },
+                                "limitations": {
+                                  "type": "string"
                                 }
                               }
                             }
@@ -3658,7 +3726,7 @@
             "description": "Read customer-reported observations for decision_id; default returns existing outcome intelligence."
           }
         ],
-        "description": "undefined When view=reported, requires decision_id and returns metered, paginated unverified observations."
+        "description": "When view=reported, requires decision_id and returns metered, paginated unverified observations. Recorded measurements and reviews identify their decision version and binding status. Measurement snapshots preserve originally committed targets. Version reviews do not verify every measurement or authorize execution."
       },
       "post": {
         "summary": "Record a customer-reported external outcome",
@@ -4142,7 +4210,75 @@
                               "description": "Recorded financial commitments"
                             },
                             "outcome_reviews": {
-                              "description": "Recorded outcome reviews"
+                              "description": "Recorded decision-version outcome reviews.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "overall_assessment",
+                                  "executive_summary",
+                                  "lessons_learned",
+                                  "assumptions_validated",
+                                  "assumptions_invalidated",
+                                  "corrective_actions",
+                                  "reviewed_at",
+                                  "version_id",
+                                  "version_number",
+                                  "version_binding",
+                                  "review_scope"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "overall_assessment": {
+                                    "description": "Recorded overall assessment"
+                                  },
+                                  "executive_summary": {
+                                    "description": "Recorded executive summary"
+                                  },
+                                  "lessons_learned": {
+                                    "description": "Recorded lessons learned"
+                                  },
+                                  "assumptions_validated": {
+                                    "description": "Recorded assumptions validated"
+                                  },
+                                  "assumptions_invalidated": {
+                                    "description": "Recorded assumptions invalidated"
+                                  },
+                                  "corrective_actions": {
+                                    "description": "Recorded corrective actions"
+                                  },
+                                  "reviewed_at": {
+                                    "description": "Recorded reviewed at"
+                                  },
+                                  "version_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "version_number": {
+                                    "type": [
+                                      "integer",
+                                      "null"
+                                    ]
+                                  },
+                                  "version_binding": {
+                                    "type": "string",
+                                    "enum": [
+                                      "current_bound_version",
+                                      "historical_version",
+                                      "not_currently_bound",
+                                      "invalid_version"
+                                    ],
+                                    "description": "Recorded version binding; never execution permission or independent verification."
+                                  },
+                                  "review_scope": {
+                                    "const": "decision_version",
+                                    "description": "The review assesses the decision version, not every measurement."
+                                  }
+                                }
+                              }
                             },
                             "record_versions": {
                               "description": "Recorded record versions"

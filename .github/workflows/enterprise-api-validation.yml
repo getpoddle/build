@@ -9,6 +9,7 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/config.toml'
       - 'supabase/tests/**'
+      - 'docs/enterprise-api-package-c.review.sql'
       - 'docs/enterprise-war-room-queue.review.sql'
       - 'docs/enterprise-evidence-reviews.review.sql'
       - 'docs/enterprise-automatic-unified-response.review.sql'
@@ -102,6 +103,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_action_verification_behavior.sql
           psql -v ON_ERROR_STOP=1 -f docs/enterprise-linked-quick-analysis.review.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_automatic_response_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_outcome_version_behavior.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_linked_quick_analysis_behavior.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_execution_permit_behavior.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_execution_outcomes_behavior.sql

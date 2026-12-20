@@ -20,6 +20,7 @@ const LABELS = {
  execution_allowed:"Execution allowed", all_satisfied:"Recorded policy requirements satisfied",
  is_active:"Active", source_reference:"Source reference", external_reference:"External reference",
  owner_kind:"Ownership type", reported_at:"Reported at", review_status:"Review status",
+ version_id:"Decision version ID", version_number:"Decision version", metric_snapshot:"Committed metric at measurement", version_binding:"Version binding", review_scope:"Assessment scope",
  events:"Recorded events", versions:"Recorded versions", links:"Recorded relationships",
  verification:"Recorded verification", policies:"Recorded policies", evaluations:"Recorded evaluations",
  review_required:"Review required", denied:"Denied", not_available:"Not available",
@@ -139,7 +140,11 @@ function collections(parent,data,depth=0){
     if(title)paragraph(c,title,"dr-entry-title");
     if(text(status))badge(c,scalar("status",status));
     if(typeof item.matches_current_claim==="boolean")badge(c,item.matches_current_claim?"Current claim":"Historical claim",item.matches_current_claim?"neutral":"warn");
-    fields(c,item,["statement","name","title","claim_code","challenge_text","description","observation","executive_summary","signed_by_name","event_type","relationship_type"].filter(k=>title&&item[k]===title).concat(text(status)?["status","review_status","verification_status"].filter(k=>item[k]===status):[]));
+    if(text(item.version_binding)){
+    const state={current_bound_version:"Current bound version",historical_version:"Historical decision version",not_currently_bound:"Version no longer bound",invalid_version:"Invalid or missing decision version",invalid_metric_snapshot:"Metric snapshot mismatch"}[item.version_binding]||"Version binding unavailable";
+    badge(c,state,item.version_binding==="current_bound_version"?"neutral":"warn");
+   }
+   fields(c,item,["statement","name","title","claim_code","challenge_text","description","observation","executive_summary","signed_by_name","event_type","relationship_type"].filter(k=>title&&item[k]===title).concat(text(status)?["status","review_status","verification_status"].filter(k=>item[k]===status):[]).concat(text(item.version_binding)?["version_binding"]:[]));
     for(const [k,v] of Object.entries(item))if(record(v)||Array.isArray(v)){const subsection=card(c,label(k));collections(subsection,v,depth+1);}
    }else if(Array.isArray(item))collections(parent,item,depth+1);else paragraph(parent,scalar("",item));
   }return;
@@ -224,6 +229,7 @@ function sectionView(parent,key,payload){
  badge(section,...recordedStatus(payload.status));
  if(key==="analysis"){analysis(section,payload);return;}
  if(payload.status!=="ok"&&payload.status!=="recorded"){paragraph(section,"This section did not return a readable record.","dr-muted");return;}
+ if(key==="outcome_intelligence")paragraph(section,"Outcome reviews assess a decision version, not each measurement. Historical records remain visible; no execution permission or independent proof is established.","dr-muted");
  if(key==="reported_outcomes")paragraph(section,"Customer reports are unverified and are not reviewed outcome measurements.","dr-muted");
  if(key==="evidence_verification")paragraph(section,"Recorded verification status is not an independent guarantee of source truth.","dr-muted");
  if(key==="decision_map")paragraph(section,"Recorded decision relationships; no inferred connections.","dr-muted");
@@ -327,8 +333,14 @@ export function renderResponse(root,payload,{route="",title,showStatus=true}={})
   fields(c,Object.fromEntries(["permit_id","authorization_id","binding_digest","action_digest","expires_at","consumed_at"].filter(k=>known(payload[k])).map(k=>[k,payload[k]])));
   return;
  }
+ if(payload.product==="outcome_intelligence"&&!record(payload.sections)&&record(payload.data)){
+  sectionView(root,"outcome_intelligence",payload);return;
+ }
  if(Array.isArray(payload.data?.execution_outcomes)&&!record(payload.sections)){
-  executionOutcomes(root,payload.data.execution_outcomes);return;
+  executionOutcomes(root,payload.data.execution_outcomes);
+  const remaining=Object.fromEntries(Object.entries(payload.data).filter(([k])=>k!=="execution_outcomes"));
+  if(Object.keys(remaining).length)collections(root,remaining);
+  return;
  }
  if(payload.reconciliation_status&&payload.verification_level==="registered_assertions_only"){
   executionOutcomes(root,[payload]);return;

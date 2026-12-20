@@ -154,3 +154,16 @@ test("human determination never hides the underlying disputed reports",()=>{
  assert.match(el.textContent,/Human determination recorded/);
  assert.match(el.textContent,/Machine reports remain disputed/);
 });
+
+test("version-bound outcome measurements and reviews keep historical targets and never certify execution",()=>{
+ const el=root();
+ const data={metrics:[{id:"m",name:"Revenue",target_value:200}],
+  measurements:[{id:"old",version_id:"v1",version_number:1,version_binding:"historical_version",actual_value:110,metric_snapshot:{name:"Revenue",target_value:100}},{id:"bad",version_binding:"invalid_metric_snapshot",metric_snapshot:null}],
+  reviews:[{id:"r",version_id:"v2",version_number:2,version_binding:"current_bound_version",review_scope:"decision_version",overall_assessment:"partially_achieved",executive_summary:"Version assessment"}]};
+ const outcome={status:"ok",product:"outcome_intelligence",data};
+ renderResponse(el,outcome);
+ for(const phrase of ["Historical decision version","Current bound version","Metric snapshot mismatch","Committed metric at measurement","Version assessment","not each measurement","no execution permission"])assert.match(el.textContent,new RegExp(phrase,"i"));
+ renderResponse(el,{...record,response_mode:"automatic",sections:{outcome_intelligence:outcome}});
+ buttons(el).find(b=>b.textContent==="Results").click();
+ assert.match(el.textContent,/Historical decision version/);assert.match(el.textContent,/Metric snapshot mismatch/);assert.match(el.textContent,/Version assessment/);
+});
