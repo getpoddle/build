@@ -56,7 +56,7 @@ BEGIN
 END $$;
 RESET ROLE;
 -- Explicitly simulate terminal failure without new worker/provider calls.
-UPDATE public.enterprise_api_war_room_sessions SET status='failed' WHERE account_id=(SELECT account_id FROM public.enterprise_api_keys WHERE key_digest=repeat('a',64));
+UPDATE public.enterprise_api_war_room_sessions SET status='failed',completed_at=now() WHERE account_id=(SELECT account_id FROM public.enterprise_api_keys WHERE key_digest=repeat('a',64));
 SET LOCAL ROLE service_role;
 DO $$
 DECLARE r jsonb; reg uuid;
