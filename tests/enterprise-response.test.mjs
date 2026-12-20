@@ -167,3 +167,10 @@ test("version-bound outcome measurements and reviews keep historical targets and
  buttons(el).find(b=>b.textContent==="Results").click();
  assert.match(el.textContent,/Historical decision version/);assert.match(el.textContent,/Metric snapshot mismatch/);assert.match(el.textContent,/Version assessment/);
 });
+
+test("human custody does not change enterprise decision ownership or approval",()=>{
+ const el=root();
+ renderResponse(el,{...record,response_mode:"automatic",execution_allowed:false,decision:{...record.decision,owner_kind:"organization",app_handoff_status:"adopted",lifecycle_status:"draft"}});
+ assert.match(el.textContent,/Human custody/i);assert.match(el.textContent,/Adopted/);assert.match(el.textContent,/Organization/);assert.match(el.textContent,/Draft/);
+ assert.match(el.textContent,/does not grant execution permission/);
+});

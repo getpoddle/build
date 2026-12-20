@@ -23,7 +23,7 @@ BEGIN
  SET LOCAL ROLE authenticated;
  app:=public.evaluate_decision_governance_policies(w,NULL,false);
  RESET ROLE;
- IF app->>'all_satisfied' IS DISTINCT FROM 'false' OR api->>'status' IS DISTINCT FROM 'review_required'
+ IF app->>'all_satisfied' IS DISTINCT FROM 'false' OR app->>'policies_apply' IS DISTINCT FROM 'true' OR api->>'status' IS DISTINCT FROM 'review_required'
  OR NOT (app->'blockers' @> '[{"code":"FINANCIAL_INFO_MISSING"}]'::jsonb) OR NOT (api->'blockers' @> '[{"code":"FINANCIAL_INFO_MISSING"}]'::jsonb) THEN RAISE EXCEPTION 'Missing financial inputs were cleared: app %, API %',app,api; END IF;
  INSERT INTO public.decision_financial_commitments(id,workspace_id,amount,currency) VALUES(f,w,200,'EUR'),(g,w,0,'USD');
  SET LOCAL ROLE authenticated;

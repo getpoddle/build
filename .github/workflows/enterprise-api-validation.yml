@@ -11,6 +11,7 @@ on:
       - 'supabase/tests/**'
       - 'docs/enterprise-api-package-c.review.sql'
       - 'docs/enterprise-shared-policy-inputs.review.sql'
+      - 'docs/enterprise-api-decision-adoption.review.sql'
       - 'docs/enterprise-war-room-queue.review.sql'
       - 'docs/enterprise-evidence-reviews.review.sql'
       - 'docs/enterprise-automatic-unified-response.review.sql'
@@ -112,3 +113,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_execution_permit_behavior.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_execution_outcomes_behavior.sql
           bash supabase/tests/enterprise_api_execution_permit_concurrency.sh
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_adoption_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-api-decision-adoption.review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_decision_adoption_behavior.sql

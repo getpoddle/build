@@ -6,6 +6,7 @@ import DecisionApprovalPanel from '../components/DecisionApprovalPanel';
 import ApprovalPanelErrorBoundary from '../components/ApprovalPanelErrorBoundary';
 import FeatureGuide from '../components/FeatureGuide';
 import AgentActionReviews from '../components/AgentActionReviews';
+import ApiDecisionHandoff from '../components/ApiDecisionHandoff';
 
 interface LifecycleRow {
   workspace_id: string;
@@ -203,6 +204,7 @@ export default function MyApprovalsPage() {
         <div className="mt-2 max-w-2xl"><FeatureGuide guideId="approvals" /></div>
       </header>
 
+      <ApiDecisionHandoff key={user.id} userId={user.id} />
       <AgentActionReviews key={user.id} userId={user.id} />
 
       {loading && (

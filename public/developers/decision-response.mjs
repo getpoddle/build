@@ -19,7 +19,7 @@ const LABELS = {
  amount_minor:"Amount (minor currency units)", authorization_status:"Authorization status", governance_preflight:"Governance preflight",
  execution_allowed:"Execution allowed", all_satisfied:"Recorded policy requirements satisfied",
  is_active:"Active", source_reference:"Source reference", external_reference:"External reference",
- owner_kind:"Ownership type", reported_at:"Reported at", review_status:"Review status",
+ owner_kind:"Ownership type", app_handoff_status:"Human custody", reported_at:"Reported at", review_status:"Review status",
  version_id:"Decision version ID", version_number:"Decision version", metric_snapshot:"Committed metric at measurement", version_binding:"Version binding", review_scope:"Assessment scope",
  events:"Recorded events", versions:"Recorded versions", links:"Recorded relationships",
  verification:"Recorded verification", policies:"Recorded policies", evaluations:"Recorded evaluations",
@@ -293,7 +293,7 @@ function overview(parent,payload,groups){
  }
  const d=record(payload.decision)?payload.decision:payload;
  if(text(d.description))paragraph(card(parent,"What is this decision about?"),d.description);
- const meta={};for(const k of ["category","owner_kind","source","source_system","external_reference","created_at","decision_status","lifecycle_status"])if(known(d[k]))meta[k]=d[k];
+ const meta={};for(const k of ["category","owner_kind","source","source_system","external_reference","created_at","decision_status","lifecycle_status","app_handoff_status"])if(known(d[k]))meta[k]=d[k];
  if(Object.keys(meta).length)fields(card(parent,"Decision details"),meta);
  const section=payload.sections?.analysis;
  if(record(section)) {

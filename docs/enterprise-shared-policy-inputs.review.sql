@@ -341,8 +341,8 @@ END LOOP;
 
 IF pg_catalog.jsonb_array_length(v_applied) = 0 THEN
 RETURN jsonb_build_object(
-'policies_apply', false,
-'reason_code', 'NO_APPLICABLE_POLICIES',
+'policies_apply', pg_catalog.jsonb_array_length(v_blockers)>0,
+'reason_code', CASE WHEN pg_catalog.jsonb_array_length(v_blockers)>0 THEN 'POLICY_INPUTS_UNRESOLVED' ELSE 'NO_APPLICABLE_POLICIES' END,
 'evaluation_mode', 'current',
 'applied_policies', '[]'::jsonb,
 'requirements', '[]'::jsonb,

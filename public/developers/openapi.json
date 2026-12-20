@@ -5583,6 +5583,14 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "app_handoff_status": {
+                          "enum": [
+                            "unassigned",
+                            "adopted",
+                            "not_applicable"
+                          ],
+                          "description": "Recorded native app custody assignment (historical assignment only, not current approval or execution authority)."
                         }
                       },
                       "additionalProperties": true
