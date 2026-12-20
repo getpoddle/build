@@ -51,3 +51,5 @@ jobs:
             psql -v ON_ERROR_STOP=1 -f "$path" >/dev/null
           done < "$RUNNER_TEMP/frankfurt-prefix.txt"
           psql -v ON_ERROR_STOP=1 -f tests/frankfurt-history-prefix-check.sql
+      - name: Validate the read-only schema fingerprint query
+        run: psql -v ON_ERROR_STOP=1 -f docs/frankfurt-history/schema-fingerprint.sql
