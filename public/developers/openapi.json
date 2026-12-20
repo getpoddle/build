@@ -6212,7 +6212,7 @@
         ],
         "operationId": "read_agent_authorization_request",
         "summary": "Retrieve historical agent request",
-        "description": "Use the same registered agent credential and original request UUID. Scopes and current licence are revalidated; no quota reservation. Result never grants permission to execute. With view=policy, bind a snapshot of current policy, registered agent/action, decision inputs and claim attestations; submission reserves Evidence Verification in the same transaction. The policy_binding.gate_status is the stricter separate gate; no response authorizes execution. Recovery reports matches_current_inputs at read time; false requires a fresh request and evaluation. Changes to tracked authorization inputs advance internal transactional revisions; restoring previous input values does not restore the binding. When human review is enabled, policy-mode recovery includes an optional content-bound human review summary. Even all required recommendations do not grant execution.",
+        "description": "Use the same registered agent credential and original request UUID. Scopes and current licence are revalidated; no quota reservation. Result never grants permission to execute. With view=policy, bind a snapshot of current policy, registered agent/action, decision inputs and claim attestations; submission reserves Evidence Verification in the same transaction. The policy_binding.gate_status is the stricter separate gate; no response authorizes execution. Recovery reports matches_current_inputs at read time; false requires a fresh request and evaluation. Changes to tracked authorization inputs advance internal transactional revisions; restoring previous input values does not restore the binding. When human review is enabled, policy-mode recovery includes an optional content-bound human review summary. Even all required recommendations do not grant execution. When signed action verification is enabled, policy-mode recovery also includes action_verification, a summary of registered source signatures and exact matches/mismatches. No source identity or signature is exposed; a signed match is not source truth or execution permission.",
         "parameters": [
           {
             "name": "request_id",
@@ -6455,6 +6455,56 @@
                           "const": "not_granted"
                         }
                       }
+                    },
+                    "action_verification": {
+                      "type": "object",
+                      "description": "Optional only on policy GET when enabled. Mismatch remains an execution blocker; matching observations expire after five minutes.",
+                      "required": [
+                        "status",
+                        "matches_current_inputs",
+                        "recorded_observation_count",
+                        "current_match_count",
+                        "mismatch_count",
+                        "execution_allowed",
+                        "approval_status",
+                        "proof_level"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending_source_observation",
+                            "source_match_recorded",
+                            "source_mismatch",
+                            "observation_expired",
+                            "stale"
+                          ]
+                        },
+                        "matches_current_inputs": {
+                          "type": "boolean"
+                        },
+                        "recorded_observation_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "current_match_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "mismatch_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        },
+                        "approval_status": {
+                          "const": "not_granted"
+                        },
+                        "proof_level": {
+                          "const": "registered_source_signature"
+                        }
+                      }
                     }
                   },
                   "additionalProperties": true
@@ -6546,6 +6596,344 @@
                     }
                   },
                   "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/action-verifications": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "Decision Governance"
+        ],
+        "operationId": "recordSignedActionObservation",
+        "summary": "Record independently signed action observation (review-only candidate)",
+        "description": "Requires a separately registered action verifier with Evidence Verification-only credential and an Ed25519 public key. Send only from a server. Sign UTF-8 compact JSON array in this exact order: [\"poddle.action_observation.v1\", verifier_id, idempotency_key, authorization_id, binding_digest, observed_at, source_reference, action_code, amount_minor, currency, external_reference, action_digest]. UUIDs lowercase, observed_at canonical UTC milliseconds; hash and signature lowercase hex. Verify and hash the actual action bytes at the source, not a copied agent claim. Poddle verifies the registered signature and compares all five observed action fields to the captured proposal. Signature is not proof of source truth. One receipt per verifier/binding, time window five minutes; register verifiers before requesting bound actions. Evidence Verification quota is reserved only when recording. No positive execution grant.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "authorization_id",
+                  "binding_digest",
+                  "observed_at",
+                  "source_reference",
+                  "observed_action",
+                  "signature_hex"
+                ],
+                "properties": {
+                  "authorization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "binding_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "observed_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+                  },
+                  "source_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "observed_action": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action_code",
+                      "amount_minor",
+                      "currency",
+                      "external_reference",
+                      "action_digest"
+                    ],
+                    "properties": {
+                      "action_code": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_.-]{2,79}$"
+                      },
+                      "amount_minor": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000000000
+                      },
+                      "currency": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{3}$"
+                      },
+                      "external_reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "action_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      }
+                    }
+                  },
+                  "signature_hex": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{128}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Immutable signed observation recorded; verdict is derived from exact equality, not supplied by the verifier. No business execution permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "observation_id",
+                    "authorization_id",
+                    "verdict",
+                    "execution_allowed",
+                    "approval_status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "recorded"
+                    },
+                    "observation_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "authorization_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "verdict": {
+                      "enum": [
+                        "matched",
+                        "mismatch"
+                      ]
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "approval_status": {
+                      "const": "not_granted"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Invalid signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Verifier or authorization not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, stale binding or expired observation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota or rate limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable or not enabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
                 }
               }
             }

@@ -9,11 +9,14 @@ type Summary = {
   eligible_designated_count: number; current_approval_count: number;
   rejection_count: number; escalation_count: number; recorded_review_count: number;
 };
+type SourceObservation = { status: string; execution_allowed: false; approval_status: 'not_granted'; current_match_count: number; mismatch_count: number; proof_level: 'registered_source_signature' };
+const sourceLabels: Record<string,string> = { pending_source_observation:'Awaiting signed source observation', source_match_recorded:'Signed source match recorded', source_mismatch:'Signed source disagrees — execution blocked', observation_expired:'Source observation expired — submit a fresh request', stale:'Source observation historical — submit a fresh request' };
 type Item = {
   authorization_id: string; decision_id: string; decision_title: string | null; decision_context: string | null;
   agent_name: string; binding_digest: string; created_at: string;
   proposed_action: { action_code: string; amount_minor: number; currency: string; external_reference: string; action_digest: string };
   policy_binding: { gate_status: string; blockers: Array<{ code: string }> };
+  action_verification?: SourceObservation;
   human_review: Summary; own_review: { verdict: Verdict; review_id: string; recorded_at: string } | null;
   can_approve: boolean; can_reject: boolean; can_escalate: boolean;
 };
@@ -39,6 +42,7 @@ function isItem(value: unknown): value is Item {
     && !!r.policy_binding && Array.isArray(r.policy_binding.blockers)
     && r.human_review?.execution_allowed === false && r.human_review.approval_status === 'not_granted'
     && typeof r.human_review.matches_current_inputs === 'boolean'
+    && (!r.action_verification || (r.action_verification.execution_allowed === false && r.action_verification.approval_status === 'not_granted' && r.action_verification.proof_level === 'registered_source_signature' && Object.prototype.hasOwnProperty.call(sourceLabels,r.action_verification.status)))
     && typeof r.can_approve === 'boolean' && typeof r.can_reject === 'boolean' && typeof r.can_escalate === 'boolean';
 }
 
@@ -82,7 +86,7 @@ function ReviewCard({ item, onChanged }: { item: Item; onChanged: () => void }) 
   const [error, setError] = useState('');
   const [recorded, setRecorded] = useState(false);
   const s = item.human_review;
-  const options = (['approve', 'reject', 'escalate'] as const).filter(v => s.matches_current_inputs && s.status !== 'inactive_credential' && (v === 'approve' ? item.can_approve && ['pending_review', 'escalation_required'].includes(s.status) : v === 'reject' ? item.can_reject && s.status !== 'denied' : item.can_escalate));
+  const options = (['approve', 'reject', 'escalate'] as const).filter(v => s.matches_current_inputs && s.status !== 'inactive_credential' && (v === 'approve' ? item.action_verification?.status !== 'source_mismatch' && item.can_approve && ['pending_review', 'escalation_required'].includes(s.status) : v === 'reject' ? item.can_reject && s.status !== 'denied' : item.can_escalate));
   const ready = !busy && !recorded && !error && !!verdict && options.includes(verdict) && !!rationale.trim() && rationale.trim().length <= 2000;
   async function submit() {
     if (!ready) return;
@@ -110,6 +114,11 @@ function ReviewCard({ item, onChanged }: { item: Item; onChanged: () => void }) 
       <div><dt style={muted}>Rejections / escalations</dt><dd>{s.rejection_count} / {s.escalation_count}</dd></div>
       <div><dt style={muted}>Input status</dt><dd>{s.matches_current_inputs ? 'Matches captured inputs at retrieval' : 'Historical or unavailable — a fresh request is required'}</dd></div>
     </dl>
+    {item.action_verification && <div className="rounded-lg border p-3 space-y-1" style={field}>
+      <h4 className="text-sm font-semibold">External action source</h4>
+      <p className="text-sm" role="status">{sourceLabels[item.action_verification.status] ?? 'Source status unavailable'}</p>
+      <p className="text-sm" style={muted}>{item.action_verification.current_match_count} current match(es) · {item.action_verification.mismatch_count} mismatch(es). A source signature confirms the registered key signed the observation, not that the source is trustworthy.</p>
+    </div>}
     <details className="text-sm" open>
       <summary className="font-medium cursor-pointer">Exact captured request</summary>
       <dl className="mt-2 space-y-2 break-all">

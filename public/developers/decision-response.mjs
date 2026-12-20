@@ -61,6 +61,8 @@ export function responseSections(payload) {
 export function authorizationState(payload) {
  // This release has no positive execution grant. A lifecycle status is not a permit.
  if(payload?.execution_allowed===false) {
+  if(payload.observation_id&&payload.status==="recorded")return payload.verdict==="mismatch"?["Signed source mismatch · execution blocked","bad"]:["Source observation recorded · execution blocked","warn"];
+  if(payload.action_verification?.status==="source_mismatch")return ["Execution blocked · signed source mismatch","bad"];
   if(payload.matches_current_inputs===false) return ["Historical inputs · new review required","warn"];
   if(payload.status==="denied"||payload.policy_binding?.gate_status==="denied") return ["Execution denied","bad"];
   if(payload.human_review?.status==="rejected")return ["Execution blocked · human review rejected","bad"];
@@ -223,6 +225,13 @@ function authorization(parent,payload){
   if(list(b.blockers).length)values(card(sec,"Requirements to resolve"),b.blockers.map(x=>label(x?.code||"review_required")));
   detailsFields(sec,{binding_digest:b.binding_digest});
  }
+ if(record(payload.action_verification)){
+  const v=payload.action_verification,sec=card(parent,"External action source");
+  const state={pending_source_observation:"Awaiting signed source observation",source_match_recorded:"Signed source match recorded",source_mismatch:"Signed source disagrees",observation_expired:"Observation expired · fresh request required",stale:"Historical source observation"}[v.status]||"Source status unavailable";
+  badge(sec,state,v.status==="source_mismatch"?"bad":"warn");
+  paragraph(sec,"A registered source signature attests to the observed action. It is not proof of source truth or execution permission.","dr-muted");
+  fields(sec,v,["current_match_count","mismatch_count","recorded_observation_count","matches_current_inputs","execution_allowed","approval_status"]);
+ }
  if(record(payload.human_review)){
   const review=payload.human_review,sec=card(parent,"Human review");
   const state={pending_review:"Awaiting designated reviewers",required_reviews_recorded:"Required recommendations recorded",escalation_required:"Escalation required",rejected:"Rejected by human review",denied:"Policy gate denied",stale:"Historical inputs",inactive_credential:"Credential inactive"}[review.status]||"Review status unavailable";
@@ -289,6 +298,10 @@ export function renderResponse(root,payload,{route="",title,showStatus=true}={})
   };
   for(const group of sections){const b=node(doc,"button","dr-tab",group.name);b.type="button";b.addEventListener("click",()=>select(group.name));buttons.push(b);nav.append(b);}
   root.append(nav,content);select("Overview");
+ }else if(isAgent&&payload.observation_id&&payload.status==="recorded"){
+  const c=card(root,"Signed source observation");
+  paragraph(c,payload.verdict==="matched"?"The observed action matches the captured proposal.":"The observed action differs from the captured proposal.");
+  paragraph(c,"No execution permission has been granted.","dr-muted");fields(c,payload,["observation_id","authorization_id","verdict","approval_status","execution_allowed"]);
  }else if(isAgent)authorization(root,payload);
  else if(isAnalysis){analysis(root,payload);preflight(root,payload.governance_preflight);}
  else if(Array.isArray(payload.data)||record(payload.data)){

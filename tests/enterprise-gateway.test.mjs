@@ -107,3 +107,18 @@ test("opt-in policy bindings keep the authenticated Frankfurt route and recovery
  assert.equal((await gateway(request("/v1/authorizations?view=policy&request_id=test",{headers:{authorization:auth}}))).status,200);
  assert.equal((await gateway(request("/v1/authorizations?view=policy"))).status,401);
 });
+
+test("signed action verification route is POST-only, bounded and Frankfurt-only",async()=>{
+ const gateway=makeGateway(async(url,init)=>{
+  assert.equal(url,"https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/enterprise-api-action-verifications");
+  assert.equal(init.headers.get("authorization"),auth);
+  assert.equal(init.headers.get("idempotency-key"),"observation-id");
+  assert.equal(init.headers.get("cookie"),null);
+  return new Response('{"status":"recorded","execution_allowed":false}',{status:201,headers:{"content-type":"application/json"}});
+ });
+ const path="/v1/action-verifications",headers={authorization:auth,"content-type":"application/json","idempotency-key":"observation-id"};
+ assert.equal((await gateway(request(path,{method:"POST",headers,body:"{}"}))).status,201);
+ assert.equal((await gateway(request(path,{method:"POST",headers,body:"x".repeat(8193)}))).status,413);
+ assert.equal((await gateway(request(path,{method:"POST",body:"{}"}))).status,401);
+ assert.equal((await gateway(request(path,{headers}))).status,405);
+});

@@ -3,6 +3,7 @@ import {createClient} from "npm:@supabase/supabase-js@2";
 import {parseHumanReview} from "../_shared/enterprise-human-review-contract.ts";
 import {runtimeOverrideAllows} from "../_shared/enterprise-api-release.ts";
 import {agentScopes} from "../_shared/enterprise-agent-contract.ts";
+import {actionVerificationEnabled} from "../_shared/enterprise-action-verification-contract.ts";
 Deno.serve(async req=>{
  const origin=req.headers.get("origin");
  const allowed=(Deno.env.get("ENTERPRISE_API_ADMIN_ORIGINS")||"https://poddleme.com,https://www.poddleme.com").split(",").map(x=>x.trim());
@@ -25,8 +26,9 @@ Deno.serve(async req=>{
   while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>12288){await reader.cancel();return reply(413,{error:"payload_too_large"});}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();
   let input;try{input=parseHumanReview(JSON.parse(raw));}catch{return reply(400,{error:"invalid_input"});}
   const service=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
-  const result=input.action==="list"?await service.rpc("enterprise_api_list_bound_human_reviews",{p_actor:user.id,p_organization:input.organization_id}):
-   await service.rpc("enterprise_api_record_bound_human_review",{p_actor:user.id,p_authorization:input.authorization_id,p_binding_digest:input.binding_digest,p_verdict:input.verdict,p_rationale:input.rationale});
+  const observation=actionVerificationEnabled(k=>Deno.env.get(k));
+  const result=input.action==="list"?await service.rpc(observation?"enterprise_api_list_bound_human_reviews_with_observation":"enterprise_api_list_bound_human_reviews",{p_actor:user.id,p_organization:input.organization_id}):
+   await service.rpc(observation?"enterprise_api_record_bound_human_review_with_observation":"enterprise_api_record_bound_human_review",{p_actor:user.id,p_authorization:input.authorization_id,p_binding_digest:input.binding_digest,p_verdict:input.verdict,p_rationale:input.rationale});
   if(result.error)return reply(503,{error:"review_unavailable"});
   const data=result.data;
   if(!data)return reply(404,{error:"review_not_found"});

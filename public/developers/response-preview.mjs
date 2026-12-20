@@ -1,4 +1,4 @@
-import {renderResponse} from "./decision-response.mjs?v=3";
+import {renderResponse} from "./decision-response.mjs?v=4";
 // Fabricated example, not a live response. Mirrors the unified API shape.
 const decisionId="00000000-0000-4000-8000-000000000001";
 const sample={

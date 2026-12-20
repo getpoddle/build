@@ -98,3 +98,10 @@ test("human recommendations and escalation never change execution permission",()
  assert.match(authorizationState({...payload,human_review:{...payload.human_review,status:"rejected"}})[0],/rejected/i);
  assert.match(authorizationState({...payload,human_review:{...payload.human_review,status:"stale",matches_current_inputs:false}})[0],/Historical human review/);
 });
+
+test("signed action source mismatch is visible and cannot authorize execution",()=>{
+ const el=root();
+ renderResponse(el,{status:"review_required",execution_allowed:false,approval_status:"not_granted",matches_current_inputs:true,policy_binding:{gate_status:"review_required"},action_verification:{status:"source_mismatch",proof_level:"registered_source_signature",execution_allowed:false,approval_status:"not_granted",current_match_count:0,mismatch_count:1,recorded_observation_count:1}});
+ assert.match(el.textContent,/Execution blocked · signed source mismatch/);
+ assert.match(el.textContent,/not proof of source truth or execution permission/);
+});

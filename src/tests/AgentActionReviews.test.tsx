@@ -47,3 +47,11 @@ it('stale or inactive response offers no actions; malformed positive permit fail
  expect(await screen.findByRole('alert')).toBeTruthy();
  expect(screen.queryByText('Supplier renewal')).toBeNull();
 });
+
+it('shows signed source mismatch and offers no positive recommendation',async()=>{
+ invoke.mockResolvedValue({data:{status:'ok',execution_allowed:false,reviews:[{...item,action_verification:{status:'source_mismatch',proof_level:'registered_source_signature',execution_allowed:false,approval_status:'not_granted',current_match_count:0,mismatch_count:1},can_approve:true}],truncated:false},error:null});
+ mount();fireEvent.click(screen.getByRole('button',{name:'View reviews'}));
+ expect(await screen.findByText(/Signed source disagrees/)).toBeTruthy();
+ expect(screen.queryByRole('option',{name:'Recommend approval'})).toBeNull();
+ expect(screen.getByRole('option',{name:'Reject action'})).toBeTruthy();
+});

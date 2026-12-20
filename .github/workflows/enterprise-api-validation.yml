@@ -11,6 +11,7 @@ on:
       - 'supabase/tests/**'
       - 'docs/enterprise-war-room-queue.review.sql'
       - 'docs/enterprise-evidence-reviews.review.sql'
+      - 'docs/enterprise-agent-action-verification.review.sql'
       - 'docs/enterprise-agent-input-revisions.review.sql'
       - 'docs/enterprise-agent-policy-binding.review.sql'
       - 'docs/enterprise-agent-human-review.review.sql'
@@ -31,8 +32,8 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.9
-      - run: deno test --node-modules-dir=auto --allow-env=CLAUDE_WAR_ROOM_MODEL supabase/functions/_shared/enterprise-api-release_test.ts supabase/functions/_shared/enterprise-war-room-execution_test.ts supabase/functions/_shared/enterprise-api-contract_test.ts supabase/functions/_shared/enterprise-api-package-b_test.ts supabase/functions/_shared/enterprise-human-review-contract_test.ts
-      - run: deno check --node-modules-dir=auto supabase/functions/enterprise-api-human-review/index.ts supabase/functions/enterprise-api-authorizations/index.ts supabase/functions/enterprise-api-access/index.ts supabase/functions/enterprise-api-decisions/index.ts supabase/functions/enterprise-api-war-room/index.ts supabase/functions/enterprise-api-war-room-worker/index.ts supabase/functions/enterprise-api-session/index.ts supabase/functions/enterprise-api-admin-credential/index.ts supabase/functions/enterprise-api-decision-trail/index.ts supabase/functions/enterprise-api-decision-replay/index.ts
+      - run: deno test --node-modules-dir=auto --allow-env=CLAUDE_WAR_ROOM_MODEL supabase/functions/_shared/enterprise-api-release_test.ts supabase/functions/_shared/enterprise-war-room-execution_test.ts supabase/functions/_shared/enterprise-api-contract_test.ts supabase/functions/_shared/enterprise-api-package-b_test.ts supabase/functions/_shared/enterprise-human-review-contract_test.ts supabase/functions/_shared/enterprise-action-verification-contract_test.ts
+      - run: deno check --node-modules-dir=auto supabase/functions/enterprise-api-action-verifications/index.ts supabase/functions/enterprise-api-human-review/index.ts supabase/functions/enterprise-api-authorizations/index.ts supabase/functions/enterprise-api-access/index.ts supabase/functions/enterprise-api-decisions/index.ts supabase/functions/enterprise-api-war-room/index.ts supabase/functions/enterprise-api-war-room-worker/index.ts supabase/functions/enterprise-api-session/index.ts supabase/functions/enterprise-api-admin-credential/index.ts supabase/functions/enterprise-api-decision-trail/index.ts supabase/functions/enterprise-api-decision-replay/index.ts
       - run: deno check --node-modules-dir=auto supabase/functions/enterprise-api-decision-ledger/index.ts supabase/functions/enterprise-api-decision-map/index.ts supabase/functions/enterprise-api-decision-ownership/index.ts supabase/functions/enterprise-api-decision-assurance/index.ts supabase/functions/enterprise-api-decision-exposure/index.ts supabase/functions/enterprise-api-delegation-of-authority/index.ts supabase/functions/enterprise-api-evidence-identification/index.ts supabase/functions/enterprise-api-evidence-verification/index.ts supabase/functions/enterprise-api-outcome-intelligence/index.ts supabase/functions/enterprise-api-governance-reporting/index.ts supabase/functions/enterprise-api-pattern-intelligence/index.ts supabase/functions/enterprise-api-quick-analysis/index.ts
       - run: node --test tests/enterprise-workflow.test.mjs tests/enterprise-response.test.mjs
       - run: python3 -c "import tomllib; tomllib.load(open('supabase/config.toml','rb'))"
@@ -92,3 +93,4 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_bound_human_review_behavior.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_input_revision_behavior.sql
           bash supabase/tests/enterprise_api_input_revision_concurrency.sh
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_action_verification_behavior.sql

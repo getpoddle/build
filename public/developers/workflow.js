@@ -1,4 +1,4 @@
-import {renderResponse,clearResponse} from "./decision-response.mjs?v=3";
+import {renderResponse,clearResponse} from "./decision-response.mjs?v=4";
 import {runDecisionWorkflow,getUnifiedDecisionRecord} from "./workflow-client.mjs";
 const el=id=>document.getElementById("workflow-"+id);
 let controller=null,activeDecision=null;
