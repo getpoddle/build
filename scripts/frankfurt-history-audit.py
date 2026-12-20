@@ -15,7 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 HEADER = ('version', 'name', 'stored_blob', 'decoded_blob', 'escaped_start', 'match', 'ref', 'path')
 SHA = re.compile(r'[0-9a-f]{40}\Z')
 VERSION = re.compile(r'[0-9]{14}\Z')
-PATH = re.compile(r'supabase/migrations(?:_archive)?/[A-Za-z0-9_.-]+\.sql\Z')
+PATH = re.compile(r'(?:supabase/migrations(?:_archive)?|docs)/[A-Za-z0-9_.-]+\.sql\Z')
 
 def load_manifest(directory):
     rows = []
