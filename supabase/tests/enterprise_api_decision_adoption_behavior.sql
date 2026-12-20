@@ -2,7 +2,7 @@ BEGIN;
 DO $$
 DECLARE a uuid:=gen_random_uuid(); o uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid(); outsider uuid:=gen_random_uuid(); reviewer uuid:=gen_random_uuid(); ordinary uuid:=gen_random_uuid();
  sess uuid:=gen_random_uuid(); outside_sess uuid:=gen_random_uuid(); ordinary_sess uuid:=gen_random_uuid(); review_sess uuid:=gen_random_uuid();
- c uuid:=gen_random_uuid(); k uuid:=gen_random_uuid(); d text:=repeat('e',64); w uuid; w2 uuid; r jsonb; reg uuid:=gen_random_uuid(); rev bigint; ver uuid:=gen_random_uuid(); content jsonb:='{"test":"version"}'; h text;
+ c uuid:=gen_random_uuid(); k uuid:=gen_random_uuid(); d text:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex'); w uuid; w2 uuid; r jsonb; reg uuid:=gen_random_uuid(); rev bigint; ver uuid:=gen_random_uuid(); content jsonb:='{"test":"version"}'; h text;
 BEGIN
  INSERT INTO auth.users(id) VALUES(actor),(outsider),(reviewer),(ordinary);
  INSERT INTO auth.sessions(id,user_id) VALUES(sess,actor),(outside_sess,outsider),(ordinary_sess,ordinary),(review_sess,reviewer);
