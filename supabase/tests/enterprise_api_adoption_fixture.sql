@@ -14,7 +14,7 @@ GRANT SELECT,UPDATE,DELETE ON public.workspaces TO authenticated;
 ALTER TABLE public.decision_lifecycles ENABLE ROW LEVEL SECURITY;
 CREATE POLICY fixture_lifecycle_access ON public.decision_lifecycles FOR ALL TO authenticated USING(true) WITH CHECK(true);
 GRANT SELECT,UPDATE ON public.decision_lifecycles TO authenticated;
-GRANT USAGE ON SCHEMA auth TO authenticated;
+GRANT USAGE ON SCHEMA auth TO authenticated,service_role;
 CREATE OR REPLACE FUNCTION public.enforce_membership_owner_consistency()
  RETURNS trigger
  LANGUAGE plpgsql
