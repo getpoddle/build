@@ -6212,7 +6212,7 @@
         ],
         "operationId": "read_agent_authorization_request",
         "summary": "Retrieve historical agent request",
-        "description": "Use the same registered agent credential and original request UUID. Scopes and current licence are revalidated; no quota reservation. Result never grants permission to execute. With view=policy, bind a snapshot of current policy, registered agent/action, decision inputs and claim attestations; submission reserves Evidence Verification in the same transaction. The policy_binding.gate_status is the stricter separate gate; no response authorizes execution. Recovery reports matches_current_inputs at read time; false requires a fresh request and evaluation. Changes to tracked authorization inputs advance internal transactional revisions; restoring previous input values does not restore the binding. When human review is enabled, policy-mode recovery includes an optional content-bound human review summary. Even all required recommendations do not grant execution. When signed action verification is enabled, policy-mode recovery also includes action_verification, a summary of registered source signatures and exact matches/mismatches. No source identity or signature is exposed; a signed match is not source truth or execution permission.",
+        "description": "Use the same registered agent credential and original request UUID. Scopes and current licence are revalidated; no quota reservation. Result never grants permission to execute. With view=policy, bind a snapshot of current policy, registered agent/action, decision inputs and claim attestations; submission reserves Evidence Verification in the same transaction. The policy_binding.gate_status is the stricter separate gate; no response authorizes execution. Recovery reports matches_current_inputs at read time; false requires a fresh request and evaluation. Changes to tracked authorization inputs advance internal transactional revisions; restoring previous input values does not restore the binding. When human review is enabled, policy-mode recovery includes an optional content-bound human review summary. Even all required recommendations do not grant execution. When signed action verification is enabled, policy-mode recovery also includes action_verification, a summary of registered source signatures and exact matches/mismatches. No source identity or signature is exposed; a signed match is not source truth or execution permission. When the separate execution-permit gate is enabled, policy recovery adds an optional read-only permit status. It never includes a token or grants execution permission.",
         "parameters": [
           {
             "name": "request_id",
@@ -6505,6 +6505,42 @@
                           "const": "registered_source_signature"
                         }
                       }
+                    },
+                    "execution_permit": {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "execution_allowed"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "blocked",
+                            "ready_to_issue",
+                            "issued",
+                            "stale",
+                            "expired",
+                            "revoked",
+                            "consumed"
+                          ]
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        },
+                        "permit_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "execution_status": {
+                          "const": "not_observed"
+                        }
+                      },
+                      "additionalProperties": false
                     }
                   },
                   "additionalProperties": true
@@ -6934,6 +6970,487 @@
                       "const": false
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/execution-permits": {
+      "post": {
+        "operationId": "execution_permits",
+        "summary": "Issue, consume or revoke an exact-action runtime permit (server only; disabled release candidate)",
+        "description": "Requires a separately validated owner-enrolled runtime profile, active agent and executor credentials, signed source match, and all designated recommendations. Only the separate registered execution server can consume the confidential single-use token; no more than 30 seconds from issuance. The exact action and live policy/credential revisions are rechecked transactionally. A positive consume receipt is not evidence that the external action occurred. Perform only the exact action before expiry, using target-system idempotency; never execute on a timeout, retry, expired receipt, historical GET or ambiguous response. Reconcile any unknown external outcome. Not available in the browser playground.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operation": {
+                        "const": "issue"
+                      },
+                      "authorization_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "binding_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      }
+                    },
+                    "required": [
+                      "operation",
+                      "authorization_id",
+                      "binding_digest"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operation": {
+                        "const": "consume"
+                      },
+                      "permit_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "permit_token": {
+                        "type": "string",
+                        "pattern": "^pdl_exec_[0-9a-f]{64}$",
+                        "description": "Confidential single-use credential. Return only at issuance. Never log or send to a browser."
+                      },
+                      "binding_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "action": {
+                        "type": "object",
+                        "properties": {
+                          "action_code": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_.-]{2,79}$"
+                          },
+                          "amount_minor": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000000000
+                          },
+                          "currency": {
+                            "type": "string",
+                            "pattern": "^[A-Z]{3}$"
+                          },
+                          "external_reference": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          "action_digest": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                          }
+                        },
+                        "required": [
+                          "action_code",
+                          "amount_minor",
+                          "currency",
+                          "external_reference",
+                          "action_digest"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "operation",
+                      "permit_id",
+                      "permit_token",
+                      "binding_digest",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operation": {
+                        "const": "revoke"
+                      },
+                      "permit_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "operation",
+                      "permit_id"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Issued once; not execution permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "issued"
+                    },
+                    "permit_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "authorization_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "binding_digest": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "permit_token": {
+                      "type": "string",
+                      "pattern": "^pdl_exec_[0-9a-f]{64}$",
+                      "description": "Confidential single-use credential. Return only at issuance. Never log or send to a browser."
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "approval_status": {
+                      "const": "consumption_required"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "permit_id",
+                    "authorization_id",
+                    "binding_digest",
+                    "expires_at",
+                    "permit_token",
+                    "execution_allowed",
+                    "approval_status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Single successful consumption or revocation; no external execution observed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "consumed"
+                        },
+                        "permit_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "authorization_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "binding_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "action_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "consumed_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "execution_allowed": {
+                          "const": true
+                        },
+                        "execution_status": {
+                          "const": "not_observed"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "permit_id",
+                        "authorization_id",
+                        "binding_digest",
+                        "expires_at",
+                        "action_digest",
+                        "consumed_at",
+                        "execution_allowed",
+                        "execution_status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "revoked"
+                        },
+                        "permit_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "permit_id",
+                        "execution_allowed"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }

@@ -201,3 +201,6 @@ verify_jwt = true
 
 [functions.enterprise-api-action-verifications]
 verify_jwt = false
+
+[functions.enterprise-api-execution-permits]
+verify_jwt = false

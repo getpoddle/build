@@ -3,6 +3,7 @@ import {DECISION_ID} from "../_shared/enterprise-decision-contract.ts";
 import {agentScopes,parseAgentAction} from "../_shared/enterprise-agent-contract.ts";
 import {runtimeOverrideAllows} from "../_shared/enterprise-api-release.ts";
 import {actionVerificationEnabled} from "../_shared/enterprise-action-verification-contract.ts";
+import {executionPermitsEnabled} from "../_shared/enterprise-execution-permit-contract.ts";
 const reply=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 Deno.serve(async req=>{
  if(req.method!=="GET"&&req.method!=="POST")return reply(405,{error:"method_not_allowed",execution_allowed:false});
@@ -22,7 +23,8 @@ Deno.serve(async req=>{
    if(!id||!DECISION_ID.test(id)||[...params.keys()].length!==(policyView?2:1))return reply(400,{error:"invalid_input",execution_allowed:false});
    const humanReview=policyView&&Deno.env.get("ENTERPRISE_AGENT_HUMAN_REVIEW_ENABLED")==="true";
    const observation=policyView&&actionVerificationEnabled(k=>Deno.env.get(k));
-   result=observation?await client.rpc("enterprise_api_read_bound_action_with_observation",{p_digest:digest,p_request:id,p_include_human_review:humanReview}):await client.rpc(humanReview?"enterprise_api_read_bound_action_with_human_review":policyView?"enterprise_api_read_bound_action":"enterprise_api_read_action_request",{p_digest:digest,p_request:id});
+   const runtime=policyView&&executionPermitsEnabled(k=>Deno.env.get(k));
+   result=runtime?await client.rpc("enterprise_api_read_bound_action_with_permit",{p_digest:digest,p_request:id}):observation?await client.rpc("enterprise_api_read_bound_action_with_observation",{p_digest:digest,p_request:id,p_include_human_review:humanReview}):await client.rpc(humanReview?"enterprise_api_read_bound_action_with_human_review":policyView?"enterprise_api_read_bound_action":"enterprise_api_read_action_request",{p_digest:digest,p_request:id});
   }else{
    const id=req.headers.get("idempotency-key");
    if(!id||!DECISION_ID.test(id)||[...params.keys()].length!==(policyView?1:0))return reply(400,{error:"invalid_input",execution_allowed:false});
@@ -43,6 +45,7 @@ Deno.serve(async req=>{
    if(policyView&&(!data.policy_binding||data.policy_binding.execution_allowed!==false||typeof data.matches_current_inputs!=="boolean"))return reply(503,{error:"unavailable",execution_allowed:false});
    if(policyView&&req.method==="GET"&&Deno.env.get("ENTERPRISE_AGENT_HUMAN_REVIEW_ENABLED")==="true"&&(!data.human_review||data.human_review.execution_allowed!==false||data.human_review.approval_status!=="not_granted"))return reply(503,{error:"unavailable",execution_allowed:false});
    if(policyView&&req.method==="GET"&&actionVerificationEnabled(k=>Deno.env.get(k))&&(!data.action_verification||data.action_verification.execution_allowed!==false||data.action_verification.approval_status!=="not_granted"))return reply(503,{error:"unavailable",execution_allowed:false});
+   if(policyView&&req.method==="GET"&&executionPermitsEnabled(k=>Deno.env.get(k))&&(!data.execution_permit||data.execution_permit.execution_allowed!==false))return reply(503,{error:"unavailable",execution_allowed:false});
    return reply(req.method==="POST"?201:200,data);
   }
   return reply(503,{error:"unavailable",execution_allowed:false});

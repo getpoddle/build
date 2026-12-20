@@ -21,6 +21,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE old_row jsonb; new_row jsonb; v_scope text; v_id text;
 BEGIN
  IF TG_OP='TRUNCATE' THEN
+  PERFORM pg_advisory_xact_lock(hashtextextended('maintenance:all',913761));
   INSERT INTO public.enterprise_api_input_revisions AS revisions(scope,scope_id,revision)
   VALUES('maintenance','all',1)
   ON CONFLICT(scope,scope_id) DO UPDATE SET revision=revisions.revision+1;
@@ -31,6 +32,8 @@ BEGIN
  IF old_row IS NOT DISTINCT FROM new_row THEN RETURN NULL; END IF;
  v_scope:=TG_ARGV[0];
  FOR v_id IN SELECT DISTINCT k FROM unnest(ARRAY[old_row->>TG_ARGV[1],new_row->>TG_ARGV[1]]) t(k) WHERE k IS NOT NULL ORDER BY k LOOP
+  -- Runtime permit operations take the corresponding shared transaction locks.
+  PERFORM pg_advisory_xact_lock(hashtextextended(v_scope||':'||v_id,913761));
   INSERT INTO public.enterprise_api_input_revisions AS revisions(scope,scope_id,revision)
   VALUES(v_scope,v_id,1)
   ON CONFLICT(scope,scope_id) DO UPDATE SET revision=revisions.revision+1;

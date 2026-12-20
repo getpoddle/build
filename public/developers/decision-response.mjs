@@ -59,8 +59,10 @@ export function responseSections(payload) {
  }).filter(group=>group.sections.length);
 }
 export function authorizationState(payload) {
- // This release has no positive execution grant. A lifecycle status is not a permit.
+ // Historical and advisory responses never grant execution.
  if(payload?.execution_allowed===false) {
+  if(payload.execution_permit?.status==="consumed")return ["Permit consumed · external execution not observed","neutral"];
+  if(payload.execution_permit?.status==="issued")return ["Permit issued · consumption required","warn"];
   if(payload.observation_id&&payload.status==="recorded")return payload.verdict==="mismatch"?["Signed source mismatch · execution blocked","bad"]:["Source observation recorded · execution blocked","warn"];
   if(payload.action_verification?.status==="source_mismatch")return ["Execution blocked · signed source mismatch","bad"];
   if(payload.matches_current_inputs===false) return ["Historical inputs · new review required","warn"];
@@ -213,7 +215,7 @@ function sectionView(parent,key,payload){
 }
 function authorization(parent,payload){
  const c=card(parent,"Action review",payload.status==="denied"||payload.policy_binding?.gate_status==="denied"?"dr-denial":"dr-attention");
- paragraph(c,"No execution permit has been granted. A binding review is not an approval.");
+ paragraph(c,"This review does not grant execution permission.");
  if(Array.isArray(payload.reason_codes)&&payload.reason_codes.length)values(c,payload.reason_codes.map(label));
  if(record(payload.proposed_action))collections(card(parent,"Proposed action · reported"),payload.proposed_action);
  if(record(payload.policy_binding)){
@@ -239,6 +241,13 @@ function authorization(parent,payload){
   paragraph(sec,"Human recommendations are tied to the captured inputs. No execution permission has been granted.","dr-muted");
   if(review.matches_current_inputs===false)paragraph(sec,"Captured inputs changed or are unavailable. Restoring changed inputs does not revive this review; submit a fresh request.","dr-warning");
   fields(sec,review,["status","binding_digest","matches_current_inputs","execution_allowed","approval_status"]);
+ }
+ if(record(payload.execution_permit)){
+  const permit=payload.execution_permit,sec=card(parent,"Execution permit");
+  const name={blocked:"Not eligible",ready_to_issue:"Eligible to request a permit",issued:"Issued · awaiting separate executor",stale:"Stale · new request needed",expired:"Expired",revoked:"Revoked",consumed:"Consumed · external result not observed"}[permit.status]||"Status unavailable";
+  badge(sec,name,permit.status==="revoked"||permit.status==="expired"||permit.status==="stale"?"warn":"neutral");
+  paragraph(sec,"Historical status only. The registered execution server must consume an unexpired permit for the exact action. This view cannot grant or repeat permission.","dr-muted");
+  fields(sec,Object.fromEntries(["permit_id","expires_at"].filter(k=>known(permit[k])).map(k=>[k,permit[k]])));
  }
  preflight(parent,payload.governance_preflight);
  detailsFields(parent,payload,["status","execution_allowed"]);
@@ -276,6 +285,15 @@ export function renderResponse(root,payload,{route="",title,showStatus=true}={})
  root.append(header);
  if(text(payload.error)){
   paragraph(card(root,"Request unsuccessful","dr-attention"),label(payload.error));return;
+ }
+ // Never expose a raw single-use credential or treat a receipt as proof of execution.
+ if(payload.permit_id&&["issued","consumed","revoked"].includes(payload.status)){
+  const c=card(root,"Execution permit");
+  const name={issued:"Issued · separate executor must consume",consumed:"Consumed · external execution not observed",revoked:"Revoked"}[payload.status];
+  badge(c,name,payload.status==="revoked"?"warn":"neutral");
+  paragraph(c,"Receipt only. Do not execute from this display or use it to retry an operation.","dr-muted");
+  fields(c,Object.fromEntries(["permit_id","authorization_id","binding_digest","action_digest","expires_at","consumed_at"].filter(k=>known(payload[k])).map(k=>[k,payload[k]])));
+  return;
  }
  const isAgent=payload.execution_allowed===false;
  const groups=responseSections(payload);

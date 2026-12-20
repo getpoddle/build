@@ -122,3 +122,18 @@ test("signed action verification route is POST-only, bounded and Frankfurt-only"
  assert.equal((await gateway(request(path,{method:"POST",body:"{}"}))).status,401);
  assert.equal((await gateway(request(path,{headers}))).status,405);
 });
+
+test("execution permit operations are server-only POST, bounded and Frankfurt-only",async()=>{
+ const gateway=makeGateway(async(url,init)=>{
+  assert.equal(url,"https://bggdthmhcanzzuqkztdo.supabase.co/functions/v1/enterprise-api-execution-permits");
+  assert.equal(init.headers.get("authorization"),auth);
+  assert.equal(init.headers.get("idempotency-key"),"permit-id");
+  assert.equal(init.headers.get("cookie"),null);
+  return new Response('{"status":"issued","execution_allowed":false}',{status:201,headers:{"content-type":"application/json"}});
+ });
+ const path="/v1/execution-permits",headers={authorization:auth,"content-type":"application/json","idempotency-key":"permit-id"};
+ assert.equal((await gateway(request(path,{method:"POST",headers,body:"{}"}))).status,201);
+ assert.equal((await gateway(request(path,{method:"POST",headers,body:"x".repeat(8193)}))).status,413);
+ assert.equal((await gateway(request(path,{method:"POST",body:"{}"}))).status,401);
+ assert.equal((await gateway(request(path,{headers}))).status,405);
+});

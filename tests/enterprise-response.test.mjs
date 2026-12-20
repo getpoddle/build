@@ -105,3 +105,16 @@ test("signed action source mismatch is visible and cannot authorize execution",(
  assert.match(el.textContent,/Execution blocked · signed source mismatch/);
  assert.match(el.textContent,/not proof of source truth or execution permission/);
 });
+
+test("permit states never turn historical reviews into execution grants or leak tokens",()=>{
+ const el=root();
+ renderResponse(el,{status:"review_required",execution_allowed:false,execution_permit:{status:"consumed",permit_id:"example",execution_allowed:false,execution_status:"not_observed"}});
+ assert.match(el.textContent,/Permit consumed · external execution not observed/);
+ assert.match(el.textContent,/Historical status only/);
+ renderResponse(el,{status:"issued",permit_id:"example",permit_token:"secret",execution_allowed:false});
+ assert.match(el.textContent,/separate executor must consume/);
+ assert.doesNotMatch(el.textContent,/secret/);
+ renderResponse(el,{status:"consumed",permit_id:"example",execution_allowed:true,execution_status:"not_observed"});
+ assert.match(el.textContent,/external execution not observed/);
+ assert.match(el.textContent,/Do not execute from this display/);
+});
