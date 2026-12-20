@@ -126,3 +126,14 @@ test("automatic sections show actual coverage and no authorization grant",()=>{
  assert.match(el.textContent,/Workflow does not grant execution permission/);
  assert.doesNotMatch(el.textContent,/Action review/);
 });
+
+test("consumed permits and conflicting signed outcomes are displayed without implying execution or truth",()=>{
+ const el=root();
+ renderResponse(el,{status:"ok",execution_allowed:false,data:{execution_outcomes:[{permit_id:"example",reconciliation_status:"disputed",verification_level:"registered_assertions_only"}]}});
+ assert.match(el.textContent,/Conflicting reports · reconciliation required/);
+ assert.match(el.textContent,/not independently established external execution/);
+ assert.doesNotMatch(el.textContent,/Action review/);
+ renderResponse(el,{...record,response_mode:"automatic",execution_allowed:false,sections:{outcome_intelligence:{status:"ok",data:{execution_outcomes:[{permit_id:"example",reconciliation_status:"matched_signed_reports",reported_outcome:"succeeded"}]}}}});
+ buttons(el).find(b=>b.textContent==="Results").click();
+ assert.match(el.textContent,/Registered reports agree/);
+});

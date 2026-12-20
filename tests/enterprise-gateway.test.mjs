@@ -137,3 +137,16 @@ test("execution permit operations are server-only POST, bounded and Frankfurt-on
  assert.equal((await gateway(request(path,{method:"POST",body:"{}"}))).status,401);
  assert.equal((await gateway(request(path,{headers}))).status,405);
 });
+
+test("execution outcome reports and reads are authenticated, bounded and Frankfurt-only",async()=>{
+ const gateway=makeGateway(async(url,init)=>{
+  assert.match(url,/^https:\/\/bggdthmhcanzzuqkztdo\.supabase\.co\/functions\/v1\/enterprise-api-execution-outcomes(?:\?decision_id=example)?$/);
+  assert.equal(init.headers.get("authorization"),auth);
+  return new Response('{"status":"ok","execution_allowed":false}',{status:200,headers:{"content-type":"application/json"}});
+ });
+ const path="/v1/execution-outcomes",headers={authorization:auth,"content-type":"application/json","idempotency-key":"outcome-id"};
+ assert.equal((await gateway(request(path,{method:"POST",headers,body:"{}"}))).status,200);
+ assert.equal((await gateway(request(path+"?decision_id=example",{headers}))).status,200);
+ assert.equal((await gateway(request(path,{method:"POST",headers,body:"x".repeat(8193)}))).status,413);
+ assert.equal((await gateway(request(path))).status,401);
+});

@@ -5310,7 +5310,7 @@
       "get": {
         "operationId": "get_decision",
         "summary": "Retrieve or discover registered decisions",
-        "description": "Requires Decision Ledger scope. Uses the same canonical decision records as the application, excluding encrypted records. Pass decision_id for details, or omit it to discover organization decisions. To recover an integrated analysis, pass request_id (the original Idempotency-Key), not decision_id or pagination. Requires both scopes; reads existing status without running AI again. Governance recovery requires all five original product scopes; preflight snapshot is not a current authorization. For integrated retrieval supply exactly one of decision_id or original registration request_id and include (1–6 comma-separated sections). All sections require current entitlement and runtime availability; Decision Ledger and every metered projection consume their usual quota, while analysis only reads the existing linked session. If any requested projection fails, no data is returned and all bundle reservations roll back. Analysis can be not_available for a decision with no linked API workflow. Reported outcomes require an API-origin decision owned by this account. Bundle limit defaults to 10, maximum 25 per collection; offset applies to each collection independently. No analysis, verification, approval or execution is initiated. The request_id bundle is correlated to the API-origin registration and returns request_id alongside decision_id. Bare request_id retains the non-metered workflow status behavior; include explicitly requests the metered unified record. Automatic mode: use view=unified with exactly one API-owned decision_id or original request_id, without include. While a linked workflow is running returns 202 and non-metered progress. At terminal status, SQL discovers all eligible runtime-enabled projections and returns them transactionally (including coverage.included and coverage.not_included), chargeable Decision Ledger and each included metered projection; no partial response on a quota failure. Both reviewed and customer-reported outcome reads meter separately. If a linked governed workflow loses mandatory scopes/gates, retrieval fails closed. Automatic page size defaults to 5, max 25; limit/offset apply independently to collections. Not a permission to execute.",
+        "description": "Requires Decision Ledger scope. Uses the same canonical decision records as the application, excluding encrypted records. Pass decision_id for details, or omit it to discover organization decisions. To recover an integrated analysis, pass request_id (the original Idempotency-Key), not decision_id or pagination. Requires both scopes; reads existing status without running AI again. Governance recovery requires all five original product scopes; preflight snapshot is not a current authorization. For integrated retrieval supply exactly one of decision_id or original registration request_id and include (1–6 comma-separated sections). All sections require current entitlement and runtime availability; Decision Ledger and every metered projection consume their usual quota, while analysis only reads the existing linked session. If any requested projection fails, no data is returned and all bundle reservations roll back. Analysis can be not_available for a decision with no linked API workflow. Reported outcomes require an API-origin decision owned by this account. Bundle limit defaults to 10, maximum 25 per collection; offset applies to each collection independently. No analysis, verification, approval or execution is initiated. The request_id bundle is correlated to the API-origin registration and returns request_id alongside decision_id. Bare request_id retains the non-metered workflow status behavior; include explicitly requests the metered unified record. Automatic mode: use view=unified with exactly one API-owned decision_id or original request_id, without include. While a linked workflow is running returns 202 and non-metered progress. At terminal status, SQL discovers all eligible runtime-enabled projections and returns them transactionally (including coverage.included and coverage.not_included), chargeable Decision Ledger and each included metered projection; no partial response on a quota failure. Both reviewed and customer-reported outcome reads meter separately. If a linked governed workflow loses mandatory scopes/gates, retrieval fails closed. Automatic page size defaults to 5, max 25; limit/offset apply independently to collections. Not a permission to execute. When execution-outcome reporting is separately enabled, automatic Outcome Intelligence returns execution_outcomes alongside existing reviewed metrics, measurements and reviews in its metered projection; registered signed assertions are not verified outcome measurements.",
         "security": [
           {
             "bearerAuth": []
@@ -7655,6 +7655,754 @@
           },
           "503": {
             "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/execution-outcomes": {
+      "post": {
+        "operationId": "record_execution_outcome",
+        "summary": "Record or reconcile an execution outcome (disabled server-only candidate)",
+        "description": "Only the original executor (operation=report, Delegation of Authority scope) or historical separately registered signer (operation=observe, Evidence Verification scope) can submit a receipt for a consumed permit. Every assertion binds the exact permit, authorization, action and binding digest, observed time and result digest. Signed source verifies the Ed25519 canonical message described in integration docs. Append-only assertions; matching signatures are not proof of actual external execution, truth or compliance. Conflicting terminal results remain disputed. Unknown can become a matching reported result. No response grants execution. Reporting remains possible after issuance/consumption is disabled when its own gate and credential remain active.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operation": {
+                        "const": "report"
+                      },
+                      "permit_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "authorization_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "binding_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "action_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "outcome": {
+                        "enum": [
+                          "succeeded",
+                          "failed",
+                          "unknown"
+                        ]
+                      },
+                      "result_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "observed_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "source_reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      }
+                    },
+                    "required": [
+                      "operation",
+                      "permit_id",
+                      "authorization_id",
+                      "binding_digest",
+                      "action_digest",
+                      "outcome",
+                      "result_digest",
+                      "observed_at",
+                      "source_reference"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operation": {
+                        "const": "observe"
+                      },
+                      "permit_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "authorization_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "binding_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "action_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "outcome": {
+                        "enum": [
+                          "succeeded",
+                          "failed",
+                          "unknown"
+                        ]
+                      },
+                      "result_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "observed_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "source_reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "signature_hex": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{128}$"
+                      }
+                    },
+                    "required": [
+                      "operation",
+                      "permit_id",
+                      "authorization_id",
+                      "binding_digest",
+                      "action_digest",
+                      "outcome",
+                      "result_digest",
+                      "observed_at",
+                      "source_reference",
+                      "signature_hex"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded assertion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "recorded"
+                    },
+                    "receipt_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "permit_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "reconciliation_status": {
+                      "enum": [
+                        "not_observed",
+                        "unknown",
+                        "executor_reported_unverified",
+                        "signed_source_only",
+                        "matched_signed_reports",
+                        "disputed"
+                      ]
+                    },
+                    "reported_outcome": {
+                      "enum": [
+                        "succeeded",
+                        "failed",
+                        null
+                      ]
+                    },
+                    "result_digest": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "executor_report_count": {
+                      "type": "integer"
+                    },
+                    "signed_source_count": {
+                      "type": "integer"
+                    },
+                    "last_reported_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "verification_level": {
+                      "const": "registered_assertions_only"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "receipt_id",
+                    "permit_id",
+                    "decision_id",
+                    "request_id",
+                    "reconciliation_status",
+                    "reported_outcome",
+                    "result_digest",
+                    "executor_report_count",
+                    "signed_source_count",
+                    "last_reported_at",
+                    "verification_level",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "read_execution_outcomes",
+        "summary": "Retrieve reconciled execution outcome records",
+        "description": "Requires current Outcome Intelligence scope on the owning API account. Metered read; no execution or source verification initiated. Returns consumed permits, including not-observed outcomes; no permit token, signature or source identity. Page limits 1–25.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "decision_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 25,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recorded reconciliation states",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "execution_outcomes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "permit_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "authorization_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "binding_digest": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "action_digest": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "consumed_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "permit_expires_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "reconciliation_status": {
+                                "enum": [
+                                  "not_observed",
+                                  "unknown",
+                                  "executor_reported_unverified",
+                                  "signed_source_only",
+                                  "matched_signed_reports",
+                                  "disputed"
+                                ]
+                              },
+                              "reported_outcome": {
+                                "enum": [
+                                  "succeeded",
+                                  "failed",
+                                  null
+                                ]
+                              },
+                              "result_digest": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "executor_report_count": {
+                                "type": "integer"
+                              },
+                              "signed_source_count": {
+                                "type": "integer"
+                              },
+                              "last_reported_at": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              },
+                              "verification_level": {
+                                "const": "registered_assertions_only"
+                              },
+                              "execution_allowed": {
+                                "const": false
+                              }
+                            },
+                            "required": [
+                              "permit_id",
+                              "authorization_id",
+                              "binding_digest",
+                              "action_digest",
+                              "consumed_at",
+                              "permit_expires_at",
+                              "reconciliation_status",
+                              "reported_outcome",
+                              "result_digest",
+                              "executor_report_count",
+                              "signed_source_count",
+                              "last_reported_at",
+                              "verification_level",
+                              "execution_allowed"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "execution_outcomes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "authorization_status": {
+                      "const": "not_evaluated"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "offset",
+                    "limit",
+                    "data",
+                    "execution_allowed",
+                    "authorization_status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Rejected or unavailable",
             "content": {
               "application/json": {
                 "schema": {

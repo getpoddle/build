@@ -1,5 +1,6 @@
 import {createClient} from "npm:@supabase/supabase-js@2";
 import {DECISION_ID,parseDecisionSubmission,parseBundleQuery,parseAutomaticQuery,bundleSections,automaticResponseEnabled} from "../_shared/enterprise-decision-contract.ts";
+import {executionOutcomesEnabled} from "../_shared/enterprise-execution-outcome-contract.ts";
 import {runtimeOverrideAllows} from "../_shared/enterprise-api-release.ts";
 const reply=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 const governanceEnabled=()=>Deno.env.get("ENTERPRISE_DECISION_GOVERNANCE_WORKFLOW_ENABLED")==="true"&&["DECISION_ASSURANCE","DELEGATION_OF_AUTHORITY","EVIDENCE_IDENTIFICATION"].every(p=>runtimeOverrideAllows(Deno.env.get("ENTERPRISE_"+p+"_API_ENABLED")));
@@ -38,7 +39,7 @@ Deno.serve(async req=>{
      const product=section==="reported_outcomes"?"outcome_intelligence":section;
      return runtimeOverrideAllows(Deno.env.get("ENTERPRISE_"+product.toUpperCase()+"_API_ENABLED"))&&(section!=="reported_outcomes"||Deno.env.get("ENTERPRISE_OUTCOME_REPORTING_ENABLED")==="true");
     });
-    result=await client.rpc("enterprise_api_read_automatic_decision",{p_digest:digest,p_request:auto.request,p_decision:auto.decision,p_runtime_sections:runtimeSections,p_offset:auto.offset,p_limit:auto.limit,p_allow_governance_analysis:governanceEnabled()});
+    result=await client.rpc("enterprise_api_read_automatic_decision",{p_digest:digest,p_request:auto.request,p_decision:auto.decision,p_runtime_sections:runtimeSections,p_offset:auto.offset,p_limit:auto.limit,p_allow_governance_analysis:governanceEnabled(),p_execution_outcomes_enabled:executionOutcomesEnabled(k=>Deno.env.get(k))});
    }else if(p.has("include")){
     let bundle;try{bundle=parseBundleQuery(p);}catch{return reply(400,{error:"invalid_input"});}
     if(Deno.env.get("ENTERPRISE_DECISION_BUNDLE_ENABLED")!=="true")return reply(503,{error:"bundle_unavailable"});

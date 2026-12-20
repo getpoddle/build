@@ -1,4 +1,4 @@
-import {renderResponse,clearResponse} from "./decision-response.mjs?v=6";
+import {renderResponse,clearResponse} from "./decision-response.mjs?v=7";
 import {runDecisionWorkflow} from "./workflow-client.mjs?v=2";
 const el=id=>document.getElementById("workflow-"+id);
 let controller=null,activeDecision=null;

@@ -42,6 +42,8 @@ CREATE TABLE public.enterprise_api_execution_permits (
  agent_key_id uuid NOT NULL,
  executor_key_id uuid NOT NULL,
  profile_id uuid NOT NULL REFERENCES public.enterprise_api_runtime_profiles(id) ON DELETE RESTRICT,
+ verifier_id uuid NOT NULL REFERENCES public.enterprise_api_action_verifiers(id) ON DELETE RESTRICT,
+ verifier_public_key_hex text NOT NULL CHECK(verifier_public_key_hex ~ '^[0-9a-f]{64}$'),
  binding_digest text NOT NULL CHECK(binding_digest ~ '^[0-9a-f]{64}$'),
  permit_digest text NOT NULL UNIQUE CHECK(permit_digest ~ '^[0-9a-f]{64}$'),
  request_id uuid NOT NULL,
@@ -176,7 +178,7 @@ BEGIN
  IF agent_until IS NULL OR executor_until IS NULL OR verifier_until IS NULL THEN RETURN NULL; END IF;
  deadline:=least(agent_until,executor_until,verifier_until,profile.valid_until,o.observed_at+interval '5 minutes');
  IF deadline<=p_at THEN RETURN NULL; END IF;
- RETURN jsonb_build_object('profile_id',profile.id,'account_id',g.account_id,'agent_key_id',g.key_id,'executor_key_id',profile.executor_key_id,'binding_digest',b.input_digest,'deadline',deadline);
+ RETURN jsonb_build_object('profile_id',profile.id,'account_id',g.account_id,'agent_key_id',g.key_id,'executor_key_id',profile.executor_key_id,'verifier_id',v.id,'verifier_public_key_hex',v.public_key_hex,'binding_digest',b.input_digest,'deadline',deadline);
 END $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_runtime_gate(uuid,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.enterprise_api_runtime_gate(uuid,timestamptz) TO service_role;
@@ -205,8 +207,8 @@ BEGIN
    OR q->>'account_id' IS DISTINCT FROM g.account_id::text OR q->>'key_id' IS DISTINCT FROM g.key_id::text THEN failure:='blocked';RAISE SQLSTATE 'PD012';END IF;
   exp:=least(t+interval '30 seconds',(gate->>'deadline')::timestamptz);
   SELECT * INTO r FROM public.enterprise_api_action_requests WHERE id=p_authorization;
-  INSERT INTO public.enterprise_api_execution_permits(authorization_id,account_id,agent_key_id,executor_key_id,profile_id,binding_digest,permit_digest,request_id,created_at,expires_at)
-  VALUES(p_authorization,g.account_id,g.key_id,(gate->>'executor_key_id')::uuid,(gate->>'profile_id')::uuid,p_binding_digest,p_permit_digest,p_request,t,exp) RETURNING id INTO permit;
+  INSERT INTO public.enterprise_api_execution_permits(authorization_id,account_id,agent_key_id,executor_key_id,profile_id,verifier_id,verifier_public_key_hex,binding_digest,permit_digest,request_id,created_at,expires_at)
+  VALUES(p_authorization,g.account_id,g.key_id,(gate->>'executor_key_id')::uuid,(gate->>'profile_id')::uuid,(gate->>'verifier_id')::uuid,gate->>'verifier_public_key_hex',p_binding_digest,p_permit_digest,p_request,t,exp) RETURNING id INTO permit;
   INSERT INTO public.decision_events(workspace_id,event_type,actor_type,actor_id,payload) VALUES(r.decision_id,'team_note','system','enterprise_api:permit',
    jsonb_build_object('action','api_execution_permit_issued','authorization_id',p_authorization,'permit_id',permit,'account_id',g.account_id,'binding_digest',p_binding_digest,'expires_at',exp,'execution_allowed',false));
   RETURN jsonb_build_object('status','issued','permit_id',permit,'authorization_id',p_authorization,'binding_digest',p_binding_digest,'expires_at',exp,'execution_allowed',false,'approval_status','consumption_required');

@@ -198,6 +198,17 @@ function preflight(parent,g){
  }
  collections(c,Object.fromEntries(Object.entries(g).filter(([key])=>!["status","blockers"].includes(key))));
 }
+function executionOutcomes(parent,receipts){
+ const c=card(parent,"Execution outcomes");
+ paragraph(c,"Reports are tied to consumed permits. A signed match is agreement between registered assertions, not independently established external execution.","dr-muted");
+ if(!receipts.length){paragraph(c,"No consumed permits returned.","dr-muted");return;}
+ for(const item of receipts){
+  if(!record(item))continue;
+  const r=card(c,null,"dr-entry"),state={not_observed:"External execution not observed",unknown:"Outcome unknown",executor_reported_unverified:"Executor report · unverified",signed_source_only:"Signed source only · executor confirmation missing",matched_signed_reports:"Registered reports agree",disputed:"Conflicting reports · reconciliation required"}[item.reconciliation_status]||"Outcome status unavailable";
+  badge(r,state,item.reconciliation_status==="disputed"?"bad":"neutral");
+  fields(r,Object.fromEntries(["permit_id","authorization_id","action_digest","consumed_at","reported_outcome","result_digest","executor_report_count","signed_source_count","last_reported_at"].filter(k=>known(item[k])).map(k=>[k,item[k]])));
+ }
+}
 function sectionView(parent,key,payload){
  if(key==="governance_preflight"){preflight(parent,payload);return;}
  const section=card(parent,label(key));
@@ -210,7 +221,10 @@ function sectionView(parent,key,payload){
  if(key==="decision_map")paragraph(section,"Recorded decision relationships; no inferred connections.","dr-muted");
  if(["decision_assurance","delegation_of_authority","governance_report"].includes(key))paragraph(section,"Recorded governance information, not execution permission or compliance certification.","dr-muted");
  if(Number.isInteger(payload.offset)&&Number.isInteger(payload.limit))paragraph(section,"Page offset "+payload.offset+" · up to "+payload.limit+" records per collection","dr-muted");
- if(Array.isArray(payload.data)||record(payload.data))collections(section,payload.data);
+ if(key==="outcome_intelligence"&&Array.isArray(payload.data?.execution_outcomes)){
+  executionOutcomes(section,payload.data.execution_outcomes);
+  collections(section,Object.fromEntries(Object.entries(payload.data).filter(([k])=>k!=="execution_outcomes")));
+ }else if(Array.isArray(payload.data)||record(payload.data))collections(section,payload.data);
  else if(Array.isArray(payload.reports))collections(section,payload.reports);
  else collections(section,Object.fromEntries(Object.entries(payload).filter(([k])=>!["status","decision_id","offset","limit","product"].includes(k))));
 }
@@ -304,6 +318,12 @@ export function renderResponse(root,payload,{route="",title,showStatus=true}={})
   paragraph(c,"Receipt only. Do not execute from this display or use it to retry an operation.","dr-muted");
   fields(c,Object.fromEntries(["permit_id","authorization_id","binding_digest","action_digest","expires_at","consumed_at"].filter(k=>known(payload[k])).map(k=>[k,payload[k]])));
   return;
+ }
+ if(Array.isArray(payload.data?.execution_outcomes)&&!record(payload.sections)){
+  executionOutcomes(root,payload.data.execution_outcomes);return;
+ }
+ if(payload.reconciliation_status&&payload.verification_level==="registered_assertions_only"){
+  executionOutcomes(root,[payload]);return;
  }
  const isAgent=payload.execution_allowed===false&&payload.response_mode!=="automatic";
  const groups=responseSections(payload);

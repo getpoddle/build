@@ -2,12 +2,12 @@
 -- The Edge supplies runtime-enabled sections, not customer-selected scopes;
 -- SQL independently checks every product against the active credential.
 -- No subsequent AI job, authorization or business action is initiated here.
-CREATE FUNCTION public.enterprise_api_read_automatic_decision(p_digest text,p_request uuid,p_decision uuid,p_runtime_sections text[],p_offset integer,p_limit integer,p_allow_governance_analysis boolean)
+CREATE FUNCTION public.enterprise_api_read_automatic_decision(p_digest text,p_request uuid,p_decision uuid,p_runtime_sections text[],p_offset integer,p_limit integer,p_allow_governance_analysis boolean,p_execution_outcomes_enabled boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path TO '' AS $$
 DECLARE
  all_sections constant text[]:=ARRAY['analysis','decision_trail','decision_replay','decision_map','decision_ownership','decision_assurance','decision_exposure','delegation_of_authority','evidence_identification','evidence_verification','outcome_intelligence','reported_outcomes','pattern_intelligence','governance_report'];
  a uuid; k uuid; w public.workspaces%ROWTYPE; linked boolean; workflow jsonb; section text; product text;
- r jsonb; base jsonb; sections jsonb:='{}'; selected text[]:='{}'; omitted text[]:='{}'; failure text;
+ r jsonb; base jsonb; execution_outcomes jsonb; sections jsonb:='{}'; selected text[]:='{}'; omitted text[]:='{}'; failure text;
 BEGIN
  IF current_user<>'service_role' OR (p_request IS NULL)=(p_decision IS NULL) OR p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 100000
  OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 25 OR p_runtime_sections IS NULL
@@ -59,6 +59,11 @@ BEGIN
    ELSE
     r:=public.enterprise_api_read_governance(p_digest,w.id,section,p_offset,p_limit);
    END IF;
+   IF section='outcome_intelligence' AND r->>'status'='ok' AND p_execution_outcomes_enabled IS TRUE THEN
+    execution_outcomes:=public.enterprise_api_execution_outcome_projection(p_digest,w.id,p_offset,p_limit);
+    IF execution_outcomes IS NULL THEN failure:='unavailable';RAISE SQLSTATE 'PD013'; END IF;
+    r:=jsonb_set(r,'{data,execution_outcomes}',execution_outcomes);
+   END IF;
    IF section<>'analysis' AND r->>'status' IS DISTINCT FROM 'ok' THEN
     failure:=coalesce(r->>'status','not_found'); RAISE SQLSTATE 'PD013';
    END IF;
@@ -76,5 +81,5 @@ BEGIN
   RETURN jsonb_build_object('status',failure);
  END;
 END $$;
-REVOKE ALL ON FUNCTION public.enterprise_api_read_automatic_decision(text,uuid,uuid,text[],integer,integer,boolean) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.enterprise_api_read_automatic_decision(text,uuid,uuid,text[],integer,integer,boolean) TO service_role;
+REVOKE ALL ON FUNCTION public.enterprise_api_read_automatic_decision(text,uuid,uuid,text[],integer,integer,boolean,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.enterprise_api_read_automatic_decision(text,uuid,uuid,text[],integer,integer,boolean,boolean) TO service_role;
