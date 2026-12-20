@@ -86,4 +86,5 @@ BEGIN
  IF j.state IS DISTINCT FROM 'failed' OR j.input IS NOT NULL OR j.claim_token IS NOT NULL OR EXISTS(SELECT 1 FROM public.enterprise_api_claim_quick_job()) THEN RAISE EXCEPTION 'Recovery requeued ambiguous model call';END IF;
 END $$;
 RESET ROLE;
+\i supabase/tests/enterprise_quick_scheduler_fixture.sql
 ROLLBACK;
