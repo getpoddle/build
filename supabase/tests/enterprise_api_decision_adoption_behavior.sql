@@ -20,7 +20,7 @@ BEGIN
  r:=public.enterprise_api_register_decision(d,gen_random_uuid(),'{"title":"Second API draft","description":"No application user yet"}'); w2:=(r->>'decision_id')::uuid;
  IF w IS NULL OR w2 IS NULL THEN RAISE EXCEPTION 'Registration failed'; END IF;
  RESET ROLE;
- IF has_function_privilege('service_role','public.enterprise_api_adopt_decision(uuid,text)','EXECUTE') OR has_function_privilege('anon','public.enterprise_api_list_adoptable_decisions(uuid)','EXECUTE') OR has_table_privilege('authenticated','public.enterprise_api_decision_adoptions','INSERT') THEN RAISE EXCEPTION 'Public adoption administration exposed'; END IF;
+ IF to_regprocedure('public.enterprise_api_native_workspace_access(uuid)') IS NOT NULL OR has_function_privilege('service_role','public.enterprise_api_adopt_decision(uuid,text)','EXECUTE') OR has_function_privilege('anon','public.enterprise_api_list_adoptable_decisions(uuid)','EXECUTE') OR has_table_privilege('authenticated','public.enterprise_api_decision_adoptions','INSERT') THEN RAISE EXCEPTION 'Public adoption administration exposed'; END IF;
  PERFORM set_config('request.jwt.claim.sub',actor::text,true);
  PERFORM set_config('request.jwt.claims',jsonb_build_object('session_id',sess)::text,true);
  SET LOCAL ROLE authenticated;
@@ -43,6 +43,11 @@ BEGIN
  IF public.enterprise_api_adopt_decision(w,'Wrong session') IS NOT NULL THEN RAISE EXCEPTION 'Session mismatch'; END IF;
  RESET ROLE;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('session_id',sess)::text,true);
+ UPDATE auth.users SET is_anonymous=true WHERE id=actor;
+ SET LOCAL ROLE authenticated;
+ IF public.enterprise_api_adopt_decision(w,'Anonymous session') IS NOT NULL THEN RAISE EXCEPTION 'Anonymous adoption accepted'; END IF;
+ RESET ROLE;
+ UPDATE auth.users SET is_anonymous=false WHERE id=actor;
  SET LOCAL ROLE authenticated;
  r:=public.enterprise_api_list_adoptable_decisions(o);
  IF r->>'status' IS DISTINCT FROM 'ok' OR jsonb_array_length(r->'decisions')<>2 THEN RAISE EXCEPTION 'Adoption inbox failed: %',r; END IF;
@@ -74,7 +79,9 @@ BEGIN
   INSERT INTO public.workspace_members(workspace_id,user_id,role) VALUES(w,outsider,'admin');
   RAISE EXCEPTION 'Foreign workspace approver accepted';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ SELECT revision INTO rev FROM public.enterprise_api_input_revisions WHERE scope='decision' AND scope_id=w::text;
  INSERT INTO public.workspace_members(workspace_id,user_id,role) VALUES(w,reviewer,'admin');
+ IF NOT EXISTS(SELECT 1 FROM public.enterprise_api_input_revisions WHERE scope='decision' AND scope_id=w::text AND revision>coalesce(rev,0)) THEN RAISE EXCEPTION 'Membership change did not invalidate captured agent inputs'; END IF;
  -- Simulate native privileged approval writes with actual actor claim. The
  -- real native RPC is validated separately on Frankfurt-compatible schema.
  h:=encode(sha256(convert_to(content::text,'UTF8')),'hex');

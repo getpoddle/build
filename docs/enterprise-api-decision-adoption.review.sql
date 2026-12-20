@@ -73,26 +73,31 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.enterprise_api_adoption_session_user() FROM PUBLIC,anon,authenticated,service_role;
 
+-- Keep the RLS helper out of the exposed Data API schema. It is not a
+-- callable browser RPC and only authenticated RLS expressions need EXECUTE.
+CREATE SCHEMA enterprise_governance_private;
+REVOKE ALL ON SCHEMA enterprise_governance_private FROM PUBLIC,anon,authenticated,service_role;
+GRANT USAGE ON SCHEMA enterprise_governance_private TO authenticated;
 -- Scope existing RLS to current organization membership for API decisions;
 -- legacy application records retain the preexisting policies. No identity parameter.
-CREATE FUNCTION public.enterprise_api_native_workspace_access(p_workspace uuid)
+CREATE FUNCTION enterprise_governance_private.enterprise_api_native_workspace_access(p_workspace uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT coalesce((SELECT CASE WHEN w.source='api' THEN
    public.enterprise_api_adoption_user_eligible(w.id,auth.uid(),w.owner_id IS NULL)
  ELSE true END FROM public.workspaces w WHERE w.id=p_workspace),false);
 $$;
-REVOKE ALL ON FUNCTION public.enterprise_api_native_workspace_access(uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.enterprise_api_native_workspace_access(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION enterprise_governance_private.enterprise_api_native_workspace_access(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION enterprise_governance_private.enterprise_api_native_workspace_access(uuid) TO authenticated;
 ALTER TABLE public.workspaces ENABLE ROW LEVEL SECURITY;
 CREATE POLICY enterprise_api_current_human_access ON public.workspaces AS RESTRICTIVE FOR ALL TO authenticated
- USING(source<>'api' OR public.enterprise_api_native_workspace_access(id))
- WITH CHECK(source<>'api' OR public.enterprise_api_native_workspace_access(id));
+ USING(source<>'api' OR enterprise_governance_private.enterprise_api_native_workspace_access(id))
+ WITH CHECK(source<>'api' OR enterprise_governance_private.enterprise_api_native_workspace_access(id));
 CREATE POLICY enterprise_api_no_anonymous_access ON public.workspaces AS RESTRICTIVE FOR ALL TO anon USING(source<>'api') WITH CHECK(source<>'api');
 CREATE POLICY enterprise_api_canonical_no_human_delete ON public.workspaces AS RESTRICTIVE FOR DELETE TO authenticated USING(source<>'api');
 ALTER TABLE public.workspace_members ENABLE ROW LEVEL SECURITY;
 CREATE POLICY enterprise_api_current_member_access ON public.workspace_members AS RESTRICTIVE FOR ALL TO authenticated
- USING(public.enterprise_api_native_workspace_access(workspace_id))
- WITH CHECK(public.enterprise_api_native_workspace_access(workspace_id));
+ USING(enterprise_governance_private.enterprise_api_native_workspace_access(workspace_id))
+ WITH CHECK(enterprise_governance_private.enterprise_api_native_workspace_access(workspace_id));
 
 -- Same owner field and membership shape the native app already uses; source,
 -- API account, registration request and the creation log never change.
@@ -208,7 +213,7 @@ DECLARE tbl text;
 BEGIN
  FOREACH tbl IN ARRAY ARRAY['decision_lifecycles','decision_approval_requests','decision_multi_approvals','decision_versions','decision_owner_signoffs','decision_events','decision_claims','decision_outcome_metrics','decision_outcome_measurements','decision_outcome_reviews','decision_outcome_plans'] LOOP
   EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',tbl);
-  EXECUTE format('CREATE POLICY enterprise_api_active_org_access ON public.%I AS RESTRICTIVE FOR ALL TO authenticated USING(public.enterprise_api_native_workspace_access(workspace_id)) WITH CHECK(public.enterprise_api_native_workspace_access(workspace_id))',tbl);
+  EXECUTE format('CREATE POLICY enterprise_api_active_org_access ON public.%I AS RESTRICTIVE FOR ALL TO authenticated USING(enterprise_governance_private.enterprise_api_native_workspace_access(workspace_id)) WITH CHECK(enterprise_governance_private.enterprise_api_native_workspace_access(workspace_id))',tbl);
  END LOOP;
 END $rls$;
 
