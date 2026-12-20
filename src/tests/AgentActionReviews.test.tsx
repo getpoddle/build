@@ -55,3 +55,25 @@ it('shows signed source mismatch and offers no positive recommendation',async()=
  expect(screen.queryByRole('option',{name:'Recommend approval'})).toBeNull();
  expect(screen.getByRole('option',{name:'Reject action'})).toBeTruthy();
 });
+
+it('records a human outcome determination against the displayed receipt set, not execution permission',async()=>{
+ const resolution={status:'pending_review',review_digest:binding,required_review_count:2,current_review_count:0,historical_review_count:0,eligible_review_count:2,determined_outcome:null,determined_result_digest:null,verification_level:'human_determination_only',execution_allowed:false};
+ const candidates=[{receipt_id:'success-receipt',reporter_kind:'executor',outcome:'succeeded',result_digest:'a'.repeat(64),source_reference:'ERP order receipt',observed_at:'2026-12-19T00:00:00Z'},{receipt_id:'failure-receipt',reporter_kind:'signed_source',outcome:'failed',result_digest:'c'.repeat(64),source_reference:'ERP reconciliation',observed_at:'2026-12-19T00:00:01Z'},{receipt_id:'unknown-receipt',reporter_kind:'executor',outcome:'unknown',result_digest:'d'.repeat(64),source_reference:'ERP timeout',observed_at:'2026-12-19T00:00:02Z'}];
+ const dispute={permit_id:'permit-1',decision_title:'Supplier order',agent_name:'Procurement',review_digest:binding,candidates,human_resolution:resolution,own_review:null,can_review:true};
+ let voted=false;
+ invoke.mockImplementation(async (_name:string,{body}:{body:{action:string}})=>{
+   if(body.action==='record'){voted=true;return {data:{status:'recorded',execution_allowed:false,human_resolution:resolution},error:null};}
+   return {data:{status:'ok',execution_allowed:false,reviews:[voted?{...dispute,own_review:{review_id:'vote',selected_receipt_id:null},can_review:false}:dispute]},error:null};
+ });
+ mount();expect(invoke).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'View disputes'}));
+ await screen.findByText('Supplier order');
+ expect(screen.getByText(/Underlying machine reports remain disputed/)).toBeTruthy();
+ expect(screen.queryByRole('option',{name:/unknown/})).toBeNull();
+ fireEvent.change(screen.getByLabelText('Your determination'),{target:{value:'unresolved'}});
+ fireEvent.change(screen.getByLabelText('Review rationale'),{target:{value:'Conflicting evidence'}});
+ expect((screen.getByRole('button',{name:'Record determination'}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.change(screen.getByLabelText('Evidence reference'),{target:{value:'Investigation 12'}});
+ fireEvent.click(screen.getByRole('button',{name:'Record determination'}));
+ await waitFor(()=>expect(invoke).toHaveBeenCalledWith('enterprise-api-outcome-review',{body:{action:'record',permit_id:'permit-1',review_digest:binding,selected_receipt_id:null,rationale:'Conflicting evidence',evidence_reference:'Investigation 12'}}));
+ expect(await screen.findByText('Your immutable outcome review is recorded.')).toBeTruthy();
+});

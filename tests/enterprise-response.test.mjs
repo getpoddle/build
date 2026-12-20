@@ -146,3 +146,11 @@ test("Quick Analysis is distinguished from War Room in integrated response",()=>
  buttons(el).find(b=>b.textContent==="Analysis").click();
  assert.match(el.textContent,/Quick Analysis/);
 });
+
+test("human determination never hides the underlying disputed reports",()=>{
+ const el=root();
+ renderResponse(el,{status:"ok",execution_allowed:false,data:{execution_outcomes:[{permit_id:"example",reconciliation_status:"disputed",verification_level:"registered_assertions_only",human_resolution:{status:"human_determination_recorded",verification_level:"human_determination_only",execution_allowed:false,determined_outcome:"succeeded",required_review_count:2,current_review_count:2}}]}});
+ assert.match(el.textContent,/Conflicting reports · reconciliation required/);
+ assert.match(el.textContent,/Human determination recorded/);
+ assert.match(el.textContent,/Machine reports remain disputed/);
+});

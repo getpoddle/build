@@ -5315,7 +5315,7 @@
       "get": {
         "operationId": "get_decision",
         "summary": "Retrieve or discover registered decisions",
-        "description": "Requires Decision Ledger scope. Uses the same canonical decision records as the application, excluding encrypted records. Pass decision_id for details, or omit it to discover organization decisions. To recover an integrated analysis, pass request_id (the original Idempotency-Key), not decision_id or pagination. Requires both scopes; reads existing status without running AI again. Governance recovery requires all five original product scopes; preflight snapshot is not a current authorization. For integrated retrieval supply exactly one of decision_id or original registration request_id and include (1–6 comma-separated sections). All sections require current entitlement and runtime availability; Decision Ledger and every metered projection consume their usual quota, while analysis only reads the existing linked session. If any requested projection fails, no data is returned and all bundle reservations roll back. Analysis can be not_available for a decision with no linked API workflow. Reported outcomes require an API-origin decision owned by this account. Bundle limit defaults to 10, maximum 25 per collection; offset applies to each collection independently. No analysis, verification, approval or execution is initiated. The request_id bundle is correlated to the API-origin registration and returns request_id alongside decision_id. Bare request_id retains the non-metered workflow status behavior; include explicitly requests the metered unified record. Automatic mode: use view=unified with exactly one API-owned decision_id or original request_id, without include. While a linked workflow is running returns 202 and non-metered progress. At terminal status, SQL discovers all eligible runtime-enabled projections and returns them transactionally (including coverage.included and coverage.not_included), chargeable Decision Ledger and each included metered projection; no partial response on a quota failure. Both reviewed and customer-reported outcome reads meter separately. If a linked governed workflow loses mandatory scopes/gates, retrieval fails closed. Automatic page size defaults to 5, max 25; limit/offset apply independently to collections. Not a permission to execute. When execution-outcome reporting is separately enabled, automatic Outcome Intelligence returns execution_outcomes alongside existing reviewed metrics, measurements and reviews in its metered projection; registered signed assertions are not verified outcome measurements. For a linked Quick Analysis workflow, the analysis section is backed by Quick Analysis scope and stored output, not War Room. view=quick with the original request_id alone is a non-metered progress/result read for that workflow, including after an automatic-bundle failure; no provider retry. The legacy include=analysis projection retains War Room semantics.",
+        "description": "Requires Decision Ledger scope. Uses the same canonical decision records as the application, excluding encrypted records. Pass decision_id for details, or omit it to discover organization decisions. To recover an integrated analysis, pass request_id (the original Idempotency-Key), not decision_id or pagination. Requires both scopes; reads existing status without running AI again. Governance recovery requires all five original product scopes; preflight snapshot is not a current authorization. For integrated retrieval supply exactly one of decision_id or original registration request_id and include (1–6 comma-separated sections). All sections require current entitlement and runtime availability; Decision Ledger and every metered projection consume their usual quota, while analysis only reads the existing linked session. If any requested projection fails, no data is returned and all bundle reservations roll back. Analysis can be not_available for a decision with no linked API workflow. Reported outcomes require an API-origin decision owned by this account. Bundle limit defaults to 10, maximum 25 per collection; offset applies to each collection independently. No analysis, verification, approval or execution is initiated. The request_id bundle is correlated to the API-origin registration and returns request_id alongside decision_id. Bare request_id retains the non-metered workflow status behavior; include explicitly requests the metered unified record. Automatic mode: use view=unified with exactly one API-owned decision_id or original request_id, without include. While a linked workflow is running returns 202 and non-metered progress. At terminal status, SQL discovers all eligible runtime-enabled projections and returns them transactionally (including coverage.included and coverage.not_included), chargeable Decision Ledger and each included metered projection; no partial response on a quota failure. Both reviewed and customer-reported outcome reads meter separately. If a linked governed workflow loses mandatory scopes/gates, retrieval fails closed. Automatic page size defaults to 5, max 25; limit/offset apply independently to collections. Not a permission to execute. When execution-outcome reporting is separately enabled, automatic Outcome Intelligence returns execution_outcomes alongside existing reviewed metrics, measurements and reviews in its metered projection; registered signed assertions are not verified outcome measurements. For a linked Quick Analysis workflow, the analysis section is backed by Quick Analysis scope and stored output, not War Room. view=quick with the original request_id alone is a non-metered progress/result read for that workflow, including after an automatic-bundle failure; no provider retry. The legacy include=analysis projection retains War Room semantics. Where installed, disputed execution reports may contain a human_resolution supplement; a human determination does not change the underlying machine dispute.",
         "security": [
           {
             "bearerAuth": []
@@ -8202,7 +8202,7 @@
       "get": {
         "operationId": "read_execution_outcomes",
         "summary": "Retrieve reconciled execution outcome records",
-        "description": "Requires current Outcome Intelligence scope on the owning API account. Metered read; no execution or source verification initiated. Returns consumed permits, including not-observed outcomes; no permit token, signature or source identity. Page limits 1–25.",
+        "description": "Requires current Outcome Intelligence scope on the owning API account. Metered read; no execution or source verification initiated. Returns consumed permits, including not-observed outcomes; no permit token, signature or source identity. Page limits 1–25. Disputed reports may include a separate human_resolution based on all originally designated reviewers and the current receipt set. It never replaces conflicting reports or grants execution permission.",
         "security": [
           {
             "bearerAuth": []
@@ -8333,6 +8333,78 @@
                               },
                               "execution_allowed": {
                                 "const": false
+                              },
+                              "human_resolution": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "status": {
+                                    "enum": [
+                                      "pending_review",
+                                      "stale",
+                                      "authority_unavailable",
+                                      "human_disagreement",
+                                      "human_unresolved",
+                                      "human_determination_recorded"
+                                    ]
+                                  },
+                                  "review_digest": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{64}$"
+                                  },
+                                  "required_review_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "current_review_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "historical_review_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "eligible_review_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "determined_outcome": {
+                                    "enum": [
+                                      "succeeded",
+                                      "failed",
+                                      null
+                                    ]
+                                  },
+                                  "determined_result_digest": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "pattern": "^[0-9a-f]{64}$"
+                                  },
+                                  "verification_level": {
+                                    "const": "human_determination_only"
+                                  },
+                                  "execution_allowed": {
+                                    "const": false
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "review_digest",
+                                  "required_review_count",
+                                  "current_review_count",
+                                  "historical_review_count",
+                                  "eligible_review_count",
+                                  "determined_outcome",
+                                  "determined_result_digest",
+                                  "verification_level",
+                                  "execution_allowed"
+                                ],
+                                "additionalProperties": false,
+                                "description": "Separate app-authenticated human review; historical or conflicting evidence is retained."
                               }
                             },
                             "required": [

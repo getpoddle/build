@@ -8,6 +8,7 @@ on:
       - 'src/tests/AgentWorkforce.test.tsx'
       - 'src/tests/AgentActionReviews.test.tsx'
       - 'src/components/AgentActionReviews.tsx'
+      - 'src/components/OutcomeDisputes.tsx'
       - 'src/pages/MyApprovalsPage.tsx'
       - 'src/pages/AgentWorkforcePage.tsx'
       - 'src/lib/navStructure.ts'

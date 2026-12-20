@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import OutcomeDisputes from './OutcomeDisputes';
 
 type Verdict = 'approve' | 'reject' | 'escalate';
 type Summary = {
@@ -50,13 +51,16 @@ function isItem(value: unknown): value is Item {
 // background request or see an unavailable notice on the existing app pages.
 export default function AgentActionReviews({ userId, organizationId }: { userId: string; organizationId?: string }) {
   const [expanded, setExpanded] = useState(false);
-  return <section className="panel p-4 sm:p-5 space-y-3">
+  return <>
+  <section className="panel p-4 sm:p-5 space-y-3">
     <div className="flex items-start justify-between gap-3 flex-wrap">
       <div><h2 className="font-semibold">Agent action reviews</h2><p className="text-sm" style={muted}>{organizationId ? 'Review requests and escalations in this organization.' : 'Review actions for which you are a designated human authority.'}</p></div>
       <button type="button" className="btn-secondary" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>{expanded ? 'Hide reviews' : 'View reviews'}</button>
     </div>
     {expanded && <ReviewInbox key={userId + ':' + (organizationId ?? 'mine')} userId={userId} organizationId={organizationId} />}
-  </section>;
+  </section>
+  <OutcomeDisputes userId={userId} organizationId={organizationId} />
+  </>;
 }
 function ReviewInbox({ userId, organizationId }: { userId: string; organizationId?: string }) {
   const query = useQuery({

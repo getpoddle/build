@@ -207,6 +207,14 @@ function executionOutcomes(parent,receipts){
   const r=card(c,null,"dr-entry"),state={not_observed:"External execution not observed",unknown:"Outcome unknown",executor_reported_unverified:"Executor report · unverified",signed_source_only:"Signed source only · executor confirmation missing",matched_signed_reports:"Registered reports agree",disputed:"Conflicting reports · reconciliation required"}[item.reconciliation_status]||"Outcome status unavailable";
   badge(r,state,item.reconciliation_status==="disputed"?"bad":"neutral");
   fields(r,Object.fromEntries(["permit_id","authorization_id","action_digest","consumed_at","reported_outcome","result_digest","executor_report_count","signed_source_count","last_reported_at"].filter(k=>known(item[k])).map(k=>[k,item[k]])));
+  const human=item.human_resolution;
+  if(item.reconciliation_status==="disputed"&&record(human)&&human.verification_level==="human_determination_only"&&human.execution_allowed===false){
+   const h=card(r,"Human outcome review","dr-entry"),status={pending_review:"Awaiting designated reviewers",stale:"Evidence or authority changed",authority_unavailable:"Required authority unavailable",human_disagreement:"Reviewers disagree",human_unresolved:"Outcome left unresolved",human_determination_recorded:"Human determination recorded"}[human.status]||"Review status unavailable";
+   badge(h,status,"neutral");
+   fields(h,Object.fromEntries(["required_review_count","current_review_count","historical_review_count","determined_outcome","determined_result_digest"].filter(k=>known(human[k])).map(k=>[k,human[k]])));
+   paragraph(h,"Machine reports remain disputed. Human determination is not independent proof or execution authorization.","dr-muted");
+  }
+
  }
 }
 function sectionView(parent,key,payload){
