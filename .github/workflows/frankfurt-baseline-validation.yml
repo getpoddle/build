@@ -61,3 +61,12 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-routines.sql" >/dev/null
       - name: Verify routine definitions and deny all client EXECUTE privileges
         run: python3 scripts/frankfurt-baseline-routines.py verify
+      - run: python3 tests/frankfurt-baseline-dependent-policies.test.py
+      - name: Replay function-dependent public policies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-baseline-dependent-policies.py sql > "$RUNNER_TEMP/frankfurt-dependent-policies.sql"
+          psql -X -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-dependent-policies.sql" >/dev/null
+      - name: Verify all screened public policies and actual routine dependencies
+        run: python3 scripts/frankfurt-baseline-dependent-policies.py verify

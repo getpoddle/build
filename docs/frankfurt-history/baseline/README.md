@@ -73,3 +73,17 @@ managed schema, reference data and behavioral tests are separate tasks.
 No remote database operations are part of the CI job. Do not copy the replay
 SQL into a production migration, grant these functions access, mark historical
 versions applied, or reset the primary branch based on a passing partial test.
+
+## Function-dependent public policies
+
+The 80 other public policies with application-routine dependencies all resolve
+to nine named routines in the screened recovery set. None requires a withheld
+routine directly. The third security layer replays those policies after the
+routine layer, checks the complete 305-policy catalog and resolved direct
+dependencies, and repeats both client-grant checks. The remaining one of 306
+public policies is intentionally withheld; fourteen Storage policies remain
+outside the fixture. The catalog query also found 112 non-internal public
+triggers (including two constraint triggers), of which four directly depend on
+withheld routines, two auth triggers, and eleven managed Storage triggers.
+No triggers were enabled or fired. Runtime and transitive authorization
+dependencies remain to be tested.
