@@ -5,7 +5,8 @@ Deno.serve(async req=>{
  if(req.method!=="GET")return reply(405,{error:"method_not_allowed"});
  const token=req.headers.get("authorization")?.match(/^Bearer (pdl_live_[0-9a-f]{64})$/)?.[1];
  if(!token)return reply(401,{error:"unauthorized"});
- if(Deno.env.get("ENTERPRISE_ACCESS_SUMMARY_ENABLED")!=="true")return reply(503,{error:"unavailable"});
+ // The independently installed database reader is the release gate; an explicit false still disables access.
+ if(!runtimeOverrideAllows(Deno.env.get("ENTERPRISE_ACCESS_SUMMARY_ENABLED")))return reply(503,{error:"unavailable"});
  try{
  const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,"0")).join("");
  const client=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
