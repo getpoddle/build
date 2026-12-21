@@ -251,7 +251,7 @@ function formatMoney(v: string | number | null, currency: string): string {
 
 // ─── Component ──────────────────────────────────────────────────────────────
 
-export default function EnterpriseCommercial() {
+export default function EnterpriseCommercial({initialAccountId,onOpenApi}:{initialAccountId?:string;onOpenApi?:(id:string)=>void}={}) {
   const [accounts, setAccounts] = useState<EnterpriseAccount[]>([]);
   const [contracts, setContracts] = useState<EnterpriseContract[]>([]);
   const [licences, setLicences] = useState<EnterpriseLicence[]>([]);
@@ -288,8 +288,8 @@ export default function EnterpriseCommercial() {
   useEffect(() => { void refreshInvitations(); }, [refreshInvitations]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'overview' | 'accounts' | 'onboarding' | 'invitations' | 'contracts' | 'licences' | 'entitlements' | 'audit'>('overview');
+  const [expandedId, setExpandedId] = useState<string | null>(initialAccountId ?? null);
+  const [tab, setTab] = useState<'overview' | 'accounts' | 'onboarding' | 'invitations' | 'contracts' | 'licences' | 'entitlements' | 'audit'>(initialAccountId?'accounts':'overview');
   const [customerSearch,setCustomerSearch]=useState('');
   const [accountSection,setAccountSection]=useState<'details'|'contracts'|'licences'>('details');
   const [entitlements, setEntitlements] = useState<EntitlementRow[]>([]);
@@ -975,6 +975,7 @@ export default function EnterpriseCommercial() {
 
         {isExpanded && (
           <div className="mt-4 pt-4 border-t border-slate-100 space-y-5">
+            {onOpenApi&&<button type="button" disabled={busy!==null} className="rounded-lg bg-violet-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-50" onClick={()=>onOpenApi(acc.id)}>Configure API access</button>}
             <nav aria-label="Customer sections" className="flex flex-wrap gap-2">{([['details','Customer details'],['contracts','Contracts'],['licences','Licences']] as const).map(([id,title])=><button key={id} disabled={busy!==null} aria-current={accountSection===id?'page':undefined} onClick={()=>setAccountSection(id)} className={'rounded-lg px-3 py-2 text-sm '+(accountSection===id?'bg-violet-100 text-violet-900':'bg-slate-100')}>{title}</button>)}</nav>
             <div className="grid gap-2 sm:grid-cols-3 text-sm">{[['Organization',acc.organization_id?'Linked':'Not linked'],['Active contract',accContracts.some(c=>c.status==='active')?'Recorded':'Missing'],['Active licence',accLicences.some(l=>l.status==='active')?'Recorded':'Missing']].map(([title,value])=><div key={title} className="rounded-lg border p-3"><p className="text-slate-500">{title}</p><strong>{value}</strong></div>)}</div>
             {accountSection==='details'&&<div className="space-y-3">
@@ -1287,7 +1288,7 @@ export default function EnterpriseCommercial() {
           <div className="space-y-5"><div className="grid gap-3 sm:grid-cols-3">{[['Customers',accounts.length],['Active contracts',contracts.filter(c=>c.status==='active').length],['Active licences',licences.filter(l=>l.status==='active').length]].map(([title,count])=><div key={title} className="rounded-xl border p-4"><p className="text-sm text-slate-500">{title}</p><strong className="text-2xl">{count}</strong></div>)}</div><h3 className="font-semibold">Customer onboarding journey</h3><div className="grid gap-3 sm:grid-cols-2">{([['onboarding','1. Create customer and organization','Convert a qualified enquiry and link a customer organization.'],['accounts','2. Review customer and contract','Open the customer record and create or update its contract.'],['licences','3. Manage application licence','Provision and explicitly activate approved access.'],['invitations','4. Invite customer users','Send email invitations and monitor acceptance.']] as const).map(([id,title,description])=><button key={id} onClick={()=>setTab(id)} className="rounded-xl border p-4 text-left hover:border-violet-500"><strong>{title}</strong><p className="text-sm text-slate-600 mt-1">{description}</p></button>)}</div><p className="text-sm text-slate-600">API access is configured separately under Enterprise API in the main navigation.</p></div>
         ) : tab === 'onboarding' || tab === 'invitations' ? null : tab === 'accounts' ? (
           accounts.length === 0 ? (
-            <p className="text-sm text-slate-500 text-center py-8">No enterprise accounts yet. Use Onboarding to convert a qualified enquiry.</p>
+            <p className="text-sm text-slate-500 text-center py-8">No enterprise accounts yet. Add a company in Enterprise API or convert a qualified enquiry in Onboarding.</p>
           ) : (
             <div className="space-y-3"><label className="block text-sm">Find a customer<input className={inputCls} value={customerSearch} onChange={e=>setCustomerSearch(e.target.value)} placeholder="Company name or contact email"/></label>{accounts.filter(a=>(a.legal_company_name+' '+(a.primary_contact_email??'')).toLowerCase().includes(customerSearch.toLowerCase())).map(renderAccount)}</div>
           )
