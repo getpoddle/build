@@ -77,4 +77,5 @@ DO $$ BEGIN
  END IF;
 END $$;
 RESET ROLE;
+\ir frankfurt-baseline-commercial-behavior.sql
 ROLLBACK;
