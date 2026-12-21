@@ -1,0 +1,292 @@
+[
+  {
+    "name": "enterprise_api_read_governance",
+    "args": "p_digest text, p_decision uuid, p_product text, p_offset integer, p_limit integer",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 13818,
+    "sha256": "2c6f0e203e9e1531daba8fb7f7ff79ad51f393fd4412a5932309e837a3817f55",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_read_governance(p_digest text, p_decision uuid, p_product text, p_offset integer DEFAULT 0, p_limit integer DEFAULT 100)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE v_account uuid; v_org uuid; v_reservation jsonb; v_result jsonb;\nBEGIN\n IF p_product IS NULL OR p_product NOT IN ('decision_ledger','decision_map','decision_ownership','decision_assurance','decision_exposure','delegation_of_authority','evidence_identification','evidence_verification','outcome_intelligence','governance_report','pattern_intelligence') OR p_decision IS NULL OR p_digest IS NULL OR p_digest !~ '^[0-9a-f]{64}$' OR p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 100000 OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN RETURN NULL; END IF;\n SELECT a.account_id,e.organization_id INTO v_account,v_org FROM public.enterprise_api_authorize(p_digest,p_product) a\n JOIN public.enterprise_accounts e ON e.id=a.account_id JOIN public.enterprise_api_products p ON p.code=p_product AND p.runtime_ready\n JOIN public.enterprise_api_entitlements en ON en.account_id=a.account_id AND en.product_code=p_product\n WHERE EXISTS(SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=e.id AND l.organization_id=e.organization_id AND l.contract_id=en.contract_id AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date);\n IF NOT FOUND OR v_org IS NULL THEN RETURN NULL; END IF;\n v_reservation:=public.enterprise_api_reserve_request(p_digest,p_product,gen_random_uuid());\n IF v_reservation->>'status' IS DISTINCT FROM 'accepted' THEN RETURN jsonb_build_object('status',v_reservation->>'status'); END IF;\n IF (v_reservation->>'account_id')::uuid IS DISTINCT FROM v_account THEN RAISE EXCEPTION 'Account changed'; END IF;\n SELECT jsonb_build_object('status','ok','decision_id',w.id,'product',p_product,'offset',p_offset,'limit',p_limit,'data',CASE p_product\nWHEN 'decision_ledger' THEN jsonb_build_object('lifecycle',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.workspace_id) FROM (SELECT workspace_id,status,submitted_at,decided_at,revision_count,approval_cycle,current_version_id,bound_content_hash FROM public.decision_lifecycles WHERE workspace_id=w.id ORDER BY workspace_id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb))\nWHEN 'decision_ownership' THEN jsonb_build_object('signoffs',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,version_id,signed_by_name,signed_by_role,signed_at,note FROM public.decision_owner_signoffs WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb))\nWHEN 'decision_assurance' THEN jsonb_build_object('evaluations',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,approval_cycle,policy_id,policy_version_number,all_satisfied,created_at FROM public.decision_policy_evaluations WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb))\nWHEN 'decision_exposure' THEN jsonb_build_object('challenges',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,target_claim_id,challenge_text,status,created_at FROM public.decision_challenges WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb),'commitments',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,description,amount,currency,created_at FROM public.decision_financial_commitments WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb))\nWHEN 'evidence_identification' THEN jsonb_build_object('claims',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,claim_code,statement,claim_type,evidence_classification,source_name,source_reference FROM public.decision_claims WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb))\nWHEN 'evidence_verification' THEN jsonb_build_object('verification',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,claim_code,verification_status,verification_method,verified_at,last_reviewed_at FROM public.decision_claims WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb))\nWHEN 'outcome_intelligence' THEN jsonb_build_object('metrics',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,name,category,unit,baseline_value,target_value,target_min,target_max,target_date,retired_at FROM public.decision_outcome_metrics WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb),'measurements',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,metric_id,actual_value,actual_text,milestone_completed,measured_at FROM public.decision_outcome_measurements WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb),'reviews',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,overall_assessment,executive_summary,lessons_learned,assumptions_validated,assumptions_invalidated,corrective_actions,reviewed_at FROM public.decision_outcome_reviews WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb))\nWHEN 'governance_report' THEN jsonb_build_object('schema_version','2','generated_at',now(),'decision_status',w.decision_status,'decision_category',w.decision_category,'lifecycle',(SELECT jsonb_build_object('status',l.status,'approval_cycle',l.approval_cycle,'revision_count',l.revision_count,'bound_content_hash',l.bound_content_hash) FROM public.decision_lifecycles l WHERE l.workspace_id=w.id),'evaluations',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,approval_cycle,policy_id,policy_version_number,all_satisfied,created_at FROM public.decision_policy_evaluations WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb),'approvals',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,version_id,approval_cycle,outcome,decided_at FROM public.decision_approval_requests WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb),'ownership',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,version_id,signed_by_name,signed_by_role,signed_at FROM public.decision_owner_signoffs WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb),'evidence_summary',(SELECT jsonb_build_object('total_claims',count(*),'verified_claims',count(*) FILTER(WHERE verification_status='verified'),'unverified_or_other',count(*) FILTER(WHERE verification_status IS DISTINCT FROM 'verified')) FROM public.decision_claims WHERE workspace_id=w.id),'financial_commitments',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,description,amount,currency,created_at FROM public.decision_financial_commitments WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb),'outcome_reviews',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,overall_assessment,executive_summary,lessons_learned,assumptions_validated,assumptions_invalidated,corrective_actions,reviewed_at FROM public.decision_outcome_reviews WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb),'record_versions',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,version_number,content_hash,created_at FROM public.decision_versions WHERE workspace_id=w.id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb),'limitations','Recorded governance evidence only; not a certification of compliance or independent verification.')\nWHEN 'pattern_intelligence' THEN jsonb_build_object('scope','organization_decision_categories','schema_version','2','categories',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.category) FROM (SELECT coalesce(v.decision_category,'uncategorized') AS category,count(*) AS decision_count,count(*) FILTER (WHERE v.decision_status='approved') AS approved_count FROM public.workspaces v WHERE v.organization_id=w.organization_id AND NOT coalesce(v.is_encrypted,true) GROUP BY 1 ORDER BY 1 OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb),'decision_status_distribution',coalesce((SELECT jsonb_object_agg(q.status,q.n) FROM (SELECT coalesce(v.decision_status,'unknown') status,count(*) n FROM public.workspaces v WHERE v.organization_id=w.organization_id AND NOT coalesce(v.is_encrypted,true) GROUP BY 1) q),'{}'::jsonb),'evidence_patterns',(SELECT jsonb_build_object('claims',count(*),'verified',count(*) FILTER(WHERE c.verification_status='verified'),'other_or_unknown',count(*) FILTER(WHERE c.verification_status IS DISTINCT FROM 'verified')) FROM public.decision_claims c JOIN public.workspaces v ON v.id=c.workspace_id WHERE v.organization_id=w.organization_id AND NOT coalesce(v.is_encrypted,true)),'revision_patterns',(SELECT jsonb_build_object('observed_decisions',count(*),'mean_revisions',avg(l.revision_count),'revised_decisions',count(*) FILTER(WHERE l.revision_count>0)) FROM public.decision_lifecycles l JOIN public.workspaces v ON v.id=l.workspace_id WHERE v.organization_id=w.organization_id AND NOT coalesce(v.is_encrypted,true)),'outcome_patterns',coalesce((SELECT jsonb_object_agg(q.assessment,q.n) FROM (SELECT coalesce(r.overall_assessment,'unknown') assessment,count(*) n FROM public.decision_outcome_reviews r JOIN public.workspaces v ON v.id=r.workspace_id WHERE v.organization_id=w.organization_id AND NOT coalesce(v.is_encrypted,true) GROUP BY 1) q),'{}'::jsonb),'behavioral_analytics',(WITH eligible AS (SELECT DISTINCT ON (v.id) v.id,s.cognitive_bias_flags,s.risk_signals,s.decision_health_score FROM public.workspaces v JOIN public.workspace_synthesis s ON s.workspace_id=v.id WHERE v.organization_id=w.organization_id AND NOT coalesce(v.is_encrypted,true) ORDER BY v.id,s.generated_at DESC NULLS LAST,s.id DESC), risks AS (SELECT e.id,e.decision_health_score,CASE WHEN NOT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.risk_signals)='array' THEN e.risk_signals ELSE '[]'::jsonb END) r WHERE r->>'severity' IN ('low','medium','high','critical')) THEN 'unknown' WHEN n.crit>=2 OR (n.crit>=1 AND n.high>=2) THEN 'high' WHEN n.crit>=1 OR n.high>=2 THEN 'medium' ELSE 'low' END AS risk_level FROM eligible e CROSS JOIN LATERAL (SELECT count(*) FILTER(WHERE r->>'severity'='critical') crit,count(*) FILTER(WHERE r->>'severity'='high') high FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.risk_signals)='array' THEN e.risk_signals ELSE '[]'::jsonb END) r) n), biases AS (SELECT f->>'bias_name' AS name,count(DISTINCT e.id) AS n FROM eligible e CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.cognitive_bias_flags)='array' THEN e.cognitive_bias_flags ELSE '[]'::jsonb END) f WHERE nullif(trim(f->>'bias_name'),'') IS NOT NULL GROUP BY 1), stats AS (SELECT count(*) n,count(*) FILTER(WHERE risk_level<>'unknown' AND decision_health_score BETWEEN 0 AND 100) classified,avg(decision_health_score) FILTER(WHERE risk_level<>'unknown' AND decision_health_score BETWEEN 0 AND 100) health,count(*) FILTER(WHERE risk_level='high' AND decision_health_score BETWEEN 0 AND 100) high,count(*) FILTER(WHERE risk_level='low' AND decision_health_score BETWEEN 0 AND 100) low FROM risks) SELECT jsonb_build_object('sample_size',n,'bias_fingerprint',coalesce((SELECT jsonb_object_agg(name,n) FROM biases),'{}'::jsonb),'dominant_bias',(SELECT name FROM biases ORDER BY n DESC,name LIMIT 1),'risk_tolerance',coalesce((SELECT jsonb_object_agg(risk_level,n) FROM (SELECT risk_level,count(*) n FROM risks GROUP BY 1) q),'{}'::jsonb),'decision_style',CASE WHEN classified<3 THEN 'insufficient_data' WHEN health>=70 AND low>=ceil(classified/2.0) THEN 'Systematic and risk-aware' WHEN health>=70 AND high>=ceil(classified/2.0) THEN 'High-conviction, high-stakes' WHEN health<50 AND high>=ceil(classified/2.0) THEN 'Risk-tolerant, process-light' WHEN health<50 THEN 'Exploratory, low structure' ELSE 'Balanced — strategic with managed risk' END,'classified_sample_size',classified,'average_health',health,'methodology','AI-generated synthesis flags; risk exposure proxy, not observed willingness to accept risk; descriptive style heuristic, minimum three classified decisions') FROM stats),'limitations','Organization-scoped synthesis only; no individual profiles.')\nWHEN 'decision_map' THEN jsonb_build_object('links',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT l.id,l.linked_workspace_id,l.relationship_type,l.created_at FROM public.workspace_decision_links l JOIN public.workspaces target ON target.id=l.linked_workspace_id AND target.organization_id=w.organization_id AND NOT coalesce(target.is_encrypted,true) WHERE l.workspace_id=w.id ORDER BY l.id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb))\nWHEN 'delegation_of_authority' THEN jsonb_build_object('policies',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM (SELECT id,name,is_active,applicable_categories,financial_threshold,financial_currency,risk_classification,min_independent_approvers,require_accountable_owner,require_supporting_evidence,require_outcome_commitments,require_risk_assessment,version_number FROM public.decision_governance_policies WHERE organization_id=w.organization_id ORDER BY id OFFSET p_offset LIMIT p_limit) q),'[]'::jsonb)) END) INTO v_result FROM public.workspaces w JOIN public.enterprise_accounts a ON a.organization_id=w.organization_id JOIN public.enterprise_api_entitlements en ON en.account_id=a.id AND en.product_code=p_product WHERE w.id=p_decision AND a.id=v_account AND a.organization_id=v_org AND a.status='active' AND NOT coalesce(w.is_encrypted,true) AND EXISTS(SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=a.id AND l.organization_id=w.organization_id AND l.contract_id=en.contract_id AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date);\n RETURN v_result;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_read_session",
+    "args": "p_digest text, p_product text, p_session uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1026,
+    "sha256": "4e61e6c2e975e9c064ca3ec22c2b99136e1397235ff14e86a1742cdb9f94fe2f",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_read_session(p_digest text, p_product text, p_session uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_account uuid; v_result jsonb;\nBEGIN\n IF p_product NOT IN ('war_room','war_room_synthesis') OR p_session IS NULL THEN RETURN NULL; END IF;\n SELECT a.account_id INTO v_account FROM public.enterprise_api_authorize(p_digest,p_product) a;\n IF NOT FOUND THEN RETURN NULL; END IF;\n IF p_product='war_room' THEN\n SELECT jsonb_build_object('session_id',id,'status',status,'result',result,'created_at',created_at,'completed_at',completed_at)\n INTO v_result FROM public.enterprise_api_war_room_sessions WHERE account_id=v_account AND id=p_session;\n ELSE\n SELECT jsonb_build_object('session_id',id,'status',status,'result',result,'created_at',created_at,'completed_at',completed_at)\n INTO v_result FROM public.enterprise_api_synthesis_sessions WHERE account_id=v_account AND id=p_session;\n END IF;\n RETURN v_result;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_recover_war_room_jobs",
+    "args": "",
+    "result": "integer",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 700,
+    "sha256": "7ee57e8f615838ae00639812ad26533a9fe1fe2680fcecf2c991c7766bb39a86",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_recover_war_room_jobs()\n RETURNS integer\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE n integer;\nBEGIN\n WITH expired AS (\n UPDATE public.enterprise_api_war_room_jobs SET state='failed',input=NULL,claim_token=NULL,finished_at=now()\n WHERE (state='claimed' AND claimed_at<now()-interval '30 minutes') OR (state='queued' AND created_at<now()-interval '24 hours')\n RETURNING session_id,account_id\n ) UPDATE public.enterprise_api_war_room_sessions s SET status='failed',completed_at=now()\n FROM expired e WHERE s.id=e.session_id AND s.account_id=e.account_id AND s.status='running';\n GET DIAGNOSTICS n=ROW_COUNT; RETURN n;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_reserve_quick_analysis",
+    "args": "p_digest text, p_request uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 964,
+    "sha256": "c743a606f572215ff513112be843cc7a18e736a08cd7b5165e965d707b0e90df",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_reserve_quick_analysis(p_digest text, p_request uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE v_account uuid;\nBEGIN\n SELECT a.account_id INTO v_account FROM public.enterprise_api_authorize(p_digest,'quick_analysis') a JOIN public.enterprise_accounts e ON e.id=a.account_id JOIN public.enterprise_api_products p ON p.code='quick_analysis' AND p.runtime_ready JOIN public.enterprise_api_entitlements en ON en.account_id=a.account_id AND en.product_code=p.code WHERE EXISTS(SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=e.id AND l.organization_id=e.organization_id AND l.contract_id=en.contract_id AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date);\n IF NOT FOUND THEN RETURN jsonb_build_object('status','unauthorized'); END IF;\n RETURN public.enterprise_api_reserve_request(p_digest,'quick_analysis',p_request);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_reserve_request",
+    "args": "p_digest text, p_product text, p_request uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2814,
+    "sha256": "cbf795cc8c2450e18ed1c476ccdf470043b7babf6c7c687d99fa0ca17d362e15",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_reserve_request(p_digest text, p_product text, p_request uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_account uuid; v_key uuid; v_limit bigint; v_rate integer; v_month date; v_minute timestamptz; v_used bigint; v_fast integer;\nBEGIN\n IF p_request IS NULL OR p_digest IS NULL OR p_digest !~ '^[0-9a-f]{64}$' THEN RETURN jsonb_build_object('status','unauthorized'); END IF;\n SELECT a.account_id,a.key_id,a.monthly_limit INTO v_account,v_key,v_limit FROM public.enterprise_api_authorize(p_digest,p_product) a;\n IF NOT FOUND THEN RETURN jsonb_build_object('status','unauthorized'); END IF;\n -- Serialize reservations per customer/product and recheck after waiting.\n SELECT e.requests_per_minute INTO v_rate FROM public.enterprise_api_entitlements e WHERE e.account_id=v_account AND e.product_code=p_product FOR UPDATE;\n IF NOT FOUND THEN RETURN jsonb_build_object('status','unauthorized'); END IF;\n SELECT a.monthly_limit INTO v_limit FROM public.enterprise_api_authorize(p_digest,p_product) a WHERE a.account_id=v_account AND a.key_id=v_key;\n IF NOT FOUND THEN RETURN jsonb_build_object('status','unauthorized'); END IF;\n IF EXISTS(SELECT 1 FROM public.enterprise_api_requests r WHERE r.account_id=v_account AND r.product_code=p_product AND r.request_id=p_request) THEN RETURN jsonb_build_object('status','duplicate'); END IF;\n v_month:=date_trunc('month',clock_timestamp() AT TIME ZONE 'UTC')::date;\n v_minute:=date_trunc('minute',clock_timestamp());\n SELECT consumed INTO v_used FROM public.enterprise_api_usage WHERE account_id=v_account AND product_code=p_product AND period_start=v_month;\n SELECT consumed INTO v_fast FROM public.enterprise_api_minute_usage WHERE account_id=v_account AND product_code=p_product AND minute_start=v_minute;\n IF coalesce(v_used,0)>=v_limit THEN RETURN jsonb_build_object('status','quota_exceeded'); END IF;\n IF coalesce(v_fast,0)>=v_rate THEN RETURN jsonb_build_object('status','rate_limited'); END IF;\n INSERT INTO public.enterprise_api_requests(account_id,key_id,product_code,request_id) VALUES(v_account,v_key,p_product,p_request);\n INSERT INTO public.enterprise_api_usage(account_id,product_code,period_start,consumed) VALUES(v_account,p_product,v_month,1)\n ON CONFLICT(account_id,product_code,period_start) DO UPDATE SET consumed=public.enterprise_api_usage.consumed+1;\n INSERT INTO public.enterprise_api_minute_usage(account_id,product_code,minute_start,consumed) VALUES(v_account,p_product,v_minute,1)\n ON CONFLICT(account_id,product_code,minute_start) DO UPDATE SET consumed=public.enterprise_api_minute_usage.consumed+1;\n RETURN jsonb_build_object('status','accepted','account_id',v_account,'key_id',v_key,'remaining',v_limit-coalesce(v_used,0)-1);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_revoke_key",
+    "args": "p_key uuid, p_actor uuid",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 640,
+    "sha256": "f3761842039dfcdef5504a6c3e964ad816ffbdab48912a3dc608ce201cd7ca77",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_revoke_key(p_key uuid, p_actor uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE v_account uuid;\nBEGIN\n IF NOT EXISTS (SELECT 1 FROM public.admins WHERE id=p_actor) THEN\n RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501';\n END IF;\n UPDATE public.enterprise_api_keys SET revoked_at=now()\n WHERE id=p_key AND revoked_at IS NULL RETURNING account_id INTO v_account;\n IF NOT FOUND THEN RETURN false; END IF;\n INSERT INTO public.enterprise_api_audit_logs(account_id,actor_id,action)\n VALUES(v_account,p_actor,'key_revoked');\n RETURN true;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_save_bundle",
+    "args": "p_name text, p_currency text, p_minor bigint, p_products text[]",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 910,
+    "sha256": "14d05caf7066f9ea8ff3da11b7ded1319611ba6c9ab0bd0e37cb341f6d511809",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_save_bundle(p_name text, p_currency text, p_minor bigint, p_products text[])\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_id uuid;\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n IF p_products IS NULL OR cardinality(p_products) NOT BETWEEN 1 AND 20 THEN RAISE EXCEPTION 'Select products'; END IF;\n INSERT INTO public.enterprise_api_bundles(name,currency,annual_price_minor) VALUES(p_name,p_currency,p_minor) RETURNING id INTO v_id;\n INSERT INTO public.enterprise_api_bundle_products SELECT v_id,code FROM (SELECT DISTINCT unnest(p_products) AS code) s;\n INSERT INTO public.enterprise_api_audit_logs(actor_id,action) VALUES(auth.uid(),'bundle_created:'||v_id::text);\n RETURN v_id;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_set_price",
+    "args": "p_product text, p_currency text, p_minor bigint, p_account uuid, p_contract uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1190,
+    "sha256": "075e3813b899b2aabfde9d5197f3e2751207f5f30472c73fb5aceab2080292b4",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_set_price(p_product text, p_currency text, p_minor bigint, p_account uuid DEFAULT NULL::uuid, p_contract uuid DEFAULT NULL::uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n IF p_account IS NULL AND p_contract IS NULL THEN\n INSERT INTO public.enterprise_api_prices VALUES(p_product,p_currency,p_minor) ON CONFLICT(product_code,currency) DO UPDATE SET annual_price_minor=excluded.annual_price_minor;\n ELSIF p_account IS NOT NULL AND p_contract IS NOT NULL THEN\n INSERT INTO public.enterprise_api_negotiated_prices VALUES(p_account,p_contract,p_product,p_currency,p_minor) ON CONFLICT(account_id,contract_id,product_code) DO UPDATE SET currency=excluded.currency,annual_price_minor=excluded.annual_price_minor;\n ELSE RAISE EXCEPTION 'Account and contract must be provided together'; END IF;\n INSERT INTO public.enterprise_api_audit_logs(account_id,actor_id,action) VALUES(p_account,auth.uid(),'price_updated:'||p_product);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_check_invite_seat",
+    "args": "p_organization_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1231,
+    "sha256": "476bdafad9b64d68ccd6d9f93dd482e6f05e9ddc841bfaffbdb908ed478ec233",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_check_invite_seat(p_organization_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_ent jsonb;\nv_max integer;\nv_used integer;\nBEGIN\nv_ent := public._enterprise_entitlement_core(p_organization_id);\nIF v_ent ->> 'status' NOT IN ('active','grace') THEN\nRETURN jsonb_build_object('allowed', false, 'reason', 'no_active_licence');\nEND IF;\nIF (v_ent ->> 'in_grace')::boolean THEN\nRETURN jsonb_build_object('allowed', false, 'reason', 'grace_period_no_new_provisioning');\nEND IF;\nv_max := (v_ent ->> 'authorized_users')::integer;\nIF v_max IS NOT NULL THEN\nPERFORM pg_advisory_xact_lock(hashtext('ent_seat_' || p_organization_id::text));\nSELECT count(*) INTO v_used\nFROM (\nSELECT 1 FROM public.organization_members m WHERE m.organization_id = p_organization_id\nUNION ALL\nSELECT 1 FROM public.organization_invites oi\nWHERE oi.organization_id = p_organization_id AND oi.accepted_at IS NULL AND oi.expires_at > now()\n) seats;\nIF v_used >= v_max THEN\nRETURN jsonb_build_object('allowed', false, 'reason', 'seat_limit_reached', 'used', v_used, 'limit_value', v_max);\nEND IF;\nEND IF;\nRETURN jsonb_build_object('allowed', true);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_check_workspace_slot",
+    "args": "p_organization_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1128,
+    "sha256": "f7e11696934da8dbd9337df834a7e6d6c5b3f1bb2050883de23afcd30a42becb",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_check_workspace_slot(p_organization_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_ent jsonb;\nv_max integer;\nv_current integer;\nBEGIN\nv_ent := public._enterprise_entitlement_core(p_organization_id);\nIF v_ent ->> 'status' NOT IN ('active','grace') THEN\nRETURN jsonb_build_object('allowed', false, 'reason', 'no_active_licence');\nEND IF;\nIF (v_ent ->> 'in_grace')::boolean THEN\nRETURN jsonb_build_object('allowed', false, 'reason', 'grace_period_no_new_provisioning');\nEND IF;\nv_max := (v_ent ->> 'max_workspaces')::integer;\nIF v_max IS NOT NULL THEN\n-- Serialize per-organization to prevent concurrent-request bypass.\nPERFORM pg_advisory_xact_lock(hashtext('ent_ws_' || p_organization_id::text));\nSELECT count(*) INTO v_current FROM public.workspaces w WHERE w.organization_id = p_organization_id;\nIF v_current >= v_max THEN\nRETURN jsonb_build_object('allowed', false, 'reason', 'workspace_limit_reached', 'used', v_current, 'limit_value', v_max);\nEND IF;\nEND IF;\nRETURN jsonb_build_object('allowed', true);\nEND;\n$function$\n",
+    "hold_reason": null
+  }
+]

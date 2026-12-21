@@ -1,0 +1,638 @@
+[
+  {
+    "name": "cleanup_expired_deletions",
+    "args": "",
+    "result": "integer",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 910,
+    "sha256": "f501f94feae9fda7dc2c3e7db43d39a24c421705da1ceced263f85a6c0804bbc",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.cleanup_expired_deletions()\n RETURNS integer\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_user RECORD;\nv_count integer := 0;\nBEGIN\nFOR v_user IN\nSELECT id FROM profiles\nWHERE deletion_requested_at IS NOT NULL\nAND deletion_requested_at < now() - interval '7 days'\nLOOP\n-- Delete all public-schema data for this user\nBEGIN\nPERFORM public.delete_user_account(v_user.id);\nEXCEPTION WHEN OTHERS THEN\n-- Log but continue — we still want to remove the auth entry\nRAISE NOTICE 'delete_user_account failed for %: %', v_user.id, SQLERRM;\nEND;\n\n-- Hard-delete from auth.users so the email is freed\nBEGIN\nPERFORM\npg_authid_delete_user(v_user.id)\nFROM (SELECT 1) AS dummy;\nEXCEPTION WHEN OTHERS THEN\nRAISE NOTICE 'auth.users delete failed for %: %', v_user.id, SQLERRM;\nEND;\n\nv_count := v_count + 1;\nEND LOOP;\n\nRETURN v_count;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "cleanup_orphaned_auth_users",
+    "args": "",
+    "result": "TABLE(deleted_id uuid, deleted_email text)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 585,
+    "sha256": "14cc26f904d80e64fea417da7416da5f03909078a1782c977cc82f835a2636ff",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.cleanup_orphaned_auth_users()\n RETURNS TABLE(deleted_id uuid, deleted_email text)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'auth'\nAS $function$\nBEGIN\nRETURN QUERY\nDELETE FROM auth.users u\nUSING (\nSELECT au.id\nFROM auth.users au\nLEFT JOIN public.profiles p ON p.id = au.id\nWHERE p.id IS NULL\nAND au.deleted_at IS NULL\n-- only remove accounts older than 30 minutes to avoid racing a slow profile insert\nAND au.created_at < now() - interval '30 minutes'\n) orphans\nWHERE u.id = orphans.id\nRETURNING u.id, u.email;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "cleanup_outcome_evidence_before_workspace_delete",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 843,
+    "sha256": "cfd2c1a6d779a21f2066eeb6ed6cd1e281b5f622f5619b6f2348f3bfae1fc3c1",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.cleanup_outcome_evidence_before_workspace_delete()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n\nBEGIN\n\n    -- Only permit execution as a workspace deletion trigger.\n\n    IF TG_OP <> 'DELETE'\n    OR TG_TABLE_SCHEMA <> 'public'\n    OR TG_TABLE_NAME <> 'workspaces'\n    THEN\n\n        RAISE EXCEPTION\n            'Invalid workspace deletion context'\n        USING ERRCODE = '42501';\n\n    END IF;\n\n    -- Remove outcome evidence links belonging exclusively\n    -- to the workspace being deleted.\n    --\n    -- Evidence files, measurements, reviews and other\n    -- dependent records remain subject to their existing\n    -- foreign key cascade rules.\n\n    DELETE FROM public.decision_outcome_evidence\n    WHERE workspace_id = OLD.id;\n\n    RETURN OLD;\n\nEND;\n\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "complete_teams_account_link",
+    "args": "p_token_hash text, p_poddle_user_id uuid",
+    "result": "text",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1808,
+    "sha256": "25a05291b6d656e6b4a60e87313268b829e43ae95d02118976e52eaf6c25453e",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.complete_teams_account_link(p_token_hash text, p_poddle_user_id uuid)\n RETURNS text\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\ndeclare\n  v_request public.teams_link_requests%rowtype;\n  v_existing_user uuid;\nbegin\n  -- Read the caller's API role, not the function owner's role.\n  if coalesce(\n    nullif(current_setting('request.jwt.claim.role', true), ''),\n    auth.role(),\n    ''\n  ) <> 'service_role' then\n    raise exception 'Unauthorized';\n  end if;\n\n  if p_token_hash is null\n     or p_token_hash !~ '^[0-9a-f]{64}$' then\n    raise exception 'Invalid linking token';\n  end if;\n\n  if not exists (\n    select 1 from auth.users\n    where id = p_poddle_user_id\n  ) then\n    raise exception 'Poddle user not found';\n  end if;\n\n  select *\n  into v_request\n  from public.teams_link_requests\n  where token_hash = p_token_hash\n  for update;\n\n  if not found then\n    raise exception 'Link request not found';\n  end if;\n\n  if v_request.consumed_at is not null then\n    raise exception 'Link request already used';\n  end if;\n\n  if v_request.expires_at <= now() then\n    raise exception 'Link request expired';\n  end if;\n\n  select poddle_user_id\n  into v_existing_user\n  from public.teams_account_links\n  where microsoft_tenant_id = v_request.microsoft_tenant_id\n    and microsoft_user_id = v_request.microsoft_user_id;\n\n  if found then\n    raise exception 'Teams identity already connected';\n  end if;\n\n  insert into public.teams_account_links (\n    poddle_user_id,\n    microsoft_tenant_id,\n    microsoft_user_id\n  )\n  values (\n    p_poddle_user_id,\n    v_request.microsoft_tenant_id,\n    v_request.microsoft_user_id\n  );\n\n  update public.teams_link_requests\n  set consumed_at = now()\n  where id = v_request.id;\n\n  return 'connected';\nend;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "consume_war_room_session",
+    "args": "p_workspace_id uuid, p_plan text",
+    "result": "TABLE(allowed boolean, session_count integer, session_limit integer, included integer, in_overage boolean, overage_count integer, period_end timestamp with time zone)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2522,
+    "sha256": "8d7c13821d728c2605f41e0b4698169263111bb2b2d972add60d40e9923b376f",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.consume_war_room_session(p_workspace_id uuid, p_plan text)\n RETURNS TABLE(allowed boolean, session_count integer, session_limit integer, included integer, in_overage boolean, overage_count integer, period_end timestamp with time zone)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_period_start timestamptz;\nv_period_end   timestamptz;\nv_cap          integer;\nv_included     integer;\nv_current      integer;\nv_overage      integer;\nv_allowed      boolean := true;\nv_in_overage   boolean := false;\nv_ws_exists    boolean;\nBEGIN\nSELECT EXISTS(SELECT 1 FROM workspaces w WHERE w.id = p_workspace_id)\nINTO v_ws_exists;\n\nIF NOT v_ws_exists THEN\nRETURN QUERY\nSELECT false, 0, 0, 0, false, 0, NULL::timestamptz;\nRETURN;\nEND IF;\n\nSELECT w.current_period_start, w.current_period_end\nINTO v_period_start, v_period_end\nFROM workspaces w WHERE w.id = p_workspace_id;\n\nIF v_period_start IS NULL THEN\nv_period_start := date_trunc('month', now());\nv_period_end   := date_trunc('month', now()) + interval '1 month';\nEND IF;\n\nv_cap      := 10;\nv_included := 0;\nIF p_plan = 'free' THEN\nv_cap := 10; v_included := 0;\nELSIF p_plan = 'pro' THEN\nv_cap := 100000; v_included := 15;\nELSIF p_plan = 'team' THEN\nv_cap := 200; v_included := 200;\nELSIF p_plan = 'enterprise' THEN\nv_cap := 1000000; v_included := 1000000;\nELSE\nv_cap := 10; v_included := 0;\nEND IF;\n\nINSERT INTO workspace_war_room_usage (workspace_id, period_start, period_end, session_count, overage_count)\nVALUES (p_workspace_id, v_period_start, v_period_end, 0, 0)\nON CONFLICT (workspace_id, period_start) DO NOTHING;\n\nSELECT u.session_count, u.overage_count\nINTO v_current, v_overage\nFROM workspace_war_room_usage u\nWHERE u.workspace_id = p_workspace_id AND u.period_start = v_period_start\nFOR UPDATE;\n\nIF p_plan = 'free' THEN\nIF v_current >= v_cap THEN\nv_allowed := false;\nELSE\nv_current := v_current + 1;\nUPDATE workspace_war_room_usage\nSET session_count = v_current, last_session_at = now()\nWHERE workspace_id = p_workspace_id AND period_start = v_period_start;\nEND IF;\nELSE\nv_current := v_current + 1;\nIF v_current > v_included THEN\nv_in_overage := true;\nv_overage := v_overage + 1;\nEND IF;\nUPDATE workspace_war_room_usage\nSET session_count = v_current,\noverage_count = v_overage,\nlast_session_at = now()\nWHERE workspace_id = p_workspace_id AND period_start = v_period_start;\nEND IF;\n\nRETURN QUERY\nSELECT v_allowed, v_current, v_cap, v_included, v_in_overage, v_overage, v_period_end;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "contains_business_terms",
+    "args": "text_content text",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 309,
+    "sha256": "88ca949f33e774efdfe516c41823ef46b4aa5d6ceed89fe392982779f91fbbff",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.contains_business_terms(text_content text)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nRETURN text_content ~* 'market|revenue|profit|customer|competition|sales|growth|business|company|industry|pricing|cost';\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "contains_future_date",
+    "args": "text_content text",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 259,
+    "sha256": "566cc5b49d5f4e5877ad672932b60d904b7100c14592fdce63bdc56c381d2fe9",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.contains_future_date(text_content text)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nRETURN text_content ~* '\\d{4}|next year|by \\d+|within \\d+|in \\d+ years?';\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "contains_percentage",
+    "args": "text_content text",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 238,
+    "sha256": "8ec4a7aa4dc3a368ba087c96162eff5f046dec4f9ec01c03f5c6a71a2a00eb67",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.contains_percentage(text_content text)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nRETURN text_content ~* '\\d+%|\\d+ percent|percentage';\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "contains_scale_terms",
+    "args": "text_content text",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 299,
+    "sha256": "f58e4d41f1d9202836cecb84db06ca963549c0c4511e28e95f6600fe9a09dcfc",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.contains_scale_terms(text_content text)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nRETURN text_content ~* 'million|billion|thousand|global|worldwide|international|scale|massive|large|small|local';\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "contains_tech_terms",
+    "args": "text_content text",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 306,
+    "sha256": "9aaf030c2be00f2dde980ba0b9d01500cf1c9de9b6862076083e51b0ea02e25d",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.contains_tech_terms(text_content text)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nRETURN text_content ~* 'technology|software|AI|algorithm|platform|digital|automation|cloud|data|system|code|development';\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "count_recent_agent_posts_with_phrase",
+    "args": "phrase text, hours integer",
+    "result": "integer",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 412,
+    "sha256": "f3d1ff9d8738b5aa74ea743316edb336e4abfdc766672ff92d6972ef8257b21b",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.count_recent_agent_posts_with_phrase(phrase text, hours integer DEFAULT 168)\n RETURNS integer\n LANGUAGE sql\n STABLE\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nSELECT count(*)::int\nFROM posts\nWHERE is_agent_post = true\nAND created_at > now() - (hours || ' hours')::interval\nAND normalize_agent_text(content) LIKE '%' || normalize_agent_text(phrase) || '%';\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "create_decision_snapshot",
+    "args": "p_workspace_id uuid",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 3901,
+    "sha256": "47ec3fc883f1aed1e1cd659d1cc57c5eb554e161a89b49441f8693387a1c872d",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.create_decision_snapshot(p_workspace_id uuid)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\n  v_uid uuid := auth.uid();\n  v_snapshot_id uuid;\n  v_decision_question text;\n  v_decision_status text;\n  v_all_claims jsonb;\n  v_verified_facts jsonb;\n  v_reported_facts jsonb;\n  v_assumptions jsonb;\n  v_ai_inferences jsonb;\n  v_uncertainties jsonb;\n  v_ai_rec text;\n  v_human_approvals jsonb;\nBEGIN\n  IF v_uid IS NULL THEN\n    RAISE EXCEPTION 'Not signed in';\n  END IF;\n\n  IF NOT is_workspace_member(p_workspace_id, v_uid) THEN\n    RAISE EXCEPTION 'You do not have access to this workspace';\n  END IF;\n\n  SELECT name, decision_status INTO v_decision_question, v_decision_status\n  FROM workspaces WHERE id = p_workspace_id;\n\n  SELECT COALESCE(jsonb_agg(jsonb_build_object(\n    'id', id, 'claim_code', claim_code, 'statement', statement,\n    'claim_type', claim_type, 'evidence_classification', evidence_classification,\n    'verification_status', verification_status, 'confidence', confidence,\n    'ai_confidence_score', ai_confidence_score,\n    'source_name', source_name, 'source_reference', source_reference,\n    'agent_name', agent_name, 'agent_role', agent_role,\n    'last_verified_at', last_verified_at,\n    'verified_by', verified_by, 'verified_at', verified_at,\n    'last_reviewed_at', last_reviewed_at,\n    'evidence_refs', evidence_refs, 'assumptions', assumptions\n  )), '[]'::jsonb) INTO v_all_claims\n  FROM decision_claims WHERE workspace_id = p_workspace_id;\n\n  SELECT COALESCE(jsonb_agg(elem), '[]'::jsonb) INTO v_verified_facts\n  FROM jsonb_array_elements(v_all_claims) elem\n  WHERE elem->>'evidence_classification' = 'verified_fact'\n    AND elem->>'verification_status' = 'verified';\n\n  SELECT COALESCE(jsonb_agg(elem), '[]'::jsonb) INTO v_reported_facts\n  FROM jsonb_array_elements(v_all_claims) elem\n  WHERE elem->>'evidence_classification' = 'reported_fact';\n\n  SELECT COALESCE(jsonb_agg(elem), '[]'::jsonb) INTO v_assumptions\n  FROM jsonb_array_elements(v_all_claims) elem\n  WHERE elem->>'evidence_classification' = 'assumption';\n\n  SELECT COALESCE(jsonb_agg(elem), '[]'::jsonb) INTO v_ai_inferences\n  FROM jsonb_array_elements(v_all_claims) elem\n  WHERE elem->>'evidence_classification' = 'ai_inference';\n\n  SELECT COALESCE(jsonb_agg(jsonb_build_object(\n    'claim_code', claim_code, 'statement', statement,\n    'verification_status', verification_status\n  )), '[]'::jsonb) INTO v_uncertainties\n  FROM decision_claims\n  WHERE workspace_id = p_workspace_id\n    AND verification_status IS DISTINCT FROM 'verified';\n\n  SELECT (payload->>'recommendation')::text INTO v_ai_rec\n  FROM decision_events\n  WHERE workspace_id = p_workspace_id AND event_type = 'agent_analysis'\n    AND payload ? 'recommendation'\n  ORDER BY created_at DESC LIMIT 1;\n\n  SELECT COALESCE(jsonb_agg(jsonb_build_object(\n    'event_type', event_type, 'actor_id', actor_id,\n    'payload', payload, 'created_at', created_at\n  )), '[]'::jsonb) INTO v_human_approvals\n  FROM decision_events\n  WHERE workspace_id = p_workspace_id AND event_type = 'human_override';\n\n  INSERT INTO decision_snapshots (\n    workspace_id, decision_question, decision_status,\n    evidence_snapshot, verified_facts, reported_facts,\n    assumptions, ai_inferences, outstanding_uncertainties,\n    ai_recommendation, human_approvals, created_by\n  ) VALUES (\n    p_workspace_id, v_decision_question, v_decision_status,\n    v_all_claims, v_verified_facts, v_reported_facts,\n    v_assumptions, v_ai_inferences, v_uncertainties,\n    v_ai_rec, v_human_approvals, v_uid\n  )\n  RETURNING id INTO v_snapshot_id;\n\n  INSERT INTO decision_events (workspace_id, event_type, actor_type, actor_id, payload)\n  VALUES (\n    p_workspace_id, 'snapshot_created', 'user', v_uid::text,\n    jsonb_build_object('snapshot_id', v_snapshot_id)\n  );\n\n  RETURN v_snapshot_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "create_external_decision_atomic",
+    "args": "p_actor uuid, p_details jsonb, p_paid boolean, p_expiry timestamp with time zone, p_plan text",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 4059,
+    "sha256": "6943155259d2a28e2f06f8d68c15df8a27d14fa7a2f3f4a699b242505ea7c98a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.create_external_decision_atomic(p_actor uuid, p_details jsonb, p_paid boolean, p_expiry timestamp with time zone, p_plan text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\nDECLARE\nw public.workspaces%ROWTYPE;\nv public.workspaces%ROWTYPE;\nv_count integer;\nv_organization_id uuid;\nv_organization_role text;\nBEGIN\nIF current_user <> 'service_role'\nOR p_actor IS NULL\nOR p_paid IS NULL\nOR p_plan IS NULL\nOR p_plan NOT IN ('team', 'business')\nTHEN\nRAISE EXCEPTION 'Unauthorized registration'\nUSING ERRCODE = '42501';\nEND IF;\n\nIF coalesce(p_details->>'decision_origin', '')\nNOT IN (\n'openai',\n'anthropic',\n'google',\n'microsoft',\n'internal_ai',\n'human',\n'other'\n)\nOR char_length(\ncoalesce(btrim(p_details->>'name'), '')\n) NOT BETWEEN 1 AND 200\nOR char_length(\ncoalesce(btrim(p_details->>'description'), '')\n) NOT BETWEEN 1 AND 20000\nTHEN\nRAISE EXCEPTION 'Invalid decision';\nEND IF;\n\n-- Validate organization affiliation.\n\nv_organization_id :=\nnullif(\nbtrim(p_details->>'organization_id'),\n''\n)::uuid;\n\nIF v_organization_id IS NOT NULL THEN\n\nSELECT role\nINTO v_organization_role\nFROM public.organization_members\nWHERE organization_id = v_organization_id\nAND user_id = p_actor\nFOR SHARE;\n\nIF v_organization_role IS NULL\nOR v_organization_role NOT IN (\n'owner', 'admin', 'member'\n)\nTHEN\nRAISE EXCEPTION\n'Organization membership is required'\nUSING ERRCODE = '42501';\nEND IF;\n\nEND IF;\n\n-- Preserve existing trial limits.\n\nIF NOT p_paid THEN\nSELECT coalesce(trial_workspace_count, 0)\nINTO v_count\nFROM public.profiles\nWHERE id = p_actor\nFOR UPDATE;\n\nIF NOT FOUND OR v_count >= 3 THEN\nRAISE EXCEPTION 'Trial workspace limit reached';\nEND IF;\nEND IF;\n\nv := jsonb_populate_record(\nNULL::public.workspaces,\njsonb_build_object(\n'plan', p_plan,\n'subscription_status',\nCASE WHEN p_paid\nTHEN 'active'\nELSE 'trialing'\nEND,\n'workspace_type', 'encrypted',\n'domain',\ncoalesce(p_details->>'domain', 'general')\n)\n);\n\n-- Create the decision and its organization affiliation.\n\nINSERT INTO public.workspaces (\nname,\ndescription,\ndomain,\nowner_id,\norganization_id,\nplan,\nseats,\nworkspace_type,\nis_encrypted,\nis_public,\nsubscription_status,\ntrial_workspace_expires_at,\ndecision_origin,\ndecision_origin_model,\ndecision_source_system,\ndecision_external_reference,\ndecision_model_version,\ndecision_original_at\n)\nVALUES (\nbtrim(p_details->>'name'),\nbtrim(p_details->>'description'),\nv.domain,\np_actor,\nv_organization_id,\nv.plan,\nCASE WHEN p_plan = 'business'\nTHEN 100 ELSE 10 END,\nv.workspace_type,\ntrue,\nfalse,\nv.subscription_status,\np_expiry,\np_details->>'decision_origin',\nnullif(btrim(p_details->>'decision_origin_model'), ''),\nnullif(btrim(p_details->>'decision_source_system'), ''),\nnullif(btrim(p_details->>'decision_external_reference'), ''),\nnullif(btrim(p_details->>'decision_model_version'), ''),\nnullif(p_details->>'decision_original_at', '')::timestamptz\n)\nRETURNING * INTO w;\n\n-- Assign workspace ownership.\n\nINSERT INTO public.workspace_members (\nworkspace_id,\nuser_id,\nrole\n)\nVALUES (\nw.id,\np_actor,\n'owner'\n);\n\n-- Record decision provenance and organization affiliation.\n\nINSERT INTO public.decision_events (\nworkspace_id,\nevent_type,\nactor_type,\nactor_id,\npayload\n)\nVALUES (\nw.id,\n'decision_created',\n'user',\np_actor::text,\njsonb_build_object(\n'question', w.name,\n'description', w.description,\n'domain', w.domain,\n'created_by', p_actor,\n'organization_id', w.organization_id,\n'organization_role', v_organization_role,\n'decision_scope',\nCASE\nWHEN w.organization_id IS NULL\nTHEN 'private'\nELSE 'organization'\nEND,\n'decision_origin', w.decision_origin,\n'decision_origin_model', w.decision_origin_model,\n'decision_source_system', w.decision_source_system,\n'decision_external_reference', w.decision_external_reference,\n'decision_model_version', w.decision_model_version,\n'decision_original_at', w.decision_original_at,\n'attribution', 'self_reported'\n)\n);\n\nIF NOT p_paid THEN\nUPDATE public.profiles\nSET trial_workspace_count = v_count + 1\nWHERE id = p_actor;\nEND IF;\n\nRETURN to_jsonb(w);\n\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "create_first_signin_workspace",
+    "args": "p_user_id uuid, p_workspace_name text",
+    "result": "TABLE(workspace_id uuid, first_signin boolean)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1445,
+    "sha256": "77d17e625733b5c236bd7fa2085b058bb78a3b1aa898686edadc2d67a2a85380",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.create_first_signin_workspace(p_user_id uuid, p_workspace_name text)\n RETURNS TABLE(workspace_id uuid, first_signin boolean)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_existing_workspace_id uuid;\nv_workspace_id uuid;\nv_trial_expires_at timestamptz;\nv_lock_key bigint;\nv_now timestamptz := now();\nBEGIN\nSELECT ('x' || substr(md5(p_user_id::text), 1, 16))::bit(64)::bigint\nINTO v_lock_key;\n\nPERFORM pg_advisory_xact_lock(v_lock_key);\n\nSELECT wm.workspace_id\nINTO v_existing_workspace_id\nFROM workspace_members wm\nWHERE wm.user_id = p_user_id\nLIMIT 1;\n\nIF v_existing_workspace_id IS NOT NULL THEN\nRETURN QUERY SELECT v_existing_workspace_id, false;\nRETURN;\nEND IF;\n\nv_trial_expires_at := v_now + interval '7 days';\n\nINSERT INTO workspaces (\nname, description, domain, owner_id, plan, seats,\nworkspace_type, is_encrypted,\nsubscription_status, trial_workspace_expires_at, source,\ncreated_at, updated_at\n)\nVALUES (\nCOALESCE(NULLIF(TRIM(p_workspace_name), ''), 'My Workspace'),\n'', 'general', p_user_id, 'pro', 3,\n'encrypted', true,\n'trialing', v_trial_expires_at, 'app',\nv_now, v_now\n)\nRETURNING id INTO v_workspace_id;\n\nINSERT INTO workspace_members (workspace_id, user_id, role, joined_at)\nVALUES (v_workspace_id, p_user_id, 'owner', v_now);\n\nUPDATE profiles SET onboarded = true WHERE id = p_user_id;\n\nRETURN QUERY SELECT v_workspace_id, true;\nRETURN;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "create_mention_notification",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 603,
+    "sha256": "5b09ca7e1d3a0729fc87aeed4e471cdcf310b705d3d7a28db01022f1adf5209c",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.create_mention_notification()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_mentioner_name text;\nBEGIN\nSELECT full_name INTO v_mentioner_name\nFROM profiles WHERE id = NEW.mentioned_by_user_id;\n\nINSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id)\nVALUES (\nNEW.mentioned_user_id,\n'mention',\n'You were mentioned',\nCOALESCE(v_mentioner_name, 'Someone') || ' mentioned you in a comment',\nNEW.comment_id,\n'comment',\nNEW.mentioned_by_user_id\n);\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "create_organization",
+    "args": "p_name text",
+    "result": "TABLE(id uuid, name text, slug text)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1305,
+    "sha256": "3cbd53af597f8adc80cc7e1c8e975d8dab1288f308612cc02cb5e22853c16e5d",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.create_organization(p_name text)\n RETURNS TABLE(id uuid, name text, slug text)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_base_slug text;\nv_slug text;\nv_suffix text;\nv_org_id uuid;\nv_attempt int := 0;\nBEGIN\nIF v_uid IS NULL THEN\nRAISE EXCEPTION 'Not signed in';\nEND IF;\n\nIF trim(p_name) = '' THEN\nRAISE EXCEPTION 'Organization name cannot be empty';\nEND IF;\n\nv_base_slug := lower(regexp_replace(trim(p_name), '[^a-zA-Z0-9]+', '-', 'g'));\nv_base_slug := trim(both '-' from v_base_slug);\nIF v_base_slug = '' THEN\nv_base_slug := 'org';\nEND IF;\n\nv_slug := v_base_slug;\n\nLOOP\nEXIT WHEN NOT EXISTS (SELECT 1 FROM organizations o WHERE o.slug = v_slug);\nv_attempt := v_attempt + 1;\nIF v_attempt > 10 THEN\nRAISE EXCEPTION 'Could not generate a unique organization slug, please try a different name';\nEND IF;\nv_suffix := substr(md5(random()::text), 1, 5);\nv_slug := v_base_slug || '-' || v_suffix;\nEND LOOP;\n\nINSERT INTO organizations (name, slug, owner_id)\nVALUES (trim(p_name), v_slug, v_uid)\nRETURNING organizations.id INTO v_org_id;\n\nINSERT INTO organization_members (organization_id, user_id, role)\nVALUES (v_org_id, v_uid, 'owner');\n\nRETURN QUERY SELECT v_org_id, trim(p_name), v_slug;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "create_organization_invite",
+    "args": "p_organization_id uuid, p_email text, p_role text",
+    "result": "TABLE(id uuid, token uuid)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1174,
+    "sha256": "a028903c1c950eb246ec09e7c5ee9f6a57709d580fe17d8697e2e694ff9b82b2",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.create_organization_invite(p_organization_id uuid, p_email text, p_role text DEFAULT 'member'::text)\n RETURNS TABLE(id uuid, token uuid)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_caller_role text;\nv_id uuid;\nv_token uuid;\nBEGIN\nIF v_uid IS NULL THEN\nRAISE EXCEPTION 'Not signed in';\nEND IF;\n\nv_caller_role := public.get_organization_role(\np_organization_id,\nv_uid\n);\n\nIF v_caller_role NOT IN ('owner', 'admin')\nOR v_caller_role IS NULL THEN\nRAISE EXCEPTION\n'Only organization owners or admins can invite members';\nEND IF;\n\nIF p_role NOT IN ('owner', 'admin', 'member')\nOR p_role IS NULL THEN\nRAISE EXCEPTION 'Invalid role';\nEND IF;\n\nIF p_role IN ('owner', 'admin')\nAND v_caller_role <> 'owner' THEN\nRAISE EXCEPTION\n'Only organization owners can assign privileged roles';\nEND IF;\n\nINSERT INTO public.organization_invites (\norganization_id,\ninvited_email,\nrole,\ninvited_by\n)\nVALUES (\np_organization_id,\nlower(trim(p_email)),\np_role,\nv_uid\n)\nRETURNING\norganization_invites.id,\norganization_invites.token\nINTO v_id, v_token;\n\nRETURN QUERY SELECT v_id, v_token;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "create_platform_invitation",
+    "args": "p_email text, p_token_hash text, p_access_type text, p_admin_id uuid, p_days integer, p_users integer, p_workspaces integer, p_departments integer, p_sessions integer, p_war_room boolean",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1376,
+    "sha256": "d63bf33885bb3a4e7ad7dbff347de710a0f33d8cfd15e4e622ebc866bbce6112",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.create_platform_invitation(p_email text, p_token_hash text, p_access_type text, p_admin_id uuid, p_days integer, p_users integer, p_workspaces integer, p_departments integer, p_sessions integer, p_war_room boolean)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_id uuid;\nBEGIN\n IF NOT EXISTS(SELECT 1 FROM public.admins WHERE id=p_admin_id) THEN RAISE EXCEPTION 'Forbidden'; END IF;\n PERFORM pg_advisory_xact_lock(hashtext('platform-inviter:'||p_admin_id::text));\n IF (SELECT count(*) FROM public.platform_invitations WHERE invited_by=p_admin_id AND created_at>now()-interval '24 hours')>=50 THEN RAISE EXCEPTION 'Invitation limit reached'; END IF;\n PERFORM pg_advisory_xact_lock(hashtext('platform-recipient:'||p_email));\n IF EXISTS(SELECT 1 FROM public.platform_invitations WHERE invited_email=p_email AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>now()) THEN RAISE EXCEPTION 'Live invitation already exists'; END IF;\n INSERT INTO public.platform_invitations(invited_email,token_hash,access_type,invited_by,licence_days,authorized_users,max_workspaces,max_departments,ai_session_limit,enable_war_room) VALUES(p_email,p_token_hash,p_access_type,p_admin_id,p_days,p_users,p_workspaces,p_departments,p_sessions,p_war_room) RETURNING id INTO v_id;\n RETURN v_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  }
+]

@@ -52,3 +52,12 @@ jobs:
           psql -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-security.sql" >/dev/null
       - name: Compare screened policy and view catalogs
         run: python3 scripts/frankfurt-baseline-security.py verify
+      - run: python3 tests/frankfurt-baseline-routines.test.py
+      - name: Replay screened routine definitions without invoking them
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-baseline-routines.py sql > "$RUNNER_TEMP/frankfurt-routines.sql"
+          psql -X -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-routines.sql" >/dev/null
+      - name: Verify routine definitions and deny all client EXECUTE privileges
+        run: python3 scripts/frankfurt-baseline-routines.py verify

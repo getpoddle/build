@@ -1,0 +1,182 @@
+[
+  {
+    "name": "enterprise_api_enqueue_war_room",
+    "args": "p_digest text, p_request uuid, p_input jsonb",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1575,
+    "sha256": "16835190bb1873e0a1e4389d8aa5f32a7994957a496d57dd498f6884326ca1ea",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_enqueue_war_room(p_digest text, p_request uuid, p_input jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE r jsonb;\nBEGIN\n IF p_input IS NULL OR jsonb_typeof(p_input)<>'object' OR jsonb_typeof(p_input->'question') IS DISTINCT FROM 'string' OR length(trim(p_input->>'question')) NOT BETWEEN 1 AND 4000 OR (p_input ? 'context' AND (jsonb_typeof(p_input->'context') IS DISTINCT FROM 'string' OR length(p_input->>'context')>12000)) OR (p_input - 'question' - 'context') <> '{}'::jsonb THEN\n RETURN jsonb_build_object('status','invalid_input');\n END IF;\n IF NOT EXISTS(SELECT 1 FROM public.enterprise_api_authorize(p_digest,'war_room') a JOIN public.enterprise_accounts e ON e.id=a.account_id JOIN public.enterprise_api_entitlements en ON en.account_id=e.id AND en.product_code='war_room' JOIN public.enterprise_api_products p ON p.code='war_room' AND p.runtime_ready WHERE EXISTS(SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=e.id AND l.organization_id=e.organization_id AND l.contract_id=en.contract_id AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date)) THEN RETURN jsonb_build_object('status','unauthorized'); END IF;\n r:=public.enterprise_api_begin_war_room(p_digest,p_request);\n IF r->>'status' IS DISTINCT FROM 'accepted' THEN RETURN r; END IF;\n INSERT INTO public.enterprise_api_war_room_jobs(session_id,account_id,request_id,input)\n VALUES((r->>'session_id')::uuid,(r->>'account_id')::uuid,p_request,p_input);\n RETURN r;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_finish_war_room_job",
+    "args": "p_session uuid, p_claim uuid, p_result jsonb",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 933,
+    "sha256": "06bd896cb3d0c92313857a61a986679e0ff642537cc3078457503f602cc018bc",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_finish_war_room_job(p_session uuid, p_claim uuid, p_result jsonb)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE j public.enterprise_api_war_room_jobs%ROWTYPE; n integer;\nBEGIN\n SELECT * INTO j FROM public.enterprise_api_war_room_jobs WHERE session_id=p_session AND claim_token=p_claim AND state='claimed' FOR UPDATE;\n IF NOT FOUND THEN RETURN false; END IF;\n UPDATE public.enterprise_api_war_room_sessions SET status=CASE WHEN p_result IS NULL THEN 'failed' ELSE 'completed' END,result=p_result,completed_at=now()\n WHERE id=j.session_id AND account_id=j.account_id AND status='running';\n GET DIAGNOSTICS n=ROW_COUNT;\n UPDATE public.enterprise_api_war_room_jobs SET state=CASE WHEN n=1 AND p_result IS NOT NULL THEN 'completed' ELSE 'failed' END,input=NULL,claim_token=NULL,finished_at=now() WHERE session_id=j.session_id;\n RETURN n=1;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_issue_key",
+    "args": "p_account uuid, p_digest text, p_expires timestamp with time zone, p_products text[], p_rotate uuid",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 3167,
+    "sha256": "e14344cd6a12ce9b158ab274ed11a622aa2d6121f877beab7957670e0dab349e",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_issue_key(p_account uuid, p_digest text, p_expires timestamp with time zone, p_products text[], p_rotate uuid DEFAULT NULL::uuid)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_actor uuid := auth.uid(); v_key uuid; v_old uuid;\nBEGIN\n IF v_actor IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=v_actor) THEN\n RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n IF p_digest IS NULL OR p_digest !~ '^[0-9a-f]{64}$' OR p_expires IS NULL OR p_expires<=now() OR p_expires>now()+interval '365 days'\n OR p_products IS NULL OR cardinality(p_products)=0 OR array_position(p_products,NULL) IS NOT NULL OR EXISTS (SELECT 1 FROM unnest(p_products) x WHERE x NOT IN ('decision_ledger','decision_trail','decision_map','decision_replay','decision_ownership','delegation_of_authority','decision_assurance','decision_exposure','evidence_identification','evidence_verification','outcome_intelligence','pattern_intelligence','governance_report','war_room','quick_analysis')) THEN\n RAISE EXCEPTION 'Invalid credential parameters'; END IF;\n PERFORM 1 FROM public.enterprise_accounts WHERE id=p_account AND status='active' FOR UPDATE;\n IF NOT FOUND THEN RAISE EXCEPTION 'Account unavailable'; END IF;\n IF EXISTS(SELECT 1 FROM unnest(p_products) AS x(code) WHERE NOT EXISTS(\n SELECT 1 FROM public.enterprise_api_entitlements e JOIN public.enterprise_api_products p ON p.code=e.product_code\n JOIN public.enterprise_contracts c ON c.id=e.contract_id AND c.account_id=e.account_id JOIN public.enterprise_accounts a ON a.id=e.account_id\n WHERE e.account_id=p_account AND e.product_code=x.code AND e.enabled AND p.enabled AND p.runtime_ready AND p_expires<=e.valid_until\n AND e.valid_from<=now() AND e.valid_until>now() AND c.status='active'\n AND c.start_date <= (now() AT TIME ZONE 'UTC')::date AND c.end_date >= (now() AT TIME ZONE 'UTC')::date AND p_expires <= ((c.end_date+1)::timestamp AT TIME ZONE 'UTC') AND EXISTS (SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=e.account_id AND l.organization_id=a.organization_id AND l.contract_id=e.contract_id AND l.status='active' AND l.access_start <= (now() AT TIME ZONE 'UTC')::date AND l.access_end >= (now() AT TIME ZONE 'UTC')::date AND p_expires <= ((l.access_end+1)::timestamp AT TIME ZONE 'UTC'))))\n THEN RAISE EXCEPTION 'Product not entitled'; END IF;\n IF p_rotate IS NOT NULL THEN\n UPDATE public.enterprise_api_keys SET revoked_at=now() WHERE id=p_rotate AND account_id=p_account AND revoked_at IS NULL RETURNING id INTO v_old;\n IF NOT FOUND THEN RAISE EXCEPTION 'Credential unavailable'; END IF;\n END IF;\n INSERT INTO public.enterprise_api_keys(account_id,key_digest,expires_at) VALUES(p_account,p_digest,p_expires) RETURNING id INTO v_key;\n INSERT INTO public.enterprise_api_key_scopes(key_id,account_id,product_code)\n SELECT v_key,p_account,code FROM (SELECT DISTINCT unnest(p_products) AS code) s;\n INSERT INTO public.enterprise_api_audit_logs(account_id,actor_id,action) VALUES(p_account,v_actor,CASE WHEN p_rotate IS NULL THEN 'key_issued' ELSE 'key_rotated' END);\n RETURN v_key;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_list_decisions",
+    "args": "p_digest text, p_product text, p_offset integer, p_limit integer",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2271,
+    "sha256": "bd21bdb76b2241322c3be1aa7b658c1b814d894761d1ab81a92a87d36d895559",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_list_decisions(p_digest text, p_product text, p_offset integer DEFAULT 0, p_limit integer DEFAULT 100)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE v_account uuid; v_org uuid; v_reservation jsonb; v_result jsonb;\nBEGIN\nIF (p_product IS NULL OR p_product NOT IN ('decision_ledger','decision_trail','decision_replay','decision_map','decision_ownership','decision_assurance','decision_exposure','evidence_identification','evidence_verification','outcome_intelligence','pattern_intelligence','delegation_of_authority','governance_report')) OR p_digest IS NULL OR p_digest !~ '^[0-9a-f]{64}$' OR p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 100000 OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN RETURN NULL; END IF;\nSELECT a.account_id,e.organization_id INTO v_account,v_org FROM public.enterprise_api_authorize(p_digest,p_product) a JOIN public.enterprise_accounts e ON e.id=a.account_id JOIN public.enterprise_api_products p ON p.code=p_product AND p.runtime_ready JOIN public.enterprise_api_entitlements en ON en.account_id=a.account_id AND en.product_code=p_product WHERE EXISTS(SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=e.id AND l.organization_id=e.organization_id AND l.contract_id=en.contract_id AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date);\nIF NOT FOUND OR v_org IS NULL THEN RETURN NULL; END IF;\nv_reservation:=public.enterprise_api_reserve_request(p_digest,p_product,gen_random_uuid());\nIF v_reservation->>'status' IS DISTINCT FROM 'accepted' THEN RETURN jsonb_build_object('status',v_reservation->>'status'); END IF;\nIF (v_reservation->>'account_id')::uuid IS DISTINCT FROM v_account THEN RAISE EXCEPTION 'Account changed'; END IF;\nSELECT jsonb_build_object('status','ok','product',p_product,'offset',p_offset,'limit',p_limit,'data',coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.created_at DESC,q.decision_id),'[]'::jsonb)) INTO v_result FROM (SELECT w.id AS decision_id,w.created_at,w.decision_status,w.decision_category FROM public.workspaces w WHERE w.organization_id=v_org AND NOT coalesce(w.is_encrypted,true) ORDER BY w.created_at DESC,w.id OFFSET p_offset LIMIT p_limit) q;\nRETURN v_result;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_organization_snapshot",
+    "args": "p_organization uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2817,
+    "sha256": "ed0f3857193f799e7507192756bb024e7574173a76fd464d483cfa0d7799512c",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_organization_snapshot(p_organization uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS (\n   SELECT 1 FROM public.organizations o WHERE o.id=p_organization AND\n   (o.owner_id=auth.uid() OR EXISTS (SELECT 1 FROM public.organization_members m WHERE m.organization_id=o.id AND m.user_id=auth.uid() AND m.role IN ('owner','admin')))\n ) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN jsonb_build_object('products',COALESCE((\n   SELECT jsonb_agg(jsonb_build_object('code',e.product_code,'name',p.display_name,'available',p.enabled AND p.runtime_ready AND EXISTS (SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=e.account_id AND l.organization_id=a.organization_id AND l.contract_id=e.contract_id AND l.status='active' AND l.access_start <= (now() AT TIME ZONE 'UTC')::date AND l.access_end >= (now() AT TIME ZONE 'UTC')::date),'monthly_limit',e.monthly_limit,'requests_per_minute',e.requests_per_minute,'consumed',COALESCE(u.consumed,0),'valid_until',e.valid_until) ORDER BY e.product_code)\n   FROM public.enterprise_accounts a JOIN public.enterprise_api_entitlements e ON e.account_id=a.id JOIN public.enterprise_contracts c ON c.id=e.contract_id AND c.account_id=a.id JOIN public.enterprise_api_products p ON p.code=e.product_code\n   LEFT JOIN public.enterprise_api_usage u ON u.account_id=e.account_id AND u.product_code=e.product_code AND u.period_start=date_trunc('month',now() AT TIME ZONE 'UTC')::date\n   WHERE a.organization_id=p_organization AND a.status='active' AND c.status='active' AND CURRENT_DATE BETWEEN c.start_date AND c.end_date AND e.enabled AND now() >= e.valid_from AND now()<e.valid_until AND e.product_code IN ('decision_ledger','decision_trail','decision_map','decision_replay','decision_ownership','delegation_of_authority','decision_assurance','decision_exposure','evidence_identification','evidence_verification','outcome_intelligence','pattern_intelligence','governance_report','war_room','quick_analysis')\n ),'[]'::jsonb),'active_keys',(\n SELECT count(DISTINCT k.id) FROM public.enterprise_accounts a JOIN public.enterprise_api_keys k ON k.account_id=a.id JOIN public.enterprise_api_key_scopes s ON s.key_id=k.id AND s.account_id=a.id\n WHERE a.organization_id=p_organization AND s.product_code IN ('decision_ledger','decision_trail','decision_map','decision_replay','decision_ownership','delegation_of_authority','decision_assurance','decision_exposure','evidence_identification','evidence_verification','outcome_intelligence','pattern_intelligence','governance_report','war_room','quick_analysis') AND EXISTS (SELECT 1 FROM public.enterprise_api_authorize(k.key_digest,s.product_code))\n ));\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_read_decision_history",
+    "args": "p_digest text, p_decision uuid, p_product text, p_offset integer, p_limit integer",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 5201,
+    "sha256": "bcf6d1546227890646d3456ebd6c19c6a2ecfe1649e97b75325a5d1a7608b38b",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_read_decision_history(p_digest text, p_decision uuid, p_product text, p_offset integer DEFAULT 0, p_limit integer DEFAULT 100)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE v_account uuid; v_org uuid; v_reservation jsonb; v_result jsonb;\nBEGIN\n IF p_product IS NULL OR p_product NOT IN ('decision_trail','decision_replay') OR p_decision IS NULL OR p_digest IS NULL OR p_digest !~ '^[0-9a-f]{64}$' OR p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 100000 OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN RETURN NULL; END IF;\n SELECT a.account_id,e.organization_id INTO v_account,v_org FROM public.enterprise_api_authorize(p_digest,p_product) a\n JOIN public.enterprise_accounts e ON e.id=a.account_id JOIN public.enterprise_api_products p ON p.code=p_product AND p.runtime_ready\n JOIN public.enterprise_api_entitlements en ON en.account_id=a.account_id AND en.product_code=p_product\n WHERE EXISTS(SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=e.id AND l.organization_id=e.organization_id AND l.contract_id=en.contract_id AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date);\n IF NOT FOUND OR v_org IS NULL THEN RETURN NULL; END IF;\n v_reservation:=public.enterprise_api_reserve_request(p_digest,p_product,gen_random_uuid());\n IF v_reservation->>'status' IS DISTINCT FROM 'accepted' THEN RETURN jsonb_build_object('status',v_reservation->>'status'); END IF;\n IF (v_reservation->>'account_id')::uuid IS DISTINCT FROM v_account THEN RAISE EXCEPTION 'Account changed'; END IF;\n SELECT jsonb_build_object('status','ok','decision_id',w.id,'product',p_product,'offset',p_offset,'limit',p_limit,\n 'events',coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.created_at,t.id) FROM (SELECT id,event_type,actor_type,created_at FROM public.decision_events WHERE workspace_id=w.id ORDER BY created_at,id OFFSET p_offset LIMIT p_limit) t),'[]'::jsonb),\n 'versions',coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.version_number,t.id) FROM (SELECT id,version_number,content_hash,created_at FROM public.decision_versions WHERE workspace_id=w.id ORDER BY version_number,id OFFSET p_offset LIMIT p_limit) t),'[]'::jsonb),\n 'claims',coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.created_at,t.id) FROM (SELECT id,claim_code,claim_type,statement,assumptions,verification_status,source_name,source_reference,verified_at,created_at FROM public.decision_claims WHERE workspace_id=w.id ORDER BY created_at,id OFFSET p_offset LIMIT p_limit) t),'[]'::jsonb),\n 'challenges',coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.created_at,t.id) FROM (SELECT id,target_claim_id,challenger_agent_role,challenge_text,rebuttal_text,status,created_at FROM public.decision_challenges WHERE workspace_id=w.id ORDER BY created_at,id OFFSET p_offset LIMIT p_limit) t),'[]'::jsonb),\n 'evidence',coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.uploaded_at,t.id) FROM (SELECT id,original_name,mime_type,sha256_hex,source_reference,uploaded_at FROM public.decision_evidence_files WHERE workspace_id=w.id ORDER BY uploaded_at,id OFFSET p_offset LIMIT p_limit) t),'[]'::jsonb),\n 'evidence_links',coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.linked_at,t.id) FROM (SELECT ce.id,ce.claim_id,ce.evidence_file_id,ce.linked_at FROM public.decision_claim_evidence ce JOIN public.decision_claims c ON c.id=ce.claim_id AND c.workspace_id=w.id JOIN public.decision_evidence_files f ON f.id=ce.evidence_file_id AND f.workspace_id=w.id WHERE ce.workspace_id=w.id ORDER BY ce.linked_at,ce.id OFFSET p_offset LIMIT p_limit) t),'[]'::jsonb),\n 'approvals',coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.submitted_at,t.id) FROM (SELECT id,version_id,approval_cycle,submitted_at,outcome,decided_at,justification FROM public.decision_approval_requests WHERE workspace_id=w.id ORDER BY submitted_at,id OFFSET p_offset LIMIT p_limit) t),'[]'::jsonb),\n 'owner_signoffs',coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.signed_at,t.id) FROM (SELECT id,version_id,signed_at,note FROM public.decision_owner_signoffs WHERE workspace_id=w.id ORDER BY signed_at,id OFFSET p_offset LIMIT p_limit) t),'[]'::jsonb),\n 'snapshots',CASE WHEN p_product='decision_replay' THEN coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.snapshot_timestamp,t.id) FROM (SELECT id,decision_question,decision_status,ai_recommendation,outstanding_uncertainties,snapshot_timestamp FROM public.decision_snapshots WHERE workspace_id=w.id ORDER BY snapshot_timestamp,id OFFSET p_offset LIMIT p_limit) t),'[]'::jsonb) ELSE '[]'::jsonb END)\n INTO v_result FROM public.workspaces w JOIN public.enterprise_accounts a ON a.organization_id=w.organization_id\n JOIN public.enterprise_api_entitlements en ON en.account_id=a.id AND en.product_code=p_product\n WHERE w.id=p_decision AND a.id=v_account AND a.organization_id=v_org AND a.status='active' AND NOT coalesce(w.is_encrypted,true)\n AND EXISTS(SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=a.id AND l.organization_id=w.organization_id AND l.contract_id=en.contract_id AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date);\n RETURN v_result;\nEND $function$\n",
+    "hold_reason": null
+  }
+]

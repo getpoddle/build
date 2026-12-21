@@ -2,7 +2,7 @@
 
 This is **not** an active migration, pg_dump replacement, or deployable production baseline.
 It was reconstructed from read-only catalog structure on Frankfurt, not from PoddleUS.
-It contains no customer rows, auth records, Vault values, application function bodies, or
+It contains no customer rows, auth records, Vault values, withheld sensitive routine bodies, or
 historical DML. No production migration history was modified.
 
 The captured manifest contains 159 ordinary public application tables with 1,411 columns,
@@ -24,8 +24,7 @@ table and auth.uid() stub for relational dependencies. No remote credentials are
 The comparison checks the table/type/default/constraint/index catalog against captured
 structures and all application tables must remain empty.
 
-This layer **does not contain** the public application routines, views, RLS policy
-definitions, triggers, production grants, full Auth/Storage/platform customizations,
+The original relational layer **does not contain** triggers, production grants, full Auth/Storage/platform customizations,
 required non-secret reference data, extension/configuration parity, schema changes
 after the capture, or enterprise PR #30 migrations. Those must be separately recovered
 and tested against the complete independent schema fingerprint; do not activate or
@@ -47,6 +46,30 @@ Storage policies remain for the managed-platform layer. Both public Stripe views
 were recovered with their existing `security_invoker=true` setting. CI validates
 the policy/view catalog, and the synthetic client roles remain unprivileged;
 existing production grants are intentionally not recreated. Auth.uid() is only a
-test stub, not a proof of live user-level authorization. All 324 application
-routines, including 273 SECURITY DEFINER routines, still require recovery and
-privilege review, and remaining policies and triggers require actual routines.
+test stub, not a proof of live user-level authorization. Remaining policies and triggers still require application routines and privilege review.
+
+
+## Routine catalog and isolated replay
+
+The next layer inventories all 324 public routines and their source ACL metadata,
+including 273 SECURITY DEFINER routines. 313 exact source definitions are
+captured with SHA-256 and UTF-8 byte lengths; 11 bodies are withheld
+(10 server-side sensitive/external criteria, one additional literal review).
+The ACL inventory is descriptive only, and no production privileges are
+reinstated. The server-side definition screen is conservative but is not a
+complete security or secret-scanning audit.
+
+The CI generator requires the isolated relational and first security layers,
+validates the function wrapper and source fingerprints, disables function-body
+checking during replay, and revokes EXECUTE from PUBLIC and synthetic client
+roles. It never invokes a recovered routine. Verification compares deparsed
+definitions and metadata exactly and checks that no non-owner can execute
+them. This proves definition parity only, not body validity, transitive
+dependencies, runtime behavior, or live authorization. The 11 withheld bodies
+must be recovered through a privately reviewed process without exposing
+credentials or identity values. Source ACLs, remaining policies, triggers,
+managed schema, reference data and behavioral tests are separate tasks.
+
+No remote database operations are part of the CI job. Do not copy the replay
+SQL into a production migration, grant these functions access, mark historical
+versions applied, or reset the primary branch based on a passing partial test.

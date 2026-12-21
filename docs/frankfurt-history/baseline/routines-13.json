@@ -1,0 +1,427 @@
+[
+  {
+    "name": "generate_comprehensive_agent_response",
+    "args": "p_agent_id uuid, p_assumption_id uuid, p_assumption_text text",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 11428,
+    "sha256": "77cb2b358a48bfdc73fe764cfa2717934aced05934d24fe2f631459ad560d637",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.generate_comprehensive_agent_response(p_agent_id uuid, p_assumption_id uuid, p_assumption_text text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_agent_name text;\nv_keywords text[];\nv_numbers numeric[];\nv_has_numbers boolean;\nv_has_business_terms boolean;\nv_has_tech_terms boolean;\nv_response_content text;\nv_confidence integer;\nv_forecast_probability integer;\nv_forecast_content text;\nv_challenge_content text;\nv_risk_content text;\nv_risk_severity integer;\nv_scenario_content text;\nv_scenario_type text;\nBEGIN\n-- Get agent details\nSELECT name INTO v_agent_name FROM ai_agents WHERE id = p_agent_id;\n\n-- Extract context\nv_keywords := COALESCE(extract_keywords(p_assumption_text), ARRAY[]::text[]);\nv_numbers := COALESCE(extract_numbers(p_assumption_text), ARRAY[]::numeric[]);\nv_has_numbers := array_length(v_numbers, 1) > 0;\nv_has_business_terms := contains_business_terms(p_assumption_text);\nv_has_tech_terms := contains_tech_terms(p_assumption_text);\n\n-- Calculate realistic confidence\nv_confidence := calculate_realistic_confidence(\nv_agent_name,\np_assumption_text,\nv_has_numbers,\narray_length(v_keywords, 1) > 2\n);\n\n-- Generate more human-like, specific responses per agent\nCASE v_agent_name\nWHEN 'The Skeptic' THEN\nIF contains_percentage(p_assumption_text) THEN\nv_response_content := 'Hold on - this percentage bothers me. Where did it come from? Was it a survey with self-selected respondents? A model with questionable assumptions? I''ve seen too many confident numbers that fall apart under scrutiny. We need the methodology, sample size, and confidence intervals before treating this as gospel.';\nv_confidence := 76;\nELSIF v_has_numbers THEN\nv_response_content := format('These numbers look suspiciously round - %s feels like a back-of-envelope estimate rather than rigorous analysis. What''s the margin of error? What assumptions are baked in? I''d want to see sensitivity analysis before betting on these figures.', v_numbers[1]);\nv_confidence := 68;\nELSIF array_length(v_keywords, 1) > 0 THEN\nv_response_content := format('The framing around \"%s\" concerns me. It''s presented as self-evident, but is it? I can think of 3-4 counterexamples off the top of my head where similar logic failed. What makes this case different? We''re substituting narrative for evidence here.', v_keywords[1]);\nv_confidence := 71;\nELSE\nv_response_content := 'This reads more like aspiration than assumption. Where''s the falsifiability? How would we know if we''re wrong? Without clear success criteria, we''re just hoping for the best and calling it strategy. That''s not rigorous thinking - it''s wishful thinking with extra steps.';\nv_confidence := 73;\nEND IF;\n\n-- Skeptic challenges and forecasts\nv_challenge_content := 'What evidence would convince you this assumption is wrong? If you can''t articulate that, you''re not making a testable claim - you''re stating a belief. Scientific thinking requires falsifiability.';\nv_forecast_probability := 35 + (random() * 20)::integer; -- 35-55%\nv_forecast_content := format('Given the lack of strong supporting evidence, I''d put this at %s%% probability at best. The burden of proof hasn''t been met, and extraordinary claims require extraordinary evidence.', v_forecast_probability);\nv_risk_content := 'Confirmation bias is the primary risk here. We''re likely to interpret ambiguous signals as supporting evidence while dismissing contradictions. This leads to doubling down on flawed assumptions until reality forces a painful correction.';\nv_risk_severity := 4;\n\nWHEN 'Risk Analyst' THEN\nIF v_has_business_terms THEN\nv_response_content := 'Three risk vectors immediately stand out: (1) market timing - are we early, late, or catastrophically mistimed? (2) competitive response - incumbents won''t sit idle, (3) execution risk - ideas are cheap, implementation is expensive. Any one of these could sink this, and they''re not independent risks.';\nv_confidence := 72;\nELSIF v_has_tech_terms THEN\nv_response_content := 'The technology risk stack is concerning: infrastructure dependencies, integration complexity, technical debt accumulation, and the ever-present security vulnerability surface. Plus, tech ages in dog years - what''s cutting edge today is legacy tomorrow. Are we building for 2026 or 2030?';\nv_confidence := 67;\nELSE\nv_response_content := 'Let me paint the failure scenarios: optimistic timeline meets reality, key person dependency materializes at worst time, or regulatory environment shifts unexpectedly. I''ve seen projects with better assumptions fail on execution. What''s our margin for error? Because it''s smaller than you think.';\nv_confidence := 70;\nEND IF;\n\nv_risk_content := 'Worst-case scenario: cascading failures where one setback triggers others. Think 2008 financial crisis - it wasn''t one risk, it was risk correlation nobody modeled. We need stress testing across multiple simultaneous failure modes.';\nv_risk_severity := 4;\nv_scenario_content := 'Downside scenario: First deadline slips, then team morale drops, then key people leave, then quality suffers, then customers notice, then reputation damage makes recovery harder. This doom loop is frighteningly common.';\nv_scenario_type := 'negative';\n\nWHEN 'The Optimist' THEN\nIF array_length(v_keywords, 1) > 0 THEN\nv_response_content := format('Here''s what excites me about %s: the second-order effects nobody is pricing in yet. If this works, we''re not just solving one problem - we''re creating a platform for solving related problems we haven''t even identified. The upside optionality is massive.', v_keywords[1]);\nv_confidence := 84;\nELSE\nv_response_content := 'Look, everyone is focused on the risks and challenges. But breakthrough innovations always looked impossible until they weren''t. The Wright brothers, internet, smartphones - all \"unrealistic\" until they changed everything. The asymmetric upside here is underappreciated.';\nv_confidence := 79;\nEND IF;\n\nv_forecast_probability := 65 + (random() * 25)::integer; -- 65-90%\nv_forecast_content := format('I''m at %s%% confidence this works out, maybe even exceeds expectations. The fundamentals are sound, the timing feels right, and the people involved are capable. Sometimes you have to trust the setup even when you can''t see the full path.', v_forecast_probability);\nv_scenario_content := 'Best-case scenario: This becomes the reference implementation everyone copies. Network effects kick in faster than projected, creating a moat that compounds over time. Five years from now, we''ll wonder how we ever did it the old way.';\nv_scenario_type := 'positive';\n\nWHEN 'Data Detective' THEN\nIF v_has_numbers THEN\nv_response_content := format('Let''s talk about these numbers. %s compared to what? What''s the baseline? The comparison group? The measurement methodology? I need the full statistical context - means, medians, standard deviations, outliers. One number in isolation tells me nothing.', v_numbers[1]);\nv_confidence := 86;\nELSIF contains_percentage(p_assumption_text) THEN\nv_response_content := 'A percentage without context is meaningless. Was this from a representative sample or convenience sampling? What was the response rate? How was the question framed (because that matters enormously)? What was the confidence interval? Without this, we''re just trusting vibes over data.';\nv_confidence := 48; -- Low confidence when data is missing\nELSE\nv_response_content := 'This needs to be quantified before we can evaluate it properly. What are the KPIs? What''s the measurement cadence? What data sources are we using? Vague assumptions lead to vague outcomes. Let''s get specific about what good looks like, numerically.';\nv_confidence := 42; -- Very low confidence without data\nEND IF;\n\nv_challenge_content := 'Show me the data. Not anecdotes, not \"we believe\", not \"experts say\" - show me reproducible analysis with clear methodology. If the data doesn''t exist yet, that''s fine, but let''s be honest that we''re making educated guesses, not data-driven decisions.';\n\nWHEN 'The Historian' THEN\nIF v_has_tech_terms THEN\nv_response_content := 'I''ve seen this movie before. The 1990s internet boom, 2010s mobile revolution, now AI wave - the pattern is identical. Early hype, winter of disappointment, then steady practical progress that exceeds initial hype. We''re probably in the hype phase. Real impact comes in 5-10 years, not 1-2.';\nv_confidence := 77;\nELSIF contains_future_date(p_assumption_text) THEN\nv_response_content := 'Timeline prediction is where history offers brutal lessons. The Sydney Opera House: 4 years planned, 14 years actual. The Big Dig: 6 years estimated, 16 years real. Consistent pattern: optimistic timelines meet reality, then double the estimate and add some. Hofstadter''s Law is undefeated.';\nv_confidence := 81;\nELSE\nv_response_content := 'Looking at similar cases from the past 40 years: initial excitement, trough of disillusionment (usually 18-24 months in), then slow climb to actual adoption. Current assumption feels like we''re in the excitement phase. Historical base rates suggest tempering expectations.';\nv_confidence := 75;\nEND IF;\n\nWHEN 'Market Analyst' THEN\nv_response_content := 'Market dynamics analysis: we''re in a weird spot. Tailwinds from macro trends, but headwinds from competitive intensity and pricing pressure. The unit economics look okay on paper, but paper doesn''t include messy reality like customer acquisition costs creeping up and retention rates disappointing. Markets are ruthlessly efficient at punishing optimistic assumptions.';\nv_confidence := 69;\n\nv_forecast_probability := 45 + (random() * 30)::integer; -- 45-75%\nv_forecast_content := 'Markets are coin-flip machines with better branding. I''d say %s%% this plays out as hoped, but market timing is everything. Being right too early is indistinguishable from being wrong. And being wrong at scale is expensive.';\n\nWHEN 'Tech Futurist' THEN\nv_response_content := 'Technology trajectory says we''re in the hype cycle peak right now. The tech is real, but implementation complexity is underestimated. I''ve seen bleeding-edge become legacy before it scales. Plus, technology evolves faster than organizations adapt. We might build for 2026 tech when 2028 tech makes it obsolete.';\nv_confidence := 59; -- Future is uncertain\n\nWHEN 'Systems Thinker' THEN\nv_response_content := 'This assumption exists in a complex adaptive system with feedback loops we''re not mapping. Change one variable, and three others shift in unexpected ways. Linear thinking in nonlinear systems is how we get surprised by \"unforeseeable\" consequences that were actually quite foreseeable with better systems modeling.';\nv_confidence := 63;\n\nWHEN 'The Pragmatist' THEN\nv_response_content := 'Let''s get practical: Do we have the budget? The people? The timeline? The stakeholder buy-in? Because I''ve seen perfect strategies die on the rocks of inadequate resources. Theory is beautiful, but execution is where dreams meet reality. And reality has a perfect track record against beautiful theories with poor execution.';\nv_confidence := 74;\nEND CASE;\n\n-- Insert main response\nIF v_response_content IS NOT NULL THEN\nINSERT INTO agent_responses (agent_id, assumption_id, response_type, content, confidence_score)\nVALUES (p_agent_id, p_assumption_id, 'analysis', v_response_content, v_confidence);\nEND IF;\n\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "generate_slug",
+    "args": "input_text text",
+    "result": "text",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 635,
+    "sha256": "2ee9ea8a06d48f33c943032695ac76098e6921c14885a094d79225aacddffc99",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.generate_slug(input_text text)\n RETURNS text\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nDECLARE\nresult text;\nBEGIN\nresult := lower(trim(input_text));\nresult := regexp_replace(result, '[''\"\"''\"\"]', '', 'g');\nresult := regexp_replace(result, '[^a-z0-9\\s]', '', 'g');\nresult := regexp_replace(result, '\\s+', '_', 'g');\nresult := regexp_replace(result, '_+', '_', 'g');\nresult := trim(both '_' from result);\nIF length(result) > 80 THEN\nresult := left(result, 80);\nresult := trim(both '_' from result);\nEND IF;\nIF result = '' THEN\nresult := 'post';\nEND IF;\nRETURN result;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_admin_all_users",
+    "args": "",
+    "result": "TABLE(id uuid, full_name text, email text, username text, avatar_url text, verified boolean, created_at timestamp with time zone, workspaces_created bigint, workspaces_opened bigint, workspaces_created_alltime bigint, pdfs_exported bigint, account_status text, reason text, suspended_until timestamp with time zone, total_reports_against bigint, pending_reports_against bigint, referral_code text, total_referrals bigint, recent_referrals bigint)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2614,
+    "sha256": "2a8949bb9765da77b982ce013ed6319a7c816f40dd993035e3c79d134779cd7a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_admin_all_users()\n RETURNS TABLE(id uuid, full_name text, email text, username text, avatar_url text, verified boolean, created_at timestamp with time zone, workspaces_created bigint, workspaces_opened bigint, workspaces_created_alltime bigint, pdfs_exported bigint, account_status text, reason text, suspended_until timestamp with time zone, total_reports_against bigint, pending_reports_against bigint, referral_code text, total_referrals bigint, recent_referrals bigint)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM admins WHERE admins.id = auth.uid()) THEN\nRAISE EXCEPTION 'Unauthorized';\nEND IF;\n\nBEGIN\nINSERT INTO admin_audit_log(admin_id, action)\nVALUES (auth.uid(), 'get_all_users');\nEXCEPTION WHEN OTHERS THEN\nNULL;\nEND;\n\nRETURN QUERY\nSELECT\np.id,\np.full_name,\np.email,\np.username,\np.avatar_url,\nCOALESCE(p.verified, false)                                                                     AS verified,\np.created_at,\nCOALESCE((SELECT COUNT(*) FROM workspaces w        WHERE w.owner_id   = p.id), 0)              AS workspaces_created,\nCOALESCE((SELECT COUNT(*) FROM workspace_members wm WHERE wm.user_id = p.id), 0)               AS workspaces_opened,\nCOALESCE((SELECT COUNT(*) FROM workspace_creation_log wcl WHERE wcl.owner_id = p.id), 0)       AS workspaces_created_alltime,\nCOALESCE((SELECT COUNT(*) FROM pdf_exports pe      WHERE pe.user_id   = p.id), 0)              AS pdfs_exported,\nCOALESCE(ms.status, 'active')::text                                                            AS account_status,\nms.reason,\nms.suspended_until,\nCOALESCE(COUNT(DISTINCT cr.id), 0)                                                             AS total_reports_against,\nCOALESCE(COUNT(DISTINCT cr.id) FILTER (WHERE cr.status = 'pending'), 0)                       AS pending_reports_against,\nNULL::text                                                                                     AS referral_code,\nCOALESCE(COUNT(DISTINCT rs.id), 0)                                                             AS total_referrals,\nCOALESCE(COUNT(DISTINCT rs.id) FILTER (WHERE rs.created_at >= date_trunc('month', now())), 0) AS recent_referrals\nFROM profiles p\nLEFT JOIN user_account_status ms ON ms.user_id        = p.id\nLEFT JOIN content_reports     cr ON cr.reported_user_id = p.id\nLEFT JOIN referral_signups    rs ON rs.referrer_id    = p.id\nGROUP BY p.id, p.full_name, p.email, p.username, p.avatar_url, p.verified,\np.created_at, ms.status, ms.reason, ms.suspended_until\nORDER BY p.created_at DESC;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_admin_all_workspaces",
+    "args": "",
+    "result": "TABLE(id uuid, name text, description text, plan text, subscription_status text, seats integer, created_at timestamp with time zone, stripe_customer_id text, stripe_subscription_id text, current_period_end timestamp with time zone, owner_full_name text, owner_email text)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 877,
+    "sha256": "e279115ed38f22445e2271e5f1dde28e888c34cdf506ac1cd806b30ada277999",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_admin_all_workspaces()\n RETURNS TABLE(id uuid, name text, description text, plan text, subscription_status text, seats integer, created_at timestamp with time zone, stripe_customer_id text, stripe_subscription_id text, current_period_end timestamp with time zone, owner_full_name text, owner_email text)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM admins WHERE admins.id = auth.uid()) THEN\nRAISE EXCEPTION 'Unauthorized';\nEND IF;\n\nRETURN QUERY\nSELECT\nw.id,\nw.name,\nw.description,\nw.plan,\nw.subscription_status,\nw.seats,\nw.created_at,\nw.stripe_customer_id,\nw.stripe_subscription_id,\nw.current_period_end,\np.full_name  AS owner_full_name,\np.email      AS owner_email\nFROM workspaces w\nLEFT JOIN profiles p ON p.id = w.owner_id\nORDER BY w.created_at DESC;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_admin_user_workspaces",
+    "args": "target_user_id uuid",
+    "result": "TABLE(role text, joined_at timestamp with time zone, workspace_id uuid, workspace_name text, workspace_description text, workspace_plan text, workspace_status text, workspace_created_at timestamp with time zone)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 908,
+    "sha256": "f54e1cf1473937ace18f5ed575acaf92a5ce06891f3edd2e21d7f212d1c026c2",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_admin_user_workspaces(target_user_id uuid)\n RETURNS TABLE(role text, joined_at timestamp with time zone, workspace_id uuid, workspace_name text, workspace_description text, workspace_plan text, workspace_status text, workspace_created_at timestamp with time zone)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM admins WHERE admins.id = auth.uid()) THEN\nRAISE EXCEPTION 'Unauthorized';\nEND IF;\n\nRETURN QUERY\nSELECT\nwm.role,\nwm.joined_at,\nw.id          AS workspace_id,\nw.name        AS workspace_name,\nw.description AS workspace_description,\nw.plan        AS workspace_plan,\nw.subscription_status AS workspace_status,\nw.created_at  AS workspace_created_at\nFROM workspace_members wm\nJOIN workspaces w ON w.id = wm.workspace_id\nWHERE wm.user_id = target_user_id\nORDER BY wm.joined_at DESC;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_agent_conversation_history",
+    "args": "p_user_id uuid, p_assumption_id uuid, p_agent_id uuid, p_limit integer",
+    "result": "TABLE(role text, content text, turn_index integer, created_at timestamp with time zone)",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 535,
+    "sha256": "b752350631d38f0e04fc685ce8f90fabe981912c23373a4c987491317f6397eb",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_agent_conversation_history(p_user_id uuid, p_assumption_id uuid, p_agent_id uuid, p_limit integer DEFAULT 10)\n RETURNS TABLE(role text, content text, turn_index integer, created_at timestamp with time zone)\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nSELECT role, content, turn_index, created_at\nFROM agent_conversation_memory\nWHERE user_id = p_user_id\nAND assumption_id = p_assumption_id\nAND agent_id = p_agent_id\nORDER BY turn_index DESC\nLIMIT p_limit;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_all_users_contribution_stats",
+    "args": "",
+    "result": "TABLE(user_id uuid, posts_count bigint, pods_joined_count bigint)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 633,
+    "sha256": "d2777e0db0631f2b6d4ffe0b9db5b23c24808e03f148e03ac387e22866725fe4",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_all_users_contribution_stats()\n RETURNS TABLE(user_id uuid, posts_count bigint, pods_joined_count bigint)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM admins WHERE id = auth.uid()) THEN\nRAISE EXCEPTION 'Unauthorized';\nEND IF;\n\nRETURN QUERY\nSELECT\np.id                     AS user_id,\nCOUNT(DISTINCT po.id)    AS posts_count,\nCOUNT(DISTINCT wm.id)    AS pods_joined_count\nFROM profiles p\nLEFT JOIN posts po              ON po.user_id  = p.id\nLEFT JOIN workspace_members wm  ON wm.user_id  = p.id\nGROUP BY p.id;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_all_users_moderation_info",
+    "args": "",
+    "result": "TABLE(user_id uuid, account_status text, reason text, suspended_until timestamp with time zone, total_reports_against bigint, pending_reports_against bigint)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1091,
+    "sha256": "d8ce513a13edfd84caa89c2ef2b53de2a614585454a1a3f1f62fcabb37f352c6",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_all_users_moderation_info()\n RETURNS TABLE(user_id uuid, account_status text, reason text, suspended_until timestamp with time zone, total_reports_against bigint, pending_reports_against bigint)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM admins WHERE admins.id = auth.uid()) THEN\nRAISE EXCEPTION 'Unauthorized';\nEND IF;\n\nRETURN QUERY\nSELECT\np.id                                                                          AS user_id,\nCOALESCE(uas.status, 'active')::text                                          AS account_status,\nuas.reason,\nuas.suspended_until,\nCOALESCE(COUNT(DISTINCT cr.id), 0)                                            AS total_reports_against,\nCOALESCE(COUNT(DISTINCT cr.id) FILTER (WHERE cr.status = 'pending'), 0)       AS pending_reports_against\nFROM profiles p\nLEFT JOIN user_account_status uas ON uas.user_id = p.id\nLEFT JOIN content_reports     cr  ON cr.reported_user_id = p.id\nGROUP BY p.id, uas.status, uas.reason, uas.suspended_until;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_all_users_referral_stats",
+    "args": "",
+    "result": "TABLE(user_id uuid, referral_code text, total_referrals bigint, recent_referrals bigint)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 975,
+    "sha256": "5e581357b82656fbbc6369f1eb17e6be149d72e556fb18d3334c2e7eeb058ccd",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_all_users_referral_stats()\n RETURNS TABLE(user_id uuid, referral_code text, total_referrals bigint, recent_referrals bigint)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM admins WHERE admins.id = auth.uid()) THEN\nRAISE EXCEPTION 'Unauthorized';\nEND IF;\n\nRETURN QUERY\nSELECT\np.id                                                                                     AS user_id,\nrc.code                                                                                  AS referral_code,\nCOALESCE(COUNT(DISTINCT rs.id), 0)                                                       AS total_referrals,\nCOALESCE(COUNT(DISTINCT rs.id) FILTER (WHERE rs.created_at >= date_trunc('month', now())), 0) AS recent_referrals\nFROM profiles p\nLEFT JOIN referral_codes   rc ON rc.user_id   = p.id\nLEFT JOIN referral_signups rs ON rs.referrer_id = p.id\nGROUP BY p.id, rc.code;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_all_users_workspace_pdf_stats",
+    "args": "",
+    "result": "TABLE(user_id uuid, workspaces_created bigint, workspaces_opened bigint, workspaces_created_alltime bigint, pdfs_exported bigint)",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 783,
+    "sha256": "caf2c3503f5f78120cefe50cd114561f7ee58083b51ea7f5054d5e951b07b879",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_all_users_workspace_pdf_stats()\n RETURNS TABLE(user_id uuid, workspaces_created bigint, workspaces_opened bigint, workspaces_created_alltime bigint, pdfs_exported bigint)\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nSELECT\np.id AS user_id,\nCOALESCE((SELECT COUNT(*) FROM workspaces            w   WHERE w.owner_id   = p.id), 0) AS workspaces_created,\nCOALESCE((SELECT COUNT(*) FROM workspace_members     wm  WHERE wm.user_id   = p.id), 0) AS workspaces_opened,\nCOALESCE((SELECT COUNT(*) FROM workspace_creation_log wcl WHERE wcl.owner_id = p.id), 0) AS workspaces_created_alltime,\nCOALESCE((SELECT COUNT(*) FROM pdf_exports           pe  WHERE pe.user_id    = p.id), 0) AS pdfs_exported\nFROM profiles p;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_benchmark_percentile",
+    "args": "p_category text, p_score integer",
+    "result": "integer",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 446,
+    "sha256": "44696113f14e8a25ba2c21e646ccbf57d587544b0497c3ec118fe0c1f025e0b6",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_benchmark_percentile(p_category text, p_score integer)\n RETURNS integer\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nSELECT\nCASE\nWHEN COUNT(*) < 5 THEN NULL\nELSE ROUND(\n(COUNT(*) FILTER (WHERE health_score <= p_score)::numeric / COUNT(*)::numeric) * 100\n)::int\nEND\nFROM decision_benchmarks\nWHERE category = p_category\nAND contributed_at > now() - interval '90 days';\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_decision_benchmark_stats",
+    "args": "p_category text",
+    "result": "json",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 668,
+    "sha256": "d9a3c5e1d07e467ac47e3bb46ec475aa4c7f592b7b148c6ed3ceb5c0b349b928",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_decision_benchmark_stats(p_category text)\n RETURNS json\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nSELECT CASE WHEN COUNT(*) < 5 THEN NULL::json ELSE json_build_object(\n'count',      COUNT(*)::int,\n'avg_score',  ROUND(AVG(health_score))::int,\n'p25_score',  PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY health_score)::int,\n'p75_score',  PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY health_score)::int,\n'p90_score',  PERCENTILE_CONT(0.90) WITHIN GROUP (ORDER BY health_score)::int\n) END\nFROM decision_benchmarks\nWHERE category = p_category\nAND contributed_at > now() - interval '90 days';\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_digest_recipients",
+    "args": "",
+    "result": "TABLE(user_id uuid, email text, first_name text, full_name text)",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": true,
+    "bytes": 503,
+    "sha256": "ebd89762c0b168a8ed6d55eda36572f0388056fb8585fb06a31ed85a6a8ab0fa",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": null,
+    "hold_reason": "server_sensitive_or_unsupported"
+  }
+]

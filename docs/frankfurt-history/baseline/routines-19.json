@@ -1,0 +1,206 @@
+[
+  {
+    "name": "recompute_calibration_for_forecasters",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2421,
+    "sha256": "5061ff4c9ad2f2651f9825fd3c20c56e41d64720af572ea09c7fa0da5500fd97",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.recompute_calibration_for_forecasters()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_outcome_binary numeric;\nv_assumption_id uuid;\nv_outcome text;\nv_forecaster record;\nBEGIN\nIF TG_OP = 'DELETE' THEN\nv_assumption_id := OLD.assumption_id;\nv_outcome := OLD.outcome;\nELSE\nv_assumption_id := NEW.assumption_id;\nv_outcome := NEW.outcome;\nEND IF;\n\n-- Only confirmed/refuted affect calibration (still_open is neutral)\nIF v_outcome = 'still_open' THEN\nRETURN COALESCE(NEW, OLD);\nEND IF;\n\nIF v_outcome = 'confirmed' THEN\nv_outcome_binary := 1.0;\nELSE\nv_outcome_binary := 0.0;\nEND IF;\n\n-- Recompute calibration for every forecaster on this assumption (excluding 50% = no-information)\nFOR v_forecaster IN\nSELECT DISTINCT user_id\nFROM assumption_forecasts\nWHERE assumption_id = v_assumption_id\nAND probability != 50\nLOOP\n-- Upsert a calibration row for this user\nINSERT INTO forecaster_calibration(user_id) VALUES (v_forecaster.user_id)\nON CONFLICT (user_id) DO NOTHING;\n\n-- Recompute all stats from scratch for this user across all resolved assumptions\nUPDATE forecaster_calibration fc\nSET\ntotal_forecasts_resolved = stats.n,\nbrier_score_sum = stats.brier_sum,\nbrier_score_avg = CASE WHEN stats.n > 0 THEN stats.brier_sum / stats.n ELSE 0 END,\ncalibration_score = CASE WHEN stats.n > 0 THEN GREATEST(0, LEAST(100, 100.0 * (1.0 - (stats.brier_sum / stats.n)))) ELSE 0 END,\nconfirmed_correct = stats.conf_correct,\nrefuted_correct = stats.ref_correct,\naccuracy_rate = CASE WHEN stats.n > 0 THEN (stats.conf_correct + stats.ref_correct)::numeric / stats.n ELSE 0 END,\nlast_updated = now()\nFROM (\nSELECT\nCOUNT(*)::integer AS n,\nSUM(POWER((af.probability::numeric / 100.0) - ao_binary.outcome_b, 2)) AS brier_sum,\nSUM(CASE WHEN ao_binary.outcome_b = 1 AND af.probability > 50 THEN 1 ELSE 0 END)::integer AS conf_correct,\nSUM(CASE WHEN ao_binary.outcome_b = 0 AND af.probability < 50 THEN 1 ELSE 0 END)::integer AS ref_correct\nFROM assumption_forecasts af\nJOIN assumption_outcomes ao ON ao.assumption_id = af.assumption_id\nJOIN LATERAL (SELECT CASE WHEN ao.outcome = 'confirmed' THEN 1.0 ELSE 0.0 END AS outcome_b) ao_binary ON true\nWHERE af.user_id = v_forecaster.user_id\nAND af.probability != 50\nAND ao.outcome IN ('confirmed', 'refuted')\n) stats\nWHERE fc.user_id = v_forecaster.user_id;\n\nEND LOOP;\n\nRETURN COALESCE(NEW, OLD);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "record_decision_outcome_measurement",
+    "args": "p_workspace_id uuid, p_version_id uuid, p_metric_id uuid, p_measured_at timestamp with time zone, p_actual_value numeric, p_actual_text text, p_milestone_completed boolean, p_measurement_notes text, p_evidence_file_id uuid, p_source_reference text, p_evidence_description text",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 9163,
+    "sha256": "fb115daf820939daf5f010aeb9c4b9e43b5a398906594e3ea47aabb1191a3ebe",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.record_decision_outcome_measurement(p_workspace_id uuid, p_version_id uuid, p_metric_id uuid, p_measured_at timestamp with time zone, p_actual_value numeric DEFAULT NULL::numeric, p_actual_text text DEFAULT NULL::text, p_milestone_completed boolean DEFAULT NULL::boolean, p_measurement_notes text DEFAULT NULL::text, p_evidence_file_id uuid DEFAULT NULL::uuid, p_source_reference text DEFAULT NULL::text, p_evidence_description text DEFAULT NULL::text)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n\nDECLARE\n\n    v_uid uuid := auth.uid();\n\n    v_lifecycle public.decision_lifecycles%ROWTYPE;\n\n    v_version public.decision_versions%ROWTYPE;\n\n    v_metric_snapshot jsonb;\n\n    v_measurement_type text;\n\n    v_measurement_id uuid;\n\n    v_source_reference text :=\n        nullif(btrim(p_source_reference), '');\n\nBEGIN\n\n    -- 1. Authenticate the caller.\n\n    IF v_uid IS NULL THEN\n\n        RAISE EXCEPTION 'Authentication required'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n\n    -- 2. Verify workspace access.\n\n    IF public.is_workspace_admin_or_owner(\n        p_workspace_id,\n        v_uid\n    ) IS NOT TRUE THEN\n\n        RAISE EXCEPTION\n            'Only workspace owners and admins can record outcomes'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n\n    -- 3. Serialize against authorization changes.\n\n    PERFORM 1\n    FROM public.workspaces\n    WHERE id = p_workspace_id\n    FOR UPDATE;\n\n    IF NOT FOUND THEN\n\n        RAISE EXCEPTION 'Workspace not found'\n            USING ERRCODE = 'P0002';\n\n    END IF;\n\n\n    -- Recheck permissions after acquiring the lock.\n\n    IF public.is_workspace_admin_or_owner(\n        p_workspace_id,\n        v_uid\n    ) IS NOT TRUE THEN\n\n        RAISE EXCEPTION 'Workspace access denied'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n\n    -- 4. Retrieve the authorization lifecycle.\n\n    SELECT *\n    INTO v_lifecycle\n    FROM public.decision_lifecycles\n    WHERE workspace_id = p_workspace_id\n    FOR UPDATE;\n\n    IF NOT FOUND THEN\n\n        RAISE EXCEPTION\n            'An authorized decision is required'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n    IF v_lifecycle.status IS DISTINCT FROM 'approved' THEN\n\n        RAISE EXCEPTION\n            'Approve or sign off the decision before recording outcomes'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n\n    -- 5. Require the currently authorized version.\n\n    IF p_version_id IS NULL\n       OR v_lifecycle.current_version_id\n          IS DISTINCT FROM p_version_id THEN\n\n        RAISE EXCEPTION\n            'Measurements must reference the currently authorized version'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n    SELECT *\n    INTO v_version\n    FROM public.decision_versions\n    WHERE id = p_version_id\n      AND workspace_id = p_workspace_id;\n\n    IF NOT FOUND THEN\n\n        RAISE EXCEPTION 'Decision version not found'\n            USING ERRCODE = 'P0002';\n\n    END IF;\n\n\n    -- 6. Verify authorization fingerprint integrity.\n\n    IF v_lifecycle.bound_content_hash\n       IS DISTINCT FROM v_version.content_hash\n\n       OR v_version.content_hash\n       IS DISTINCT FROM encode(\n           sha256(\n               convert_to(v_version.content::text, 'UTF8')\n           ),\n           'hex'\n       )\n\n       OR v_version.content_hash\n       IS DISTINCT FROM public.decision_material_hash(\n           p_workspace_id\n       )\n\n    THEN\n\n        RAISE EXCEPTION\n            'Decision authorization fingerprint mismatch'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    -- 7. Verify that the metric belongs to this workspace.\n\n    PERFORM 1\n    FROM public.decision_outcome_metrics\n    WHERE id = p_metric_id\n      AND workspace_id = p_workspace_id;\n\n    IF NOT FOUND THEN\n\n        RAISE EXCEPTION 'Outcome metric not found'\n            USING ERRCODE = 'P0002';\n\n    END IF;\n\n\n    -- 8. Extract the committed metric from the immutable\n    -- authorized decision snapshot.\n    --\n    -- The snapshot is obtained from the database,\n    -- never supplied by the client.\n\n    SELECT m.value\n    INTO v_metric_snapshot\n\n    FROM jsonb_each(v_version.content) AS section(key, value)\n\n    CROSS JOIN LATERAL jsonb_array_elements(\n\n        CASE\n\n            WHEN jsonb_typeof(\n                section.value -> 'metrics'\n            ) = 'array'\n\n            THEN section.value -> 'metrics'\n\n            ELSE '[]'::jsonb\n\n        END\n\n    ) AS m(value)\n\n    WHERE section.key IN (\n        'outcome',\n        'outcomes',\n        'outcome_plan',\n        'outcome_commitments'\n    )\n\n    AND m.value ->> 'metric_id' = p_metric_id::text;\n\n    IF v_metric_snapshot IS NULL THEN\n\n        RAISE EXCEPTION\n            'Metric is not included in the authorized decision snapshot'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    v_measurement_type :=\n        v_metric_snapshot ->> 'measurement_type';\n\n\n    -- 9. Validate the measurement format.\n\n    IF num_nonnulls(\n        p_actual_value,\n        p_actual_text,\n        p_milestone_completed\n    ) <> 1 THEN\n\n        RAISE EXCEPTION\n            'Provide exactly one measurement value'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    IF v_measurement_type IN (\n        'higher_is_better',\n        'lower_is_better',\n        'target_range'\n    ) THEN\n\n        IF p_actual_value IS NULL THEN\n\n            RAISE EXCEPTION\n                'This metric requires a numeric measurement'\n                USING ERRCODE = '22023';\n\n        END IF;\n\n        IF p_actual_value::text IN (\n            'NaN',\n            'Infinity',\n            '-Infinity'\n        ) THEN\n\n            RAISE EXCEPTION\n                'Measurement must be a finite number'\n                USING ERRCODE = '22023';\n\n        END IF;\n\n    ELSIF v_measurement_type = 'milestone' THEN\n\n        IF p_milestone_completed IS NULL THEN\n\n            RAISE EXCEPTION\n                'This metric requires a milestone completion status'\n                USING ERRCODE = '22023';\n\n        END IF;\n\n    ELSIF v_measurement_type = 'qualitative' THEN\n\n        IF p_actual_text IS NULL\n           OR length(btrim(p_actual_text)) NOT BETWEEN 1 AND 5000\n        THEN\n\n            RAISE EXCEPTION\n                'Provide a qualitative measurement of 1 to 5000 characters'\n                USING ERRCODE = '22023';\n\n        END IF;\n\n    ELSE\n\n        RAISE EXCEPTION 'Unsupported measurement type'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    -- 10. Validate dates and notes.\n\n    IF p_measured_at IS NULL\n       OR NOT isfinite(p_measured_at)\n       OR p_measured_at > clock_timestamp()\n    THEN\n\n        RAISE EXCEPTION\n            'Measurement date must not be in the future'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n    IF length(coalesce(p_measurement_notes, '')) > 5000 THEN\n\n        RAISE EXCEPTION\n            'Measurement notes exceed 5000 characters'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    -- 11. Require supporting evidence.\n\n    IF p_evidence_file_id IS NULL\n       AND v_source_reference IS NULL THEN\n\n        RAISE EXCEPTION\n            'Provide an evidence file or source reference'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n    IF length(coalesce(v_source_reference, '')) > 2000 THEN\n\n        RAISE EXCEPTION\n            'Source reference exceeds 2000 characters'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n    IF length(coalesce(p_evidence_description, '')) > 2000 THEN\n\n        RAISE EXCEPTION\n            'Evidence description exceeds 2000 characters'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    -- Verify evidence belongs to the same workspace.\n\n    IF p_evidence_file_id IS NOT NULL THEN\n\n        PERFORM 1\n        FROM public.decision_evidence_files\n        WHERE id = p_evidence_file_id\n          AND workspace_id = p_workspace_id;\n\n        IF NOT FOUND THEN\n\n            RAISE EXCEPTION\n                'Evidence file not found in this workspace'\n                USING ERRCODE = 'P0002';\n\n        END IF;\n\n    END IF;\n\n\n    -- 12. Record the actual outcome.\n\n    INSERT INTO public.decision_outcome_measurements (\n\n        workspace_id,\n        metric_id,\n        version_id,\n        metric_snapshot,\n        actual_value,\n        actual_text,\n        milestone_completed,\n        measured_at,\n        measurement_notes,\n        recorded_by\n\n    )\n    VALUES (\n\n        p_workspace_id,\n        p_metric_id,\n        p_version_id,\n        v_metric_snapshot,\n        p_actual_value,\n        nullif(btrim(p_actual_text), ''),\n        p_milestone_completed,\n        p_measured_at,\n        nullif(btrim(p_measurement_notes), ''),\n        v_uid\n\n    )\n    RETURNING id INTO v_measurement_id;\n\n\n    -- 13. Record supporting evidence atomically.\n\n    INSERT INTO public.decision_outcome_evidence (\n\n        workspace_id,\n        measurement_id,\n        evidence_file_id,\n        source_reference,\n        description,\n        added_by\n\n    )\n    VALUES (\n\n        p_workspace_id,\n        v_measurement_id,\n        p_evidence_file_id,\n        v_source_reference,\n        nullif(btrim(p_evidence_description), ''),\n        v_uid\n\n    );\n\n\n    RETURN v_measurement_id;\n\nEND;\n\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "record_decision_outcome_review",
+    "args": "p_workspace_id uuid, p_version_id uuid, p_overall_assessment text, p_executive_summary text, p_lessons_learned text, p_assumptions_validated text, p_assumptions_invalidated text, p_unexpected_outcomes text, p_corrective_actions text",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 5902,
+    "sha256": "8140ec4b28b3ee11791f48c82239d935fef8ce3eb348f7a50d26c5c0619f5094",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.record_decision_outcome_review(p_workspace_id uuid, p_version_id uuid, p_overall_assessment text, p_executive_summary text, p_lessons_learned text DEFAULT NULL::text, p_assumptions_validated text DEFAULT NULL::text, p_assumptions_invalidated text DEFAULT NULL::text, p_unexpected_outcomes text DEFAULT NULL::text, p_corrective_actions text DEFAULT NULL::text)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n\nDECLARE\n\n    v_uid uuid := auth.uid();\n\n    v_lifecycle public.decision_lifecycles%ROWTYPE;\n\n    v_version public.decision_versions%ROWTYPE;\n\n    v_review_id uuid;\n\nBEGIN\n\n    -- Authenticate the reviewer.\n\n    IF v_uid IS NULL THEN\n\n        RAISE EXCEPTION 'Authentication required'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n\n    -- Restrict reviews to owners and administrators.\n\n    IF public.is_workspace_admin_or_owner(\n        p_workspace_id,\n        v_uid\n    ) IS NOT TRUE THEN\n\n        RAISE EXCEPTION\n            'Only workspace owners and admins can record reviews'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n\n    -- Serialize against authorization changes.\n\n    PERFORM 1\n    FROM public.workspaces\n    WHERE id = p_workspace_id\n    FOR UPDATE;\n\n    IF NOT FOUND THEN\n\n        RAISE EXCEPTION 'Workspace not found'\n            USING ERRCODE = 'P0002';\n\n    END IF;\n\n\n    -- Recheck access after acquiring the lock.\n\n    IF public.is_workspace_admin_or_owner(\n        p_workspace_id,\n        v_uid\n    ) IS NOT TRUE THEN\n\n        RAISE EXCEPTION 'Workspace access denied'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n\n    -- Require an authorized decision.\n\n    SELECT *\n    INTO v_lifecycle\n    FROM public.decision_lifecycles\n    WHERE workspace_id = p_workspace_id\n    FOR UPDATE;\n\n    IF NOT FOUND THEN\n\n        RAISE EXCEPTION\n            'An authorized decision is required'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n    IF v_lifecycle.status\n       IS DISTINCT FROM 'approved' THEN\n\n        RAISE EXCEPTION\n            'Approve or sign off the decision before recording a review'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n\n    -- Require the currently authorized version.\n\n    IF p_version_id IS NULL\n\n       OR v_lifecycle.current_version_id\n          IS DISTINCT FROM p_version_id\n\n    THEN\n\n        RAISE EXCEPTION\n            'Reviews must reference the currently authorized version'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    SELECT *\n    INTO v_version\n    FROM public.decision_versions\n    WHERE id = p_version_id\n      AND workspace_id = p_workspace_id;\n\n    IF NOT FOUND THEN\n\n        RAISE EXCEPTION 'Decision version not found'\n            USING ERRCODE = 'P0002';\n\n    END IF;\n\n\n    -- Verify authorization fingerprint integrity.\n\n    IF v_lifecycle.bound_content_hash\n       IS DISTINCT FROM v_version.content_hash\n\n       OR v_version.content_hash\n       IS DISTINCT FROM encode(\n           sha256(\n               convert_to(\n                   v_version.content::text,\n                   'UTF8'\n               )\n           ),\n           'hex'\n       )\n\n       OR v_version.content_hash\n       IS DISTINCT FROM public.decision_material_hash(\n           p_workspace_id\n       )\n\n    THEN\n\n        RAISE EXCEPTION\n            'Decision authorization fingerprint mismatch'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    -- Require at least one recorded outcome.\n\n    IF NOT EXISTS (\n\n        SELECT 1\n        FROM public.decision_outcome_measurements\n        WHERE workspace_id = p_workspace_id\n          AND version_id = p_version_id\n\n    ) THEN\n\n        RAISE EXCEPTION\n            'Record at least one outcome measurement before submitting a review'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    -- Validate overall assessment.\n\n    IF p_overall_assessment IS NULL\n\n       OR p_overall_assessment NOT IN (\n           'exceeded',\n           'achieved',\n           'partially_achieved',\n           'not_achieved',\n           'inconclusive'\n       )\n\n    THEN\n\n        RAISE EXCEPTION\n            'Select a valid overall assessment'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    -- Validate executive summary.\n\n    IF p_executive_summary IS NULL\n\n       OR length(btrim(p_executive_summary))\n          NOT BETWEEN 1 AND 10000\n\n    THEN\n\n        RAISE EXCEPTION\n            'Provide an executive summary of 1 to 10000 characters'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    -- Validate optional review fields.\n\n    IF greatest(\n\n        length(coalesce(p_lessons_learned, '')),\n\n        length(coalesce(p_assumptions_validated, '')),\n\n        length(coalesce(p_assumptions_invalidated, '')),\n\n        length(coalesce(p_unexpected_outcomes, '')),\n\n        length(coalesce(p_corrective_actions, ''))\n\n    ) > 10000 THEN\n\n        RAISE EXCEPTION\n            'Review fields must not exceed 10000 characters'\n            USING ERRCODE = '22023';\n\n    END IF;\n\n\n    -- Record the review without modifying\n    -- the original decision or measurements.\n\n    INSERT INTO public.decision_outcome_reviews (\n\n        workspace_id,\n        version_id,\n        overall_assessment,\n        executive_summary,\n        lessons_learned,\n        assumptions_validated,\n        assumptions_invalidated,\n        unexpected_outcomes,\n        corrective_actions,\n        reviewed_by,\n        reviewed_at\n\n    )\n    VALUES (\n\n        p_workspace_id,\n        p_version_id,\n        p_overall_assessment,\n        btrim(p_executive_summary),\n\n        nullif(btrim(p_lessons_learned), ''),\n\n        nullif(btrim(p_assumptions_validated), ''),\n\n        nullif(btrim(p_assumptions_invalidated), ''),\n\n        nullif(btrim(p_unexpected_outcomes), ''),\n\n        nullif(btrim(p_corrective_actions), ''),\n\n        v_uid,\n        clock_timestamp()\n\n    )\n    RETURNING id INTO v_review_id;\n\n    RETURN v_review_id;\n\nEND;\n\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "record_enterprise_enquiry_rate_limit",
+    "args": "p_ip_hash text, p_window_minutes integer, p_max integer",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 752,
+    "sha256": "95d60e7c61fa23f4ffee0b1a6ad425b1fdd4da83c31b4c1963770608ec647936",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.record_enterprise_enquiry_rate_limit(p_ip_hash text, p_window_minutes integer, p_max integer)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_window_start timestamptz;\nv_count int;\nBEGIN\nIF p_ip_hash IS NULL OR length(p_ip_hash) = 0 THEN\nRETURN FALSE;\nEND IF;\n\nDELETE FROM enterprise_enquiry_rate_limits\nWHERE attempted_at < now() - interval '24 hours';\n\nSELECT count(*) INTO v_count\nFROM enterprise_enquiry_rate_limits\nWHERE ip_hash = p_ip_hash\nAND attempted_at >= now() - make_interval(mins => p_window_minutes);\n\nIF v_count >= p_max THEN\nRETURN FALSE;\nEND IF;\n\nINSERT INTO enterprise_enquiry_rate_limits (ip_hash) VALUES (p_ip_hash);\nRETURN TRUE;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "record_outcome_measurement_with_upload",
+    "args": "p_workspace_id uuid, p_version_id uuid, p_metric_id uuid, p_measured_at timestamp with time zone, p_storage_path text, p_original_name text, p_mime_type text, p_size_bytes bigint, p_sha256_hex text, p_actual_value numeric, p_actual_text text, p_milestone_completed boolean, p_measurement_notes text, p_source_reference text, p_evidence_description text",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": true,
+    "bytes": 4613,
+    "sha256": "84be967c8142ab8b0a340410b4a909fed90b496b1cb77e94c7fff5e11c6169a2",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": null,
+    "hold_reason": "additional_literal_review"
+  },
+  {
+    "name": "refresh_training_pair_outcomes",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1946,
+    "sha256": "52c0520390e19f800fe13d5b5496690c3de39bd1195ec1f0966393c447c22539",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.refresh_training_pair_outcomes()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_workspace_id uuid;\nv_succeeded    integer;\nv_failed       integer;\nv_reversed     integer;\nv_abandoned    integer;\nv_total        integer;\nv_success_rate numeric(5,2);\nv_existing     synthesis_training_pairs%ROWTYPE;\nv_quality      integer;\nBEGIN\n-- Determine workspace from either NEW or OLD\nv_workspace_id := COALESCE(NEW.workspace_id, OLD.workspace_id);\n\n-- Recount all done+outcome rows for this workspace\nSELECT\nCOUNT(*) FILTER (WHERE outcome = 'succeeded'),\nCOUNT(*) FILTER (WHERE outcome = 'failed'),\nCOUNT(*) FILTER (WHERE outcome = 'reversed'),\nCOUNT(*) FILTER (WHERE outcome = 'abandoned'),\nCOUNT(*)\nINTO v_succeeded, v_failed, v_reversed, v_abandoned, v_total\nFROM workspace_action_items\nWHERE workspace_id = v_workspace_id\nAND status = 'done'\nAND outcome IS NOT NULL\nAND outcome != 'pending';\n\nv_success_rate := CASE WHEN v_total > 0\nTHEN ROUND((v_succeeded::numeric / v_total) * 100, 2)\nELSE NULL END;\n\n-- Only update if the training pair row already exists (synthesis must run first)\nSELECT * INTO v_existing\nFROM synthesis_training_pairs\nWHERE workspace_id = v_workspace_id;\n\nIF NOT FOUND THEN\nRETURN COALESCE(NEW, OLD);\nEND IF;\n\n-- Recompute quality: base stays from synthesis, outcomes add up to 20 pts\nv_quality := LEAST(100,\nGREATEST(0, v_existing.quality_score - LEAST(20, COALESCE(v_existing.outcomes_recorded, 0) * 4))\n+ LEAST(20, v_total * 4)\n);\n\nUPDATE synthesis_training_pairs SET\noutcomes_recorded  = v_total,\noutcomes_succeeded = v_succeeded,\noutcomes_failed    = v_failed,\noutcomes_reversed  = v_reversed,\noutcomes_abandoned = v_abandoned,\nsuccess_rate       = v_success_rate,\nquality_score      = v_quality,\nlast_outcome_at    = now(),\nupdated_at         = now()\nWHERE workspace_id = v_workspace_id;\n\nRETURN COALESCE(NEW, OLD);\nEND;\n$function$\n",
+    "hold_reason": null
+  }
+]

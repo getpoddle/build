@@ -1,0 +1,699 @@
+[
+  {
+    "name": "notify_decision_approval_requested",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2303,
+    "sha256": "53f1b070cc8f1ef090fb5586381ea6ec2f8e11afac59ed2aab788df87bd989be",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.notify_decision_approval_requested()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\n  ws_name text;\n  ws_category text;\n  requester_name text;\n  approver record;\n  has_domain_owner boolean := false;\nBEGIN\n  SELECT name, decision_category INTO ws_name, ws_category FROM workspaces WHERE id = NEW.workspace_id;\n  SELECT full_name INTO requester_name FROM profiles WHERE id = NEW.requested_by;\n\n  -- If this workspace's category has a specific Decision Owner or Backup\n  -- assigned, notify only them (not the whole org admin list).\n  FOR approver IN\n    SELECT DISTINCT unnest(ARRAY[d.owner_user_id, d.backup_owner_user_id]) AS user_id\n    FROM domain_owners d\n    WHERE d.workspace_id = NEW.workspace_id\n      AND d.category_key = ws_category\n      AND (d.owner_user_id IS NOT NULL OR d.backup_owner_user_id IS NOT NULL)\n  LOOP\n    IF approver.user_id IS NOT NULL AND approver.user_id != NEW.requested_by THEN\n      has_domain_owner := true;\n      INSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id)\n      VALUES (\n        approver.user_id,\n        'decision_approval_requested',\n        'Approval needed',\n        COALESCE(requester_name, 'A team member') || ' wants to commit a decision in \"' || COALESCE(ws_name, 'a workspace') || '\"',\n        NEW.workspace_id,\n        'workspace',\n        NEW.requested_by\n      );\n    END IF;\n  END LOOP;\n\n  -- Fallback: no specific owner assigned for this category, so notify\n  -- every org owner/admin, same as before.\n  IF NOT has_domain_owner THEN\n    FOR approver IN\n      SELECT user_id FROM organization_members\n      WHERE organization_id = NEW.organization_id\n        AND role IN ('owner', 'admin')\n        AND user_id != NEW.requested_by\n    LOOP\n      INSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id)\n      VALUES (\n        approver.user_id,\n        'decision_approval_requested',\n        'Approval needed',\n        COALESCE(requester_name, 'A team member') || ' wants to commit a decision in \"' || COALESCE(ws_name, 'a workspace') || '\"',\n        NEW.workspace_id,\n        'workspace',\n        NEW.requested_by\n      );\n    END LOOP;\n  END IF;\n\n  RETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "notify_follow_email",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": true,
+    "bytes": 1070,
+    "sha256": "625284cf8d73cc10ee7bc634d85ac3ac3f1279cb1dd0e1d7c11266780489144f",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": null,
+    "hold_reason": "server_sensitive_or_unsupported"
+  },
+  {
+    "name": "notify_forecast_comment",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 733,
+    "sha256": "6de0324151df2708b6069687f68d886152ad086c2307d1afe5b2889fb780f3fa",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.notify_forecast_comment()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nforecast_creator_id uuid;\ncommenter_name text;\nBEGIN\nSELECT af.user_id INTO forecast_creator_id\nFROM assumption_forecasts af\nWHERE af.id = NEW.forecast_id;\n\nIF forecast_creator_id != NEW.user_id THEN\nSELECT full_name INTO commenter_name\nFROM profiles\nWHERE id = NEW.user_id;\n\nINSERT INTO notifications (\nuser_id,\ntype,\ntitle,\ncontent,\nrelated_id,\nrelated_type,\nactor_id\n)\nVALUES (\nforecast_creator_id,\n'comment',\n'New comment',\ncommenter_name || ' commented on your forecast',\nNEW.forecast_id,\n'forecast',\nNEW.user_id\n);\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "notify_forecasters_on_outcome",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1574,
+    "sha256": "daacc592ed49e7df74de4b9b3f70f0def8f1bcae001366cf7e2402b413d0a9cc",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.notify_forecasters_on_outcome()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_assumption_content text;\nv_pod_id             uuid;\nv_outcome_label      text;\nv_forecaster         record;\nBEGIN\n-- Only act on confirmed/refuted/still_open outcomes\nIF NEW.outcome NOT IN ('confirmed', 'refuted', 'still_open') THEN\nRETURN NEW;\nEND IF;\n\n-- Fetch assumption details\nSELECT content, pod_id\nINTO v_assumption_content, v_pod_id\nFROM pod_assumptions\nWHERE id = NEW.assumption_id;\n\nIF v_assumption_content IS NULL THEN\nRETURN NEW;\nEND IF;\n\n-- Human-readable outcome label\nv_outcome_label := CASE NEW.outcome\nWHEN 'confirmed'   THEN 'Confirmed'\nWHEN 'refuted'     THEN 'Refuted'\nWHEN 'still_open'  THEN 'Still Open'\nELSE NEW.outcome\nEND;\n\n-- Notify every forecaster (except the resolver)\nFOR v_forecaster IN\nSELECT DISTINCT user_id, probability\nFROM assumption_forecasts\nWHERE assumption_id = NEW.assumption_id\nAND user_id <> NEW.resolved_by\nLOOP\nINSERT INTO notifications (\nuser_id,\ntype,\ntitle,\ncontent,\nrelated_id,\nrelated_type,\nactor_id,\nis_read\n)\nVALUES (\nv_forecaster.user_id,\n'forecast_resolved',\n'Forecast resolved: ' || v_outcome_label,\n'An assumption you forecast (' || v_forecaster.probability::text || '%) has been ' ||\nlower(v_outcome_label) || ': \"' ||\nleft(v_assumption_content, 80) ||\nCASE WHEN length(v_assumption_content) > 80 THEN '...\"' ELSE '\"' END,\nNEW.assumption_id,\n'assumption',\nNEW.resolved_by,\nfalse\n)\nON CONFLICT DO NOTHING;\nEND LOOP;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "notify_insight_added",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": true,
+    "bytes": 1402,
+    "sha256": "6720d17e76a643bd535df61b57654746004846a46e7bb1f0bc876eccb05ac238",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": null,
+    "hold_reason": "server_sensitive_or_unsupported"
+  },
+  {
+    "name": "notify_insight_comment",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 810,
+    "sha256": "d151021748518b7fae646c41423cf16f1a9692b72001d593092146cbde4226f7",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.notify_insight_comment()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\npost_author_id uuid;\ncommenter_name text;\nBEGIN\n-- Get the post author\nSELECT i.author_id INTO post_author_id\nFROM insights i\nWHERE i.id = NEW.insight_id;\n\n-- Only notify if commenter is different from post author\nIF post_author_id IS NOT NULL AND post_author_id != NEW.author_id THEN\nSELECT full_name INTO commenter_name\nFROM profiles\nWHERE id = NEW.author_id;\n\nINSERT INTO notifications (\nuser_id,\ntype,\ntitle,\ncontent,\nrelated_id,\nrelated_type,\nactor_id\n)\nVALUES (\npost_author_id,\n'comment',\n'New comment',\ncommenter_name || ' commented on your post',\nNEW.insight_id,\n'insight',\nNEW.author_id\n);\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "notify_insight_reaction",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 828,
+    "sha256": "f8799321df052098011a0ecdbb71a24e07beddc3ef448505a9bf15d8541a0eab",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.notify_insight_reaction()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\ninsight_author_id uuid;\nreactor_name text;\nBEGIN\n-- Get insight author\nSELECT author_id INTO insight_author_id\nFROM insights\nWHERE id = NEW.insight_id;\n\n-- Don't notify if user reacted to their own insight\nIF insight_author_id = NEW.user_id THEN\nRETURN NEW;\nEND IF;\n\n-- Get reactor's name\nSELECT full_name INTO reactor_name\nFROM profiles\nWHERE id = NEW.user_id;\n\n-- Create notification\nINSERT INTO notifications (\nuser_id,\ntype,\ntitle,\ncontent,\nrelated_id,\nrelated_type,\nactor_id\n)\nVALUES (\ninsight_author_id,\n'reaction',\n'New reaction',\nreactor_name || ' reacted to your insight',\nNEW.insight_id,\n'insight',\nNEW.user_id\n);\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "notify_members_on_team_chat",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 958,
+    "sha256": "70aa45c51b164c1a6f4879f22d09e731b78ed234d4407f8598af669e52dafd5a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.notify_members_on_team_chat()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_member RECORD;\nv_sender_name text;\nv_workspace_name text;\nBEGIN\nSELECT COALESCE(p.full_name, split_part(au.email, '@', 1)) INTO v_sender_name\nFROM profiles p JOIN auth.users au ON au.id = p.id\nWHERE p.id = NEW.user_id;\n\nSELECT name INTO v_workspace_name FROM workspaces WHERE id = NEW.workspace_id;\n\nFOR v_member IN\nSELECT user_id FROM workspace_members\nWHERE workspace_id = NEW.workspace_id\nAND user_id != NEW.user_id\nLOOP\nINSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id, is_read)\nVALUES (\nv_member.user_id,\n'workspace_team_message',\n'New team message',\nv_sender_name || ' posted in ' || COALESCE(v_workspace_name, 'workspace') || ' team chat',\nNEW.workspace_id,\n'workspace_chat',\nNEW.user_id,\nfalse\n);\nEND LOOP;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "notify_mention_email",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": true,
+    "bytes": 1224,
+    "sha256": "8d70c4d9b9da5b58969e19d7b6bb5a4527363f44c31213ae6f0d4c653d0c6b56",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": null,
+    "hold_reason": "server_sensitive_or_unsupported"
+  },
+  {
+    "name": "notify_mentioned_members",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1069,
+    "sha256": "647b64295d1202d36913306a146bf12ea45e5790d66549a0bc03365c7ea8c559",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.notify_mentioned_members()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_mentioned_id uuid;\nv_sender_name text;\nv_workspace_name text;\nBEGIN\nIF NEW.mentioned_user_ids IS NULL OR array_length(NEW.mentioned_user_ids, 1) IS NULL THEN\nRETURN NEW;\nEND IF;\n\nSELECT COALESCE(p.full_name, split_part(au.email, '@', 1)) INTO v_sender_name\nFROM profiles p JOIN auth.users au ON au.id = p.id\nWHERE p.id = NEW.user_id;\n\nSELECT name INTO v_workspace_name FROM workspaces WHERE id = NEW.workspace_id;\n\nFOREACH v_mentioned_id IN ARRAY NEW.mentioned_user_ids LOOP\nIF v_mentioned_id = NEW.user_id THEN\nCONTINUE;\nEND IF;\n\nINSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id, is_read)\nVALUES (\nv_mentioned_id,\n'workspace_team_mention',\n'You were mentioned',\nv_sender_name || ' mentioned you in ' || COALESCE(v_workspace_name, 'workspace') || ' team chat',\nNEW.workspace_id,\n'workspace_chat',\nNEW.user_id,\nfalse\n);\nEND LOOP;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "notify_new_follower",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 509,
+    "sha256": "4a9f70a48c9abf81b5dec3f395010679f86c730e4ec89c5e185c374551dbcf0a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.notify_new_follower()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nfollower_name text;\nBEGIN\nSELECT COALESCE(full_name, 'Someone') INTO follower_name\nFROM profiles\nWHERE id = NEW.follower_id;\n\nINSERT INTO notifications (user_id, type, title, content, actor_id)\nVALUES (\nNEW.following_id,\n'follow',\n'New Follower',\nfollower_name || ' started following you',\nNEW.follower_id\n);\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "notify_organization_invite_accepted",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1023,
+    "sha256": "f516ebd8945d1efb66477f7b392f25fe96e569384146f742be611171f1dd2f45",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.notify_organization_invite_accepted()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\norg_name text;\naccepter_id uuid;\naccepter_name text;\nBEGIN\nIF OLD.accepted_at IS NULL AND NEW.accepted_at IS NOT NULL THEN\nSELECT name INTO org_name FROM organizations WHERE id = NEW.organization_id;\n\nSELECT om.user_id, p.full_name\nINTO accepter_id, accepter_name\nFROM organization_members om\nJOIN profiles p ON p.id = om.user_id\nWHERE om.organization_id = NEW.organization_id\nAND lower(p.email) = lower(NEW.invited_email)\nORDER BY om.created_at DESC\nLIMIT 1;\n\nINSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id)\nVALUES (\nNEW.invited_by,\n'organization_invite_accepted',\n'Invite accepted',\nCOALESCE(accepter_name, NEW.invited_email) || ' accepted your invitation to join ' || COALESCE(org_name, 'your organization'),\nNEW.organization_id,\n'organization',\naccepter_id\n);\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "notify_risk_comment",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 707,
+    "sha256": "f6c4d88a3934dd0d6752ec27867d21b2512e6d6e7d3e9070be5d0015c346dd14",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.notify_risk_comment()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nrisk_creator_id uuid;\ncommenter_name text;\nBEGIN\nSELECT ar.created_by INTO risk_creator_id\nFROM assumption_risks ar\nWHERE ar.id = NEW.risk_id;\n\nIF risk_creator_id != NEW.user_id THEN\nSELECT full_name INTO commenter_name\nFROM profiles\nWHERE id = NEW.user_id;\n\nINSERT INTO notifications (\nuser_id,\ntype,\ntitle,\ncontent,\nrelated_id,\nrelated_type,\nactor_id\n)\nVALUES (\nrisk_creator_id,\n'comment',\n'New comment',\ncommenter_name || ' commented on your risk assessment',\nNEW.risk_id,\n'risk',\nNEW.user_id\n);\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "notify_scenario_comment",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 739,
+    "sha256": "38873c87a00bfc26413b440aa693fd4525d0881895ab971e69b2776a508df7e4",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.notify_scenario_comment()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nscenario_creator_id uuid;\ncommenter_name text;\nBEGIN\nSELECT ass.created_by INTO scenario_creator_id\nFROM assumption_scenarios ass\nWHERE ass.id = NEW.scenario_id;\n\nIF scenario_creator_id != NEW.user_id THEN\nSELECT full_name INTO commenter_name\nFROM profiles\nWHERE id = NEW.user_id;\n\nINSERT INTO notifications (\nuser_id,\ntype,\ntitle,\ncontent,\nrelated_id,\nrelated_type,\nactor_id\n)\nVALUES (\nscenario_creator_id,\n'comment',\n'New comment',\ncommenter_name || ' commented on your scenario',\nNEW.scenario_id,\n'scenario',\nNEW.user_id\n);\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "pg_authid_delete_user",
+    "args": "p_user_id uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 230,
+    "sha256": "9b377586c523cbbccbc7aaefd4d81db0f76adfa9d3ae5ad0f606c54891c7ec16",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.pg_authid_delete_user(p_user_id uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'auth'\nAS $function$\nBEGIN\nDELETE FROM auth.users WHERE id = p_user_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "prevent_workspace_membership_identity_changes",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 490,
+    "sha256": "4aa5ae3e5af945229ea9dfc756f1b8ee511b03e515741c09414bfb8ed624726a",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.prevent_workspace_membership_identity_changes()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\n  IF\n    NEW.id IS DISTINCT FROM OLD.id\n    OR NEW.workspace_id IS DISTINCT FROM OLD.workspace_id\n    OR NEW.user_id IS DISTINCT FROM OLD.user_id\n    OR NEW.joined_at IS DISTINCT FROM OLD.joined_at\n  THEN\n    RAISE EXCEPTION\n      'Workspace membership identity fields cannot be changed';\n  END IF;\n\n  RETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "process_synthesis_queue",
+    "args": "",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": true,
+    "bytes": 1313,
+    "sha256": "6b5f7356aaea115d6d5822fe6423754e7c8809847d2096b195aed6e7ffd75f0a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": null,
+    "hold_reason": "server_sensitive_or_unsupported"
+  },
+  {
+    "name": "protect_decision_material_identity",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 581,
+    "sha256": "d63c71bb04f8ab1e6f98e88fcc8a4dc0f8ba47f00bbe728316905e1c8469b2b8",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.protect_decision_material_identity()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\n\nBEGIN\n\n    IF NEW.workspace_id IS DISTINCT FROM OLD.workspace_id THEN\n\n        RAISE EXCEPTION\n            'Material records cannot be transferred between decision workspaces'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n    IF NEW.id IS DISTINCT FROM OLD.id THEN\n\n        RAISE EXCEPTION\n            'Material record identity cannot be changed'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n    RETURN NEW;\n\nEND;\n\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "protect_subscription_fields_profiles",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 476,
+    "sha256": "c64cdd6d618ccd62b3d1fe47692b0ce66be2b16ac56f71a89801ce46b573bc8b",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.protect_subscription_fields_profiles()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\njwt_role text;\nBEGIN\nBEGIN\njwt_role := (current_setting('request.jwt.claims', true)::json) ->> 'role';\nEXCEPTION WHEN OTHERS THEN\njwt_role := NULL;\nEND;\n\nIF jwt_role IS NOT NULL AND jwt_role <> 'service_role' THEN\nNEW.subscription_tier := OLD.subscription_tier;\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "protect_subscription_fields_workspaces",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 732,
+    "sha256": "857f41fc28a3232913a01063edffdfd2012e7f2b8d305233dc7f28167e84c7f8",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.protect_subscription_fields_workspaces()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\njwt_role text;\nBEGIN\nBEGIN\njwt_role := (current_setting('request.jwt.claims', true)::json) ->> 'role';\nEXCEPTION WHEN OTHERS THEN\njwt_role := NULL;\nEND;\n\nIF jwt_role IS NOT NULL AND jwt_role <> 'service_role' THEN\nNEW.plan                   := OLD.plan;\nNEW.subscription_status    := OLD.subscription_status;\nNEW.seats                  := OLD.seats;\nNEW.stripe_customer_id     := OLD.stripe_customer_id;\nNEW.stripe_subscription_id := OLD.stripe_subscription_id;\nNEW.current_period_end     := OLD.current_period_end;\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "provision_enterprise_licence",
+    "args": "p_account_id uuid, p_licence_type text, p_contract_id uuid, p_organization_id uuid, p_authorized_users integer, p_max_workspaces integer, p_max_departments integer, p_ai_session_limit integer, p_governance_capabilities jsonb, p_support_level text, p_access_start date, p_access_end date, p_notes text",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2172,
+    "sha256": "f57da19131b9dba0da263b998c6939549508c86bf88a3abe02c3b603349f6697",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.provision_enterprise_licence(p_account_id uuid, p_licence_type text, p_contract_id uuid DEFAULT NULL::uuid, p_organization_id uuid DEFAULT NULL::uuid, p_authorized_users integer DEFAULT NULL::integer, p_max_workspaces integer DEFAULT NULL::integer, p_max_departments integer DEFAULT NULL::integer, p_ai_session_limit integer DEFAULT NULL::integer, p_governance_capabilities jsonb DEFAULT '{}'::jsonb, p_support_level text DEFAULT 'standard'::text, p_access_start date DEFAULT NULL::date, p_access_end date DEFAULT NULL::date, p_notes text DEFAULT NULL::text)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_licence_id uuid;\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM admins WHERE admins.id = auth.uid()) THEN\nRAISE EXCEPTION 'Not authorized';\nEND IF;\n\nIF p_licence_type NOT IN ('paid_pilot','full','expansion','demonstration') THEN\nRAISE EXCEPTION 'Invalid licence type';\nEND IF;\nIF p_support_level NOT IN ('standard','priority','premium','dedicated') THEN\nRAISE EXCEPTION 'Invalid support level';\nEND IF;\nIF NOT EXISTS (SELECT 1 FROM enterprise_accounts WHERE id = p_account_id) THEN\nRAISE EXCEPTION 'Account not found';\nEND IF;\n\nINSERT INTO enterprise_licences (\ncontract_id, account_id, organization_id, licence_type,\nauthorized_users, max_workspaces, max_departments, ai_session_limit,\ngovernance_capabilities, support_level, access_start, access_end, notes\n) VALUES (\np_contract_id, p_account_id, p_organization_id, p_licence_type,\np_authorized_users, p_max_workspaces, p_max_departments, p_ai_session_limit,\np_governance_capabilities, p_support_level, p_access_start, p_access_end, p_notes\n) RETURNING id INTO v_licence_id;\n\n-- Licence starts in 'pending_activation': activation is a separate,\n-- explicit, audited action. Nothing is activated merely by provisioning.\n\nINSERT INTO enterprise_commercial_audit (entity_type, entity_id, account_id, admin_id, action, details)\nVALUES ('licence_action', v_licence_id, p_account_id, auth.uid(), 'licence_provisioned',\njsonb_build_object('licence_type', p_licence_type, 'status', 'pending_activation'));\n\nRETURN v_licence_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "provision_enterprise_organization",
+    "args": "p_name text, p_account_id uuid, p_admin_email text, p_admin_role text",
+    "result": "TABLE(po_id uuid, po_name text, po_slug text, po_invite_token uuid)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2690,
+    "sha256": "6e960e6f624c430371dbcb72a3d679ae28cb7023600d764bf4b141b7813df079",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.provision_enterprise_organization(p_name text, p_account_id uuid DEFAULT NULL::uuid, p_admin_email text DEFAULT NULL::text, p_admin_role text DEFAULT 'admin'::text)\n RETURNS TABLE(po_id uuid, po_name text, po_slug text, po_invite_token uuid)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_org_id uuid;\nv_base_slug text;\nv_slug text;\nv_suffix text;\nv_attempt int := 0;\nv_email_lower text;\nv_token uuid;\nBEGIN\nIF v_uid IS NULL THEN\nRAISE EXCEPTION 'Not signed in';\nEND IF;\n\n-- Platform admins only.\nIF NOT EXISTS (SELECT 1 FROM admins WHERE admins.id = v_uid) THEN\nRAISE EXCEPTION 'Not authorized: platform administrator access required';\nEND IF;\n\nIF p_name IS NULL OR trim(p_name) = '' THEN\nRAISE EXCEPTION 'Organization name cannot be empty';\nEND IF;\n\nIF p_admin_role NOT IN ('member', 'admin') THEN\nRAISE EXCEPTION 'Invalid invite role';\nEND IF;\n\nIF p_admin_email IS NOT NULL AND trim(p_admin_email) <> '' THEN\nIF p_admin_email !~* '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$' THEN\nRAISE EXCEPTION 'A valid email address is required';\nEND IF;\nv_email_lower := lower(trim(p_admin_email));\nEND IF;\n\n-- Unique slug generation (same scheme as create_organization).\nv_base_slug := lower(regexp_replace(trim(p_name), '[^a-zA-Z0-9]+', '-', 'g'));\nv_base_slug := trim(both '-' from v_base_slug);\nIF v_base_slug = '' THEN\nv_base_slug := 'org';\nEND IF;\n\nv_slug := v_base_slug;\n\nLOOP\nEXIT WHEN NOT EXISTS (SELECT 1 FROM organizations o WHERE o.slug = v_slug);\nv_attempt := v_attempt + 1;\nIF v_attempt > 10 THEN\nRAISE EXCEPTION 'Could not generate a unique organization slug, please try a different name';\nEND IF;\nv_suffix := substr(md5(random()::text), 1, 5);\nv_slug := v_base_slug || '-' || v_suffix;\nEND LOOP;\n\n-- No organization_members row is created for the platform admin.\nINSERT INTO organizations (name, slug, owner_id)\nVALUES (trim(p_name), v_slug, v_uid)\nRETURNING organizations.id INTO v_org_id;\n\n-- Link the approved enterprise account to this organization, if given.\nIF p_account_id IS NOT NULL THEN\nUPDATE enterprise_accounts\nSET organization_id = v_org_id,\nupdated_at = now()\nWHERE id = p_account_id;\nEND IF;\n\n-- Optionally create the first email-bound invitation for the org owner/admin.\nIF v_email_lower IS NOT NULL THEN\nINSERT INTO organization_invites (organization_id, invited_email, token, invited_by, role, expires_at)\nVALUES (v_org_id, v_email_lower, gen_random_uuid(), v_uid, p_admin_role, now() + interval '7 days')\nRETURNING organization_invites.token INTO v_token;\nEND IF;\n\nRETURN QUERY\nSELECT o.id, o.name, o.slug, v_token\nFROM organizations AS o\nWHERE o.id = v_org_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "provision_org_member_invite",
+    "args": "p_organization_id uuid, p_email text, p_role text",
+    "result": "TABLE(ou_id uuid, ou_token uuid, ou_email text, ou_expires_at timestamp with time zone)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 3721,
+    "sha256": "4ba6580175c8925b59e6ef5884e70e7eb0fdc8f09829530a883ec56b6f018676",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.provision_org_member_invite(p_organization_id uuid, p_email text, p_role text DEFAULT 'member'::text)\n RETURNS TABLE(ou_id uuid, ou_token uuid, ou_email text, ou_expires_at timestamp with time zone)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_role text;\nv_invite_id uuid;\nv_token uuid;\nv_email_lower text;\nv_is_platform_admin boolean;\nv_ent jsonb;\nv_seat_max integer;\nv_seat_used integer;\nBEGIN\nIF v_uid IS NULL THEN\nRAISE EXCEPTION 'Not signed in';\nEND IF;\n\nIF p_role IS NULL OR p_role NOT IN ('member', 'admin') THEN\nRAISE EXCEPTION 'Invalid role';\nEND IF;\n\nIF p_email IS NULL OR length(trim(p_email)) > 254 OR trim(p_email) !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' THEN\nRAISE EXCEPTION 'A valid email address is required';\nEND IF;\n\nv_email_lower := lower(trim(p_email));\n\nSELECT EXISTS (SELECT 1 FROM admins WHERE admins.id = v_uid) INTO v_is_platform_admin;\n\n-- Caller must be a platform admin or an active owner/admin of this organization.\nIF v_is_platform_admin THEN\nv_role := 'admin';\nELSE\nSELECT m.role INTO v_role\nFROM organization_members AS m\nWHERE m.organization_id = p_organization_id\nAND m.user_id = v_uid\nAND m.role IN ('owner', 'admin')\nLIMIT 1;\n\nIF v_role IS NULL THEN\nRAISE EXCEPTION 'Only organization owners and admins can invite members';\nEND IF;\nIF p_role = 'admin' AND v_role <> 'owner' THEN RAISE EXCEPTION 'Only organization owners can invite admins'; END IF;\nEND IF;\n\n-- Existing members cannot be re-invited.\nIF EXISTS (\nSELECT 1\nFROM organization_members AS m\nJOIN profiles AS pr ON pr.id = m.user_id\nWHERE m.organization_id = p_organization_id\nAND lower(pr.email) = v_email_lower\n) THEN\nRAISE EXCEPTION 'This person is already a member of the organization';\nEND IF;\n\n-- Enterprise seat limit: members + pending invitations must stay within\n-- the licensed capacity. Skipped for organizations without a licence.\nPERFORM pg_advisory_xact_lock(hashtext('ent_seat_' || p_organization_id::text));\nv_ent := public._enterprise_entitlement_core(p_organization_id);\nIF (v_ent ->> 'in_grace')::boolean THEN\nRAISE EXCEPTION 'New member invitations are paused during the licence grace period. Contact Enterprise Sales to renew.';\nEND IF;\nv_seat_max := (v_ent ->> 'authorized_users')::integer;\nIF v_seat_max IS NOT NULL THEN\nPERFORM pg_advisory_xact_lock(hashtext('ent_seat_' || p_organization_id::text));\nSELECT count(*) INTO v_seat_used\nFROM (\nSELECT 1 FROM organization_members m WHERE m.organization_id = p_organization_id\nUNION ALL\nSELECT 1 FROM organization_invites oi\nWHERE oi.organization_id = p_organization_id AND oi.accepted_at IS NULL AND oi.expires_at > now() AND oi.delivery_status IS DISTINCT FROM 'cancelled' AND lower(oi.invited_email) <> v_email_lower\n) seats;\nIF v_seat_used >= v_seat_max THEN\nRAISE EXCEPTION 'The organization has reached its licensed capacity of % users. Contact Enterprise Sales to add seats.', v_seat_max;\nEND IF;\nEND IF;\n\n-- Single live invite per email per organization: expire prior pending ones.\nUPDATE organization_invites AS oi\nSET expires_at = now()\nWHERE oi.organization_id = p_organization_id\nAND lower(oi.invited_email) = v_email_lower\nAND oi.accepted_at IS NULL\nAND oi.expires_at > now();\n\nINSERT INTO organization_invites (organization_id, invited_email, token, invited_by, role, expires_at)\nVALUES (p_organization_id, v_email_lower, gen_random_uuid(), v_uid, p_role, now() + interval '7 days')\nRETURNING organization_invites.id, organization_invites.token INTO v_invite_id, v_token;\n\nRETURN QUERY\nSELECT inv.id, inv.token, inv.invited_email, inv.expires_at\nFROM organization_invites AS inv WHERE inv.id = v_invite_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  }
+]
