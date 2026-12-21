@@ -38,3 +38,8 @@ existing tenant-bound RPC; API-only customers do not require a Poddle login.
 
 No live customer grants, credentials, invitations, or database changes were made
 during the audit. Live delivery and acceptance are not yet verified.
+
+Automated local handler tests exercise platform readiness, invitation token hashing,
+provider success/failure, existing member and API-only contact selection,
+non-admin rejection, and no active entitlement rejection. They use synthetic
+addresses and an in-memory provider, not a live email send.

@@ -8,6 +8,7 @@ on:
       - 'src/tests/EnterpriseApiOnboarding.test.tsx'
       - 'src/pages/EnterpriseDeveloper.tsx'
       - 'supabase/functions/platform-invitations/**'
+      - 'tests/invitation-email.test.mjs'
       - 'src/tests/AgentWorkforce.test.tsx'
       - 'src/tests/AgentActionReviews.test.tsx'
       - 'src/components/AgentActionReviews.tsx'
@@ -33,6 +34,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - run: node --test tests/invitation-email.test.mjs
       - run: npm run typecheck
       - run: npx vitest run src/tests/EnterpriseApi.test.tsx src/tests/AgentWorkforce.test.tsx src/tests/AgentActionReviews.test.tsx src/tests/ApiDecisionHandoff.test.tsx src/tests/EnterpriseApiOnboarding.test.tsx
       - uses: denoland/setup-deno@v2
