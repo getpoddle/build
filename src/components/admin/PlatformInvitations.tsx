@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
 interface Invitation {
@@ -15,6 +15,8 @@ export default function PlatformInvitations() {
  const [rows,setRows]=useState<Invitation[]>([]);
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState('');
+ const [sendReady,setSendReady]=useState(false);
+ const [checked,setChecked]=useState(false);
  async function request(action:string,id?:string) {
   setBusy(true); setMessage('');
   try {
@@ -23,6 +25,7 @@ export default function PlatformInvitations() {
    if(action==='list') {
     if(!Array.isArray(data?.invitations)) throw new Error('Invalid response');
     setRows(data.invitations);
+    setSendReady(data.send_ready===true);setChecked(true);
    } else if(action==='send'||action==='resend') {
     if(data?.success!==true||data?.delivery_status!=='submitted') throw new Error('Submission not confirmed');
     if(action==='send') setEmail('');
@@ -34,9 +37,10 @@ export default function PlatformInvitations() {
     setRows(old=>old.map(row=>row.id===id?{...row,revoked_at:new Date().toISOString()}:row));
     setMessage('Invitation revoked. Refresh to confirm current status.');
    }
-  } catch {setMessage('Invitation service unavailable or request failed. Please refresh and retry.');}
+  } catch {if(action==='list'){setSendReady(false);setChecked(true);}setMessage('Invitation request not confirmed. Check the email service and refresh before retrying.');}
   finally {setBusy(false);}
  }
+ useEffect(()=>{void request('list');},[]);
  return <section className="border border-slate-200 rounded-xl p-4 mb-5 space-y-3">
   <h4 className="font-bold text-slate-900">Invite someone to Poddle</h4>
   <p className="text-sm text-slate-600">Recipients register with their invited email and create their own company. No existing organization is required.</p>
@@ -49,13 +53,13 @@ export default function PlatformInvitations() {
    </select>
   </label>
   <label className="block text-sm"><input type="checkbox" checked={warRoom} onChange={e=>setWarRoom(e.target.checked)}/> War Room and Synthesis</label>
-  {Object.entries(limits).map(([key,value])=><label key={key} className="block text-sm font-medium">{key.replace(/_/g,' ')}<input type="number" min={1} value={value} onChange={e=>setLimits(old=>({...old,[key]:Number(e.target.value)}))} className="block w-full border rounded p-2"/></label>)}
-  <button type="button" disabled={busy||!email.trim()||import.meta.env.VITE_PLATFORM_INVITATIONS_ENABLED!=='true'} onClick={()=>void request('send')} className="rounded bg-blue-700 text-white px-4 py-2 disabled:opacity-50">Send invitation email</button>
-  <p className="text-xs text-slate-500">Sending requires the platform invitation release to be enabled. Provider submission does not confirm delivery.</p>
+  <details><summary className="cursor-pointer text-sm font-medium">Access limits</summary>{Object.entries(limits).map(([key,value])=><label key={key} className="block text-sm font-medium">{key.replace(/_/g,' ')}<input type="number" min={1} value={value} onChange={e=>setLimits(old=>({...old,[key]:Number(e.target.value)}))} className="block w-full border rounded p-2"/></label>)}</details>
+  <button type="button" disabled={busy||!email.trim()||!sendReady} onClick={()=>void request('send')} className="rounded bg-blue-700 text-white px-4 py-2 disabled:opacity-50">Send invitation email</button>
+  <p className="text-xs text-slate-500">{!checked?'Checking email availability…':sendReady?'Email service configured. Delivery is confirmed separately.':'Invitation sending is not enabled on the server. Contact support.'}</p>
   <button type="button" disabled={busy} onClick={()=>void request('list')} className="text-sm text-blue-700">Refresh platform invitations</button>
   {message && <p role="status" className="text-sm">{message}</p>}
   <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th>Recipient</th><th>Access</th><th>Status</th><th>Email</th><th>Expires</th><th>Actions</th></tr></thead><tbody>
-   {rows.map(row=><tr key={row.id} className="border-t"><td>{row.invited_email}</td><td>{row.access_type}</td><td>{row.accepted_at?'Accepted':row.revoked_at?'Revoked':Date.parse(row.expires_at)<=Date.now()?'Expired':'Pending'}</td><td>{row.delivery_status==='submitted'?'Submitted to provider':row.delivery_status}</td><td>{new Date(row.expires_at).toLocaleString()}</td><td>{!row.accepted_at&&!row.revoked_at&&Date.parse(row.expires_at)>Date.now()&&<button type="button" disabled={busy||import.meta.env.VITE_PLATFORM_INVITATIONS_ENABLED!=='true'} onClick={()=>{if(window.confirm('Resend invitation? The previous link will stop working.')) void request('resend',row.id);}} className="text-blue-700 mr-3">Resend</button>}{!row.accepted_at&&!row.revoked_at&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm('Revoke this invitation?')) void request('revoke',row.id);}} className="text-red-700">Revoke</button>}</td></tr>)}
+   {rows.map(row=><tr key={row.id} className="border-t"><td>{row.invited_email}</td><td>{row.access_type}</td><td>{row.accepted_at?'Accepted':row.revoked_at?'Revoked':Date.parse(row.expires_at)<=Date.now()?'Expired':'Pending'}</td><td>{row.delivery_status==='submitted'?'Submitted to provider':row.delivery_status}</td><td>{new Date(row.expires_at).toLocaleString()}</td><td>{!row.accepted_at&&!row.revoked_at&&Date.parse(row.expires_at)>Date.now()&&<button type="button" disabled={busy||!sendReady} onClick={()=>{if(window.confirm('Resend invitation? The previous link will stop working.')) void request('resend',row.id);}} className="text-blue-700 mr-3">Resend</button>}{!row.accepted_at&&!row.revoked_at&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm('Revoke this invitation?')) void request('revoke',row.id);}} className="text-red-700">Revoke</button>}</td></tr>)}
   </tbody></table></div>
  </section>;
 }

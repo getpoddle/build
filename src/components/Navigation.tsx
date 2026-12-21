@@ -128,7 +128,7 @@ export default function Navigation({ currentPage, onNavigate, collapsed = false,
       return (data?.length ?? 0) > 0;
     },
   });
-  const navItemsAuth = [...NAV_ITEMS_AUTH, { id: 'decision-ledger', label: 'Decision Ledger', icon: List }, ...(governanceAccess.data === true && !governanceAccess.isError ? [{ id: 'governance', label: 'Governance Dashboard', icon: BarChart3 }] : []), { id: 'decision-map', label: 'Decision Map', icon: Map }, { id: 'decision-trail', label: 'Decision Trail', icon: BookOpen }, { id: 'my-approvals', label: 'My Approvals', icon: ClipboardCheck }, { id: 'organization', label: 'Organization', icon: Building2 }];
+  const navItemsAuth = [...NAV_ITEMS_AUTH, { id: 'decision-ledger', label: 'Decision Ledger', icon: List }, ...(governanceAccess.data === true && !governanceAccess.isError ? [{ id: 'governance', label: 'Governance Dashboard', icon: BarChart3 }] : []), { id: 'decision-map', label: 'Decision Map', icon: Map }, { id: 'decision-trail', label: 'Decision Trail', icon: BookOpen }, { id: 'my-approvals', label: 'My Approvals', icon: ClipboardCheck }, { id: 'organization', label: 'Organization', icon: Building2 }, { id: 'enterprise-api', label: 'Enterprise API', icon: Settings }];
   const navItems = user
     ? (hideDashboard ? navItemsAuth.filter(i => i.id !== 'overview') : navItemsAuth)
     : NAV_ITEMS_GUEST;

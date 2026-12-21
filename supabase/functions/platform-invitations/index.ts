@@ -1,8 +1,14 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-const headers = {"Access-Control-Allow-Origin":"https://poddleme.com","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
-const reply = (status:number, body:unknown) => new Response(JSON.stringify(body),{status,headers});
+const baseHeaders = {"Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
+const validId=(x:unknown):x is string=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+const validEmail=(x:unknown):x is string=>typeof x==="string"&&x.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x);
 Deno.serve(async req => {
+ const origin=req.headers.get("origin");
+ const allowed=["https://poddleme.com","https://www.poddleme.com"];
+ const headers={...baseHeaders,"Cache-Control":"no-store","Vary":"Origin",...(origin&&allowed.includes(origin)?{"Access-Control-Allow-Origin":origin}:{})};
+ const reply=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers});
+ if(origin&&!allowed.includes(origin))return reply(403,{error:"Forbidden"});
  if(req.method==="OPTIONS") return new Response(null,{headers});
  if(req.method!=="POST") return reply(405,{error:"Method not allowed"});
  try {
@@ -18,7 +24,46 @@ Deno.serve(async req => {
  const body=await req.json();
  if(body.action==="list"){
  const {data,error}=await service.from("platform_invitations").select("id,invited_email,access_type,created_at,expires_at,revoked_at,accepted_at,organization_id,delivery_status").order("created_at",{ascending:false}).limit(200);
- return error?reply(503,{error:"Invitations unavailable"}):reply(200,{invitations:data});
+ return error?reply(503,{error:"Invitations unavailable"}):reply(200,{invitations:data,send_ready:Deno.env.get("PLATFORM_INVITATIONS_ENABLED")==="true"&&!!Deno.env.get("RESEND_API_KEY"),email_ready:!!Deno.env.get("RESEND_API_KEY")});
+ }
+ if(body.action==="api_invite"){
+ const key=Deno.env.get("RESEND_API_KEY");
+ if(!key)return reply(503,{error:"Email service unavailable"});
+ if(!validId(body.account_id)||!validId(body.request_id)||(body.user_id!==undefined&&!validId(body.user_id)))return reply(400,{error:"Invalid customer or recipient"});
+ const accountId=body.account_id;
+ const {data:customer,error:accountError}=await service.from("enterprise_accounts").select("id,status,organization_id,technical_contact_email,primary_contact_email").eq("id",accountId).eq("status","active").maybeSingle();
+ if(accountError||!customer)return reply(409,{error:"Customer access is not active"});
+ const today=new Date().toISOString().slice(0,10), now=new Date().toISOString();
+ const [contracts,licences,entitlements,products]=await Promise.all([
+  service.from("enterprise_contracts").select("id").eq("account_id",accountId).eq("status","active").lte("start_date",today).gte("end_date",today),
+  service.from("enterprise_licences").select("contract_id,organization_id").eq("account_id",accountId).eq("status","active").lte("access_start",today).gte("access_end",today),
+  service.from("enterprise_api_entitlements").select("contract_id,product_code").eq("account_id",accountId).eq("enabled",true).lte("valid_from",now).gt("valid_until",now),
+  service.from("enterprise_api_products").select("code").eq("enabled",true).eq("runtime_ready",true)
+ ]);
+ if(contracts.error||licences.error||entitlements.error||products.error)return reply(503,{error:"Unable to check customer access"});
+ const contractIds=new Set(contracts.data.map(x=>x.id));
+ const licenceIds=new Set(licences.data.filter(x=>x.organization_id&&x.organization_id===customer.organization_id).map(x=>x.contract_id));
+ const publicCodes=new Set(["decision_ledger","decision_trail","decision_map","decision_replay","decision_ownership","delegation_of_authority","decision_assurance","decision_exposure","evidence_identification","evidence_verification","outcome_intelligence","pattern_intelligence","governance_report","war_room","quick_analysis"]);
+ const ready=new Set(products.data.map(x=>x.code));
+ if(!entitlements.data.some(x=>contractIds.has(x.contract_id)&&licenceIds.has(x.contract_id)&&publicCodes.has(x.product_code)&&ready.has(x.product_code)))return reply(409,{error:"Customer has no active API features"});
+ let recipient=customer.technical_contact_email||customer.primary_contact_email;
+ if(body.user_id!==undefined){
+  const [members,candidates]=await Promise.all([client.rpc("enterprise_api_admin_developers",{p_account:accountId}),client.rpc("enterprise_api_admin_developer_candidates",{p_account:accountId})]);
+  if(members.error||candidates.error||!Array.isArray(members.data)||!Array.isArray(candidates.data))return reply(503,{error:"Unable to check developer access"});
+  if(!members.data.some((x:{user_id:string})=>x.user_id===body.user_id))return reply(409,{error:"Grant developer access first"});
+  recipient=candidates.data.find((x:{user_id:string})=>x.user_id===body.user_id)?.email;
+ }
+ if(!validEmail(recipient))return reply(409,{error:"No valid recipient configured"});
+ const href=body.user_id?"https://poddleme.com/#enterprise-api":"https://api.poddleme.com/developers/";
+ const idempotency="enterprise-api-invite/"+accountId+"/"+(body.user_id||"contact")+"/"+body.request_id;
+ let submitted=false;
+ try{
+  const res=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":idempotency},body:JSON.stringify({from:"Poddle <hello@poddleme.com>",to:[recipient],subject:"Get started with the Poddle Enterprise API",html:'<h1>Welcome to the Poddle Enterprise API</h1><p>Your organization has access to Enterprise API features. Open the guide to get started. Your administrator will provide your API key securely; it is never sent by email.</p><p><a href="'+href+'">Open Enterprise API</a></p>'})});
+  submitted=res.ok;
+ }catch{/* report provider failure without logging credentials */}
+ const {error:auditError}=await service.from("enterprise_api_audit_logs").insert({account_id:accountId,actor_id:user.id,action:submitted?"api_invitation_submitted":"api_invitation_failed"});
+ if(auditError)return reply(503,{error:"Email submission status could not be recorded"});
+ return submitted?reply(200,{success:true,delivery_status:"submitted"}):reply(502,{error:"Email submission failed"});
  }
  if(body.action==="revoke"){
  if(typeof body.id!=="string"||!/^[0-9a-f-]{36}$/i.test(body.id)) return reply(400,{error:"Invalid invitation"});
