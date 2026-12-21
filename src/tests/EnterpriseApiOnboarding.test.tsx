@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import EnterpriseDeveloper from '../pages/EnterpriseDeveloper';
@@ -14,7 +15,13 @@ describe('enterprise onboarding',()=>{
   expect(resolveNavTarget('enterprise-api',null).page).toBe('enterprise-api');
   render(<EnterpriseDeveloper embedded/>);
   expect(await screen.findByText('Your API access is not activated')).toBeTruthy();
-  expect(screen.getByText('Request access')).toBeTruthy();
+  expect(screen.getByRole('link',{name:'Request access'}).getAttribute('href')).toBe('mailto:support@poddleme.com?subject=Enterprise%20API%20access');
+ });
+ it('routes the public API access request to support',()=>{
+  const page=document.createElement('template');
+  page.innerHTML=readFileSync('public/developers/index.html','utf8');
+  const link=Array.from(page.content.querySelectorAll('a')).find(a=>a.textContent?.trim()==='Request API access');
+  expect(link?.getAttribute('href')).toBe('mailto:support@poddleme.com?subject=Enterprise%20API%20access');
  });
  it('shows configured access only with eligible features and keys',async()=>{
   mock.rpc.mockImplementation(async (name:string)=>name==='enterprise_api_developer_keys'?{data:[{id:'key1',account_id:'a',available:true,revoked_at:null,expires_at:'2099-01-01',products:['decision_ledger']}],error:null}:{data:[{account_id:'a',company:'Test',products:[{code:'decision_ledger',name:'Decision Ledger',available:true,consumed:1,monthly_limit:100}]}],error:null});
