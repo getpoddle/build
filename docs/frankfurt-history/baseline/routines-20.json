@@ -1,0 +1,492 @@
+[
+  {
+    "name": "register_decision_evidence_file",
+    "args": "p_workspace_id uuid, p_storage_path text, p_original_name text, p_mime_type text, p_size_bytes bigint, p_sha256_hex text, p_source_reference text",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1649,
+    "sha256": "db284c5304dc32b35493fc132d090f6713927c8a834408988bca34923c3b15c1",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.register_decision_evidence_file(p_workspace_id uuid, p_storage_path text, p_original_name text, p_mime_type text, p_size_bytes bigint, p_sha256_hex text, p_source_reference text DEFAULT NULL::text)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE v_id uuid; v_obj storage.objects%ROWTYPE;\nBEGIN\n IF auth.uid() IS NULL OR NOT public.is_workspace_member(p_workspace_id, auth.uid()) THEN\n  RAISE EXCEPTION 'Not authorized for workspace';\n END IF;\n IF p_storage_path !~ ('^' || p_workspace_id::text || '/' || auth.uid()::text ||\n                       '/[0-9a-f-]{36}\\.[a-z0-9]+$') THEN\n  RAISE EXCEPTION 'Invalid evidence path';\n END IF;\n SELECT * INTO v_obj FROM storage.objects\n WHERE bucket_id='decision-evidence' AND name=p_storage_path;\n IF NOT FOUND THEN RAISE EXCEPTION 'Upload not found'; END IF;\n IF length(trim(coalesce(p_original_name,'')))=0 OR p_size_bytes <= 0\n    OR p_size_bytes > 10485760 OR p_sha256_hex !~ '^[0-9a-f]{64}$' THEN\n  RAISE EXCEPTION 'Invalid file metadata';\n END IF;\n IF p_mime_type NOT IN ('application/pdf','text/csv','application/vnd.ms-excel',\n 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',\n 'image/png','image/jpeg') THEN RAISE EXCEPTION 'Unsupported file type'; END IF;\n INSERT INTO public.decision_evidence_files\n (workspace_id,storage_path,original_name,mime_type,size_bytes,sha256_hex,source_reference,uploaded_by)\n VALUES (p_workspace_id,p_storage_path,p_original_name,p_mime_type,p_size_bytes,\n         p_sha256_hex,p_source_reference,auth.uid()) RETURNING id INTO v_id;\n RETURN v_id;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "register_external_evidence",
+    "args": "p_workspace_id uuid, p_statement text, p_source_kind text, p_source_name text, p_source_reference text",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2869,
+    "sha256": "db91036ee4019829a18ddf495f305ce0da2cc7f861eb04ff39cdc962d8a17149",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.register_external_evidence(p_workspace_id uuid, p_statement text, p_source_kind text, p_source_name text, p_source_reference text)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\n v_actor uuid := auth.uid();\n v_id uuid := gen_random_uuid();\n v_code text := 'EXT-' || replace(v_id::text, '-', '');\n v_status text;\nBEGIN\n IF v_actor IS NULL OR coalesce(public.get_workspace_role(p_workspace_id,v_actor),'') NOT IN ('owner','admin') THEN\n   RAISE EXCEPTION 'Not authorized to register evidence' USING ERRCODE='42501';\n END IF;\n IF p_statement IS NULL OR char_length(btrim(p_statement)) NOT BETWEEN 1 AND 10000\n OR p_source_kind IS NULL OR p_source_kind NOT IN ('external_ai','human','research','business_data','other')\n OR char_length(coalesce(p_source_name,'')) > 200 OR char_length(coalesce(p_source_reference,'')) > 2000 THEN\n   RAISE EXCEPTION 'Invalid evidence input' USING ERRCODE='22023';\n END IF;\n \n\n    PERFORM 1\n    FROM public.workspaces\n    WHERE id = p_workspace_id\n    FOR UPDATE;\n\n    IF NOT FOUND THEN\n        RAISE EXCEPTION 'Workspace not found'\n            USING ERRCODE = '42501';\n    END IF;\n\n    IF coalesce(\n        public.get_workspace_role(\n            p_workspace_id, v_actor\n        ), ''\n    ) NOT IN ('owner', 'admin') THEN\n\n        RAISE EXCEPTION\n            'Not authorized to register evidence'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n    INSERT INTO public.decision_lifecycles(workspace_id)\n\n VALUES(p_workspace_id) ON CONFLICT(workspace_id) DO NOTHING;\n SELECT status INTO v_status FROM public.decision_lifecycles WHERE workspace_id=p_workspace_id FOR UPDATE;\n IF v_status IS DISTINCT FROM 'draft' THEN RAISE EXCEPTION 'Reopen the decision as a draft before registering evidence'; END IF;\n INSERT INTO public.decision_claims(id,workspace_id,claim_code,agent_role,agent_name,statement,claim_type,evidence_refs,assumptions,confidence,validity_period_days,evidence_classification,verification_status,source_name,source_reference,supporting_notes)\n VALUES(v_id,p_workspace_id,v_code,'external','External submission',btrim(p_statement),'opinion','[]','[]',0,30,'unverified_claim','not_verified',nullif(btrim(p_source_name),''),nullif(btrim(p_source_reference),''),'Self-reported source category: ' || p_source_kind || '. Confidence not assessed.');\n INSERT INTO public.decision_events(workspace_id,event_type,actor_type,actor_id,payload)\n VALUES(p_workspace_id,'evidence_added','user',v_actor::text,jsonb_build_object('action','external_evidence_registered','claim_id',v_id,'claim_code',v_code,'evidence_statement',btrim(p_statement),'source_kind',p_source_kind,'source_name',nullif(btrim(p_source_name),''),'source_reference',nullif(btrim(p_source_reference),''),'verification_status','not_verified'));\n RETURN v_id;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "reject_verification",
+    "args": "target_user_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 757,
+    "sha256": "442e1d3a46e6cda41e2dee5a3c32e869e7da2f62b63d80bcaa0fa0fbfccccd94",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.reject_verification(target_user_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_admin_id uuid;\nBEGIN\nv_admin_id := auth.uid();\n\nIF v_admin_id IS NULL OR NOT EXISTS (\nSELECT 1 FROM admins WHERE id = v_admin_id\n) THEN\nRAISE EXCEPTION 'Unauthorized: Admin privileges required';\nEND IF;\n\nUPDATE profiles\nSET\nverified = false,\nverification_requested_at = NULL\nWHERE id = target_user_id\nAND verification_requested_at IS NOT NULL;\n\nIF NOT FOUND THEN\nRETURN jsonb_build_object(\n'success', false,\n'error', 'No pending verification request found'\n);\nEND IF;\n\nRETURN jsonb_build_object(\n'success', true,\n'message', 'Verification rejected'\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "remove_decision_outcome_metric",
+    "args": "p_workspace_id uuid, p_metric_id uuid, p_reason text",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 3383,
+    "sha256": "a74eae2679bbb046335850cf621cdb3e0b8c839af52b887e533dab330c161efb",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.remove_decision_outcome_metric(p_workspace_id uuid, p_metric_id uuid, p_reason text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n    v_uid uuid;\n    v_metric public.decision_outcome_metrics%ROWTYPE;\n    v_versioned boolean;\n    v_has_measurements boolean;\n    v_reason text;\n    v_action text;\nBEGIN\n    v_uid :=\n        public.assert_outcome_planning_access(\n            p_workspace_id\n        );\n\n    v_reason := NULLIF(btrim(p_reason), '');\n\n    IF v_reason IS NULL\n       OR char_length(v_reason) > 5000 THEN\n        RAISE EXCEPTION\n            'Provide a removal or retirement reason'\n        USING ERRCODE = '22023';\n    END IF;\n\n    SELECT *\n    INTO v_metric\n    FROM public.decision_outcome_metrics\n    WHERE id = p_metric_id\n      AND workspace_id = p_workspace_id\n    FOR UPDATE;\n\n    IF NOT FOUND THEN\n        RAISE EXCEPTION 'Metric not found'\n        USING ERRCODE = 'P0002';\n    END IF;\n\n    IF v_metric.retired_at IS NOT NULL THEN\n        RAISE EXCEPTION\n            'This metric has already been retired';\n    END IF;\n\n    SELECT EXISTS (\n        SELECT 1\n        FROM public.decision_versions dv\n        CROSS JOIN LATERAL jsonb_array_elements(\n            COALESCE(\n                dv.content\n                ->'outcome_commitments'\n                ->'metrics',\n                '[]'::jsonb\n            )\n        ) AS item(metric)\n        WHERE dv.workspace_id = p_workspace_id\n          AND item.metric->>'metric_id'\n              = p_metric_id::text\n    )\n    INTO v_versioned;\n\n    SELECT EXISTS (\n        SELECT 1\n        FROM public.decision_outcome_measurements\n        WHERE metric_id = p_metric_id\n          AND workspace_id = p_workspace_id\n    )\n    INTO v_has_measurements;\n\n    IF v_versioned\n            OR v_has_measurements\n            OR v_metric.replaces_metric_id IS NOT NULL\n            OR EXISTS (\n                SELECT 1\n                FROM public.decision_outcome_metrics m\n                WHERE m.replaces_metric_id = p_metric_id\n                  AND m.workspace_id = p_workspace_id\n            )\n        THEN\n\n        UPDATE public.decision_outcome_metrics\n        SET\n            retired_at = now(),\n            retired_by = v_uid,\n            retirement_reason = v_reason,\n            updated_at = now()\n        WHERE id = p_metric_id\n          AND workspace_id = p_workspace_id;\n\n        v_action := 'retired';\n\n    ELSE\n\n        DELETE FROM public.decision_outcome_metrics\n        WHERE id = p_metric_id\n          AND workspace_id = p_workspace_id;\n\n        v_action := 'deleted';\n\n    END IF;\n\n    INSERT INTO public.decision_events (\n        workspace_id,\n        event_type,\n        actor_type,\n        actor_id,\n        payload\n    )\n    VALUES (\n        p_workspace_id,\n        'outcome_metric_removed',\n        'user',\n        v_uid::text,\n        jsonb_build_object(\n            'metric_id', p_metric_id,\n            'action', v_action,\n            'reason', v_reason,\n            'historically_versioned', v_versioned,\n            'has_measurements', v_has_measurements,\n            'previous', to_jsonb(v_metric)\n        )\n    );\n\n    RETURN jsonb_build_object(\n        'success', true,\n        'metric_id', p_metric_id,\n        'action', v_action,\n        'historically_preserved',\n            v_action = 'retired'\n    );\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "remove_organization_member",
+    "args": "p_organization_id uuid, p_user_id uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 798,
+    "sha256": "ff267c78a30105397e623635de4091fd65bfdf548351766c3c99bd4abe652673",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.remove_organization_member(p_organization_id uuid, p_user_id uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_target_role text;\nBEGIN\nIF v_uid IS NULL THEN\nRAISE EXCEPTION 'Not signed in';\nEND IF;\n\nIF get_organization_role(p_organization_id, v_uid) != 'owner' THEN\nRAISE EXCEPTION 'Only the organization owner can remove members';\nEND IF;\n\nSELECT role INTO v_target_role\nFROM organization_members\nWHERE organization_id = p_organization_id AND user_id = p_user_id;\n\nIF v_target_role = 'owner' THEN\nRAISE EXCEPTION 'Cannot remove the organization owner';\nEND IF;\n\nDELETE FROM organization_members\nWHERE organization_id = p_organization_id AND user_id = p_user_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "replace_ai_action_items",
+    "args": "p_workspace uuid, p_actor uuid, p_items jsonb",
+    "result": "integer",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1941,
+    "sha256": "57f4be21fe8fe0bca547c4d13fc84534652de27c8aab86937aa04be56ec5781d",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.replace_ai_action_items(p_workspace uuid, p_actor uuid, p_items jsonb)\n RETURNS integer\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE n integer; org uuid;\nBEGIN\n IF p_actor IS NULL OR p_workspace IS NULL OR jsonb_typeof(p_items) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'Invalid replacement'; END IF;\n IF jsonb_array_length(p_items) NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'Invalid item count'; END IF;\n IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_items) x WHERE jsonb_typeof(x->'text') IS DISTINCT FROM 'string' OR length(trim(x->>'text')) NOT BETWEEN 6 AND 20000) THEN RAISE EXCEPTION 'Invalid item text'; END IF;\n SELECT organization_id INTO org FROM public.workspaces WHERE id=p_workspace FOR UPDATE;\n IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM public.workspace_members WHERE workspace_id=p_workspace AND user_id=p_actor) THEN RAISE EXCEPTION 'Workspace access denied' USING ERRCODE='42501'; END IF;\n IF org IS NOT NULL THEN PERFORM 1 FROM public.organizations WHERE id=org FOR UPDATE; END IF;\n WITH removed AS (DELETE FROM public.workspace_action_items WHERE workspace_id=p_workspace AND source='ai' AND status='todo' AND assignee_user_id IS NULL AND due_date IS NULL AND coalesce(outcome,'pending')='pending' AND outcome_notes IS NULL AND outcome_recorded_at IS NULL RETURNING *)\n INSERT INTO public.workspace_action_item_history(workspace_id,original_item_id,synthesis_run_id,item_snapshot) SELECT workspace_id,id,synthesis_run_id,to_jsonb(removed) FROM removed;\n INSERT INTO public.workspace_action_items(workspace_id,text,source,priority,source_area,status,created_by)\n SELECT p_workspace,trim(x->>'text'),'ai',CASE WHEN x->>'priority' IN ('critical','high','medium') THEN x->>'priority' ELSE 'medium' END,coalesce(x->>'source_area','Strategy'),'todo',p_actor FROM jsonb_array_elements(p_items) x;\n GET DIAGNOSTICS n=ROW_COUNT; RETURN n;\nEND; $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "replace_decision_outcome_metric",
+    "args": "p_workspace_id uuid, p_metric_id uuid, p_replacement jsonb, p_reason text",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2613,
+    "sha256": "3149c5162ab7c44b882f18f634f892cfbbdea4538a751b655ebaec45e571a73b",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.replace_decision_outcome_metric(p_workspace_id uuid, p_metric_id uuid, p_replacement jsonb, p_reason text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n    v_uid uuid;\n    v_old public.decision_outcome_metrics%ROWTYPE;\n    v_new public.decision_outcome_metrics%ROWTYPE;\n    v_reason text;\nBEGIN\n    v_uid :=\n        public.assert_outcome_planning_access(\n            p_workspace_id\n        );\n\n    v_reason := NULLIF(btrim(p_reason), '');\n\n    IF v_reason IS NULL\n       OR char_length(v_reason) > 5000 THEN\n        RAISE EXCEPTION\n            'Provide a valid replacement reason'\n        USING ERRCODE = '22023';\n    END IF;\n\n    SELECT *\n    INTO v_old\n    FROM public.decision_outcome_metrics\n    WHERE id = p_metric_id\n      AND workspace_id = p_workspace_id\n    FOR UPDATE;\n\n    IF NOT FOUND THEN\n        RAISE EXCEPTION 'Metric not found'\n        USING ERRCODE = 'P0002';\n    END IF;\n\n    IF v_old.retired_at IS NOT NULL THEN\n        RAISE EXCEPTION\n            'This metric has already been retired';\n    END IF;\n\n    -- Create and validate the replacement first.\n\n    SELECT *\n    INTO v_new\n    FROM public.save_decision_outcome_metric(\n        p_workspace_id,\n        p_replacement,\n        NULL::uuid\n    );\n\n    -- Preserve the original metric.\n\n    UPDATE public.decision_outcome_metrics\n    SET\n        retired_at = now(),\n        retired_by = v_uid,\n        retirement_reason = v_reason,\n        updated_at = now()\n    WHERE id = p_metric_id\n      AND workspace_id = p_workspace_id;\n\n    -- Link the replacement to its predecessor.\n\n    UPDATE public.decision_outcome_metrics\n    SET replaces_metric_id = p_metric_id\n    WHERE id = v_new.id\n      AND workspace_id = p_workspace_id\n    RETURNING * INTO v_new;\n\n    -- Record the revision in the protected audit trail.\n\n    INSERT INTO public.decision_events (\n        workspace_id,\n        event_type,\n        actor_type,\n        actor_id,\n        payload\n    )\n    VALUES (\n        p_workspace_id,\n        'outcome_metric_removed',\n        'user',\n        v_uid::text,\n        jsonb_build_object(\n            'action', 'replaced',\n            'original_metric_id', p_metric_id,\n            'replacement_metric_id', v_new.id,\n            'reason', v_reason,\n            'previous', to_jsonb(v_old),\n            'replacement', to_jsonb(v_new)\n        )\n    );\n\n    RETURN jsonb_build_object(\n        'success', true,\n        'original_metric_id', p_metric_id,\n        'replacement_metric_id', v_new.id,\n        'replacement', to_jsonb(v_new)\n    );\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "request_account_deletion",
+    "args": "p_user_id uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 503,
+    "sha256": "33f9806341025f1bd692f9e27c34ad6dd123d747978d8581eeb8d84b4c278ad2",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.request_account_deletion(p_user_id uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR auth.uid() IS DISTINCT FROM p_user_id THEN RAISE EXCEPTION 'Unauthorized deletion request' USING ERRCODE='42501'; END IF;\n UPDATE public.profiles SET deletion_requested_at=coalesce(deletion_requested_at,now()) WHERE id=p_user_id;\n IF NOT FOUND THEN RAISE EXCEPTION 'Profile not found'; END IF;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "request_ownership_transfer",
+    "args": "p_type text, p_resource uuid, p_successor uuid",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1634,
+    "sha256": "c3b8540a4829641c1b105883f7617ce70fcc3da533d49f8942ed5cdfb076f679",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.request_ownership_transfer(p_type text, p_resource uuid, p_successor uuid)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE a uuid:=auth.uid(); o uuid; org uuid; r uuid;\nBEGIN\n IF a IS NULL OR p_successor IS NULL OR a=p_successor THEN RAISE EXCEPTION 'Invalid transfer'; END IF;\n IF p_type='organization' THEN\n SELECT owner_id INTO o FROM public.organizations WHERE id=p_resource FOR UPDATE;\n IF NOT EXISTS(SELECT 1 FROM public.organization_members WHERE organization_id=p_resource AND user_id=p_successor AND role IN ('admin','owner')) THEN RAISE EXCEPTION 'Successor must be an administrator'; END IF;\n ELSIF p_type='workspace' THEN\n SELECT owner_id,organization_id INTO o,org FROM public.workspaces WHERE id=p_resource FOR UPDATE;\n IF NOT EXISTS(SELECT 1 FROM public.workspace_members WHERE workspace_id=p_resource AND user_id=p_successor AND role IN ('admin','owner')) OR (org IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.organization_members WHERE organization_id=org AND user_id=p_successor)) THEN RAISE EXCEPTION 'Ineligible successor'; END IF;\n ELSE RAISE EXCEPTION 'Invalid resource type'; END IF;\n IF o IS DISTINCT FROM a THEN RAISE EXCEPTION 'Current owner required' USING ERRCODE='42501'; END IF;\n IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE id=p_successor AND deletion_requested_at IS NULL) THEN RAISE EXCEPTION 'Successor unavailable'; END IF;\n INSERT INTO public.ownership_transfer_requests(resource_type,resource_id,previous_owner,successor) VALUES(p_type,p_resource,a,p_successor) RETURNING id INTO r;\n RETURN r;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "request_reverification",
+    "args": "p_claim_id uuid, p_notes text",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2004,
+    "sha256": "e5e6cbb58a53186623ab7b6a96f8c1258f6a0a38f5a367580d841ebdc089e811",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.request_reverification(p_claim_id uuid, p_notes text DEFAULT NULL::text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_workspace_id uuid;\nv_uid uuid := auth.uid();\nv_prev_status text;\nv_claim_code text;\nBEGIN\nIF v_uid IS NULL THEN\nRAISE EXCEPTION 'Not signed in';\nEND IF;\n\n\n\n    SELECT workspace_id\n    INTO v_workspace_id\n    FROM public.decision_claims\n    WHERE id = p_claim_id;\n\n    IF v_workspace_id IS NULL THEN\n        RAISE EXCEPTION 'Claim not found';\n    END IF;\n\n    IF public.is_workspace_member(\n        v_workspace_id, v_uid\n    ) IS NOT TRUE THEN\n\n        RAISE EXCEPTION\n            'You do not have access to this workspace'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n    PERFORM 1\n    FROM public.workspaces\n    WHERE id = v_workspace_id\n    FOR UPDATE;\n\n    IF NOT FOUND THEN\n        RAISE EXCEPTION 'Workspace not found';\n    END IF;\n\n    SELECT workspace_id, verification_status, claim_code\n\n\nINTO v_workspace_id, v_prev_status, v_claim_code\nFROM decision_claims WHERE id = p_claim_id;\n\nIF v_workspace_id IS NULL THEN\nRAISE EXCEPTION 'Claim not found';\nEND IF;\n\n-- Any workspace member can request reverification (flag it for review),\n-- but only authorized users can actually verify.\nIF public.is_workspace_member(v_workspace_id, v_uid) IS NOT TRUE THEN\nRAISE EXCEPTION 'You do not have access to this workspace';\nEND IF;\n\nINSERT INTO claim_verification_history (\nclaim_id, workspace_id, previous_status, new_status,\nreviewer_id, notes\n) VALUES (\np_claim_id, v_workspace_id, v_prev_status, 'pending',\nv_uid, p_notes\n);\n\nUPDATE decision_claims SET\nverification_status = 'pending',\nlast_reviewed_at = now()\nWHERE id = p_claim_id;\n\nINSERT INTO decision_events (workspace_id, event_type, actor_type, actor_id, payload)\nVALUES (\nv_workspace_id, 'team_note', 'user', v_uid,\njsonb_build_object(\n'text', 'Reverification requested for ' || v_claim_code,\n'notes', p_notes\n)\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "resolve_organization_entitlement",
+    "args": "p_organization_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 679,
+    "sha256": "2f7c98f941363a0aa34c31b3d8ccf229064ae02c18745b62287bf74f97c134be",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.resolve_organization_entitlement(p_organization_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_role text;\nBEGIN\nIF p_organization_id IS NULL THEN\nRETURN jsonb_build_object('status', 'none', 'source', 'no_organization');\nEND IF;\nSELECT public.get_organization_role(p_organization_id, v_uid) INTO v_role;\nIF NOT (\nv_role IN ('owner','admin')\nOR EXISTS (SELECT 1 FROM public.admins WHERE admins.id = v_uid)\n) THEN\nRETURN jsonb_build_object('error', 'not_authorized');\nEND IF;\nRETURN public._enterprise_entitlement_core(p_organization_id);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "resolve_organization_entitlement_system",
+    "args": "p_organization_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 278,
+    "sha256": "68feb2297334a9fe970e8121e31fa4238b8c1e74cf52e141ae23351ad2518bb6",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.resolve_organization_entitlement_system(p_organization_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\nRETURN public._enterprise_entitlement_core(p_organization_id);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "restore_account",
+    "args": "p_user_id uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 528,
+    "sha256": "f70199e081ecd641bc447faab47a233d2d7c228ba99fcf562e3ef78e99de1d37",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.restore_account(p_user_id uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR auth.uid() IS DISTINCT FROM p_user_id THEN RAISE EXCEPTION 'Unauthorized recovery request' USING ERRCODE='42501'; END IF;\n UPDATE public.profiles SET deletion_requested_at=NULL WHERE id=p_user_id AND deletion_requested_at >= now()-interval '7 days';\n IF NOT FOUND THEN RAISE EXCEPTION 'No recoverable deletion request'; END IF;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "reverify_decision_claim",
+    "args": "p_claim_id uuid, p_verification_method text, p_source_reference text, p_notes text",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 3677,
+    "sha256": "ed9e05bb67da1e02491fc5f66d8deb2d27d2c8e24a32fa83301977958fce520a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.reverify_decision_claim(p_claim_id uuid, p_verification_method text, p_source_reference text, p_notes text DEFAULT NULL::text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\n  v_workspace_id uuid;\n  v_uid uuid := auth.uid();\n  v_prev_status text;\n  v_claim_code text;\n  v_statement text;\n  v_classification text;\n  v_method text := btrim(coalesce(p_verification_method, ''));\n  v_source text := btrim(coalesce(p_source_reference, ''));\nBEGIN\n  IF v_uid IS NULL THEN RAISE EXCEPTION 'Not signed in'; END IF;\n\n  \n\n        SELECT workspace_id\n        INTO v_workspace_id\n        FROM public.decision_claims\n        WHERE id = p_claim_id;\n\n        IF v_workspace_id IS NULL THEN\n            RAISE EXCEPTION 'Claim not found';\n        END IF;\n\n        IF public.can_verify_evidence(\n            v_workspace_id, v_uid\n        ) IS NOT TRUE THEN\n\n            RAISE EXCEPTION\n                'Not authorized to modify evidence'\n                USING ERRCODE = '42501';\n\n        END IF;\n\n        PERFORM 1\n        FROM public.workspaces\n        WHERE id = v_workspace_id\n        FOR UPDATE;\n\n        IF NOT FOUND THEN\n            RAISE EXCEPTION 'Workspace not found';\n        END IF;\n\n        SELECT workspace_id,\n\n verification_status, claim_code, statement, evidence_classification\n  INTO v_workspace_id, v_prev_status, v_claim_code, v_statement, v_classification\n  FROM public.decision_claims WHERE id = p_claim_id FOR UPDATE;\n\n  IF v_workspace_id IS NULL THEN RAISE EXCEPTION 'Claim not found'; END IF;\n  IF public.can_verify_evidence(v_workspace_id, v_uid) IS NOT TRUE THEN\n    RAISE EXCEPTION 'You are not authorized to verify evidence in this workspace';\n  END IF;\n\n  IF length(v_method) < 12 THEN\n    RAISE EXCEPTION 'Describe the verification method (at least 12 characters)';\n  END IF;\n  IF length(v_source) < 12 THEN\n    RAISE EXCEPTION 'Provide an identifiable source reference (at least 12 characters)';\n  END IF;\n  IF lower(v_source) IN (\n    'human verified', 'human verification', 'verified by team',\n    'from the team', 'team discussion', 'manual review',\n    'this is reviewed manually', 'verifying by our team',\n    'subject to human', 'subject to human verification',\n    'now verified', 'verified manually'\n  ) THEN\n    RAISE EXCEPTION 'A generic verification statement is not a source. Identify a document, dataset, record, or URL';\n  END IF;\n  IF lower(v_method) IN ('human verification', 'manual review', 'now verified', 'verified') THEN\n    RAISE EXCEPTION 'Describe how the source was checked, not merely that it was verified';\n  END IF;\n\n  INSERT INTO public.claim_verification_history (\n    claim_id, workspace_id, previous_status, new_status,\n    reviewer_id, verification_method, source_reference, notes\n  ) VALUES (\n    p_claim_id, v_workspace_id, v_prev_status, 'verified',\n    v_uid, v_method, v_source, p_notes\n  );\n\n  UPDATE public.decision_claims SET\n    verification_status = 'verified',\n    verification_method = v_method,\n    source_reference = v_source,\n    verified_by = v_uid,\n    verified_at = now(),\n    last_verified_at = now(),\n    last_reviewed_at = now(),\n    supporting_notes = p_notes\n  WHERE id = p_claim_id;\n\n  INSERT INTO public.decision_events (workspace_id, event_type, actor_type, actor_id, payload)\n  VALUES (\n    v_workspace_id, 'team_note', 'user', v_uid::text,\n    jsonb_build_object(\n      'text', 'Human-reviewed evidence ' || v_claim_code || ': \"' || left(v_statement, 80) || '\"',\n      'verification_method', v_method,\n      'source_reference', v_source,\n      'evidence_classification', v_classification\n    )\n  );\nEND;\n$function$\n",
+    "hold_reason": null
+  }
+]

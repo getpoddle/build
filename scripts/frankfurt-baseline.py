@@ -120,11 +120,13 @@ def make_sql(tables,enums):
         result.append(f'REVOKE ALL ON TABLE {table} FROM PUBLIC;')
     def constraint(t,c):
         name,kind,definition=c
-        masked=expression(definition)
+        # Exact, non-secret public-domain validation regex, reviewed separately.
+        reviewed_citation = (t['name'],name,kind,definition)==('ai_visibility_observations','ai_visibility_observations_check','c', "CHECK (\nCASE\n    WHEN (outcome = ANY (ARRAY['Cited'::text, 'Recommended with citation'::text])) THEN (citation ~ '^https://(www\\.)?poddleme\\.com(/|$)'::text)\n    ELSE (citation = ''::text)\nEND)")
+        masked=expression(definition.replace('https://','') if reviewed_citation else definition)
         prefix={'p':'PRIMARY KEY (','u':'UNIQUE (','c':'CHECK (','f':'FOREIGN KEY ('}.get(kind)
         if not prefix or not definition.startswith(prefix):
             raise ValueError(f'Unexpected constraint {name}')
-        if kind=='c' and calls(masked)-CHECK_FUNCTIONS:
+        if kind=='c' and calls(masked)-CHECK_FUNCTIONS-({'when','then','else'} if reviewed_citation else set()):
             raise ValueError(f'Unreviewed check function {name}: {calls(masked)-CHECK_FUNCTIONS}')
         return f'ALTER TABLE public.{ident(t["name"])} ADD CONSTRAINT {ident(name)} {definition};'
     for kind in ('p','u','c'):

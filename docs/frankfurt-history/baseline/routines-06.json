@@ -1,0 +1,275 @@
+[
+  {
+    "name": "decision_owner_signoff",
+    "args": "p_workspace_id uuid, p_note text",
+    "result": "decision_lifecycles",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 6849,
+    "sha256": "4f106b7f96876ec3af1d9e409621946d79d119b7c0ee786e73bd347b3fcd8b4e",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.decision_owner_signoff(p_workspace_id uuid, p_note text)\n RETURNS decision_lifecycles\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_ws public.workspaces%ROWTYPE;\nv_lc public.decision_lifecycles%ROWTYPE;\nv_role text;\nv_actor_name text;\nv_note text;\nv_hash text;\nv_content jsonb;\nv_version_id uuid;\nv_version_number integer;\nv_new_cycle integer;\nv_policy_result jsonb;\nv_authority_count integer;\nv_req_owner boolean;\nv_req_evidence boolean;\nv_req_outcome boolean;\nv_req_risk boolean;\nv_has_blockers boolean;\nv_independent_required boolean;\nBEGIN\nIF v_uid IS NULL THEN\nRAISE EXCEPTION 'Sign in required'\nUSING ERRCODE = '28000';\nEND IF;\n\nv_note := NULLIF(btrim(COALESCE(p_note, '')), '');\n\nIF v_note IS NULL THEN\nRAISE EXCEPTION 'A reason for Owner Sign-off is required'\nUSING ERRCODE = '22023';\nEND IF;\n\nSELECT * INTO v_ws\nFROM public.workspaces\nWHERE id = p_workspace_id\nFOR UPDATE;\n\nIF NOT FOUND THEN\nRAISE EXCEPTION 'Decision not found';\nEND IF;\n\nSELECT role INTO v_role\nFROM public.workspace_members\nWHERE workspace_id = p_workspace_id\nAND user_id = v_uid;\n\nIF v_role IS DISTINCT FROM 'owner' THEN\nRAISE EXCEPTION 'Only a workspace owner can record Owner Sign-off'\nUSING ERRCODE = '42501';\nEND IF;\n\nIF EXISTS (\nSELECT 1\nFROM public.workspace_members\nWHERE workspace_id = p_workspace_id\nAND user_id <> v_uid\nAND role IN ('owner', 'admin')\n) THEN\nRAISE EXCEPTION 'An independent approver is available. Use the independent approval workflow.'\nUSING ERRCODE = '42501';\nEND IF;\n\nIF EXISTS (\nSELECT 1\nFROM public.organizations\nWHERE id = v_ws.organization_id\nAND require_approval_for_commit = true\n) THEN\nRAISE EXCEPTION 'Organization policy requires independent approval'\nUSING ERRCODE = '42501';\nEND IF;\n\n\nINSERT INTO public.decision_lifecycles (workspace_id)\nVALUES (p_workspace_id)\nON CONFLICT (workspace_id) DO NOTHING;\n\nSELECT * INTO v_lc\nFROM public.decision_lifecycles\nWHERE workspace_id = p_workspace_id\nFOR UPDATE;\n\nIF v_lc.status IS DISTINCT FROM 'draft' THEN\nRAISE EXCEPTION 'Only Draft decisions can receive Owner Sign-off'\nUSING ERRCODE = '22023';\nEND IF;\n\nIF EXISTS (\nSELECT 1\nFROM public.decision_approval_requests\nWHERE workspace_id = p_workspace_id\nAND outcome = 'pending'\n) OR EXISTS (\nSELECT 1\nFROM public.decision_multi_approvals\nWHERE workspace_id = p_workspace_id\nAND outcome = 'pending'\n) THEN\nRAISE EXCEPTION 'An approval request is still pending'\nUSING ERRCODE = '42501';\nEND IF;\n-- Policy enforcement (Phase 2), corrected: Owner Sign-off is NOT\n-- categorically blocked. It is blocked only when a policy actually\n-- requires independent approval (more than one approver, multiple\n-- designated authorities, or a designated authority other than the\n-- signer), when policy prerequisites are unsatisfied, or when policy\n-- blockers exist. Where permitted, the applicable policy versions and\n-- evaluation results are preserved with the sign-off record.\nIF v_ws.organization_id IS NOT NULL THEN\nv_policy_result := public.evaluate_decision_governance_policies(p_workspace_id, v_lc.approval_cycle + 1, false);\nIF (v_policy_result->>'policies_apply')::boolean THEN\nv_has_blockers := jsonb_array_length(coalesce(v_policy_result->'blockers', '[]'::jsonb)) > 0;\nSELECT count(*) INTO v_authority_count\nFROM pg_catalog.jsonb_array_elements_text(v_policy_result->'designated_authorities') a;\nv_independent_required := (v_policy_result->>'min_independent_approvers')::int > 1\nOR v_authority_count > 1\nOR (\nv_authority_count = 1\nAND (SELECT a::uuid FROM pg_catalog.jsonb_array_elements_text(v_policy_result->'designated_authorities') a LIMIT 1) IS DISTINCT FROM v_uid\n);\nv_req_owner := EXISTS (\nSELECT 1 FROM jsonb_array_elements(v_policy_result->'requirements') r\nWHERE r->>'code' = 'ACCOUNTABLE_OWNER' AND (r->>'satisfied')::boolean IS NOT TRUE\n);\nv_req_evidence := EXISTS (\nSELECT 1 FROM jsonb_array_elements(v_policy_result->'requirements') r\nWHERE r->>'code' = 'SUPPORTING_EVIDENCE' AND (r->>'satisfied')::boolean IS NOT TRUE\n);\nv_req_outcome := EXISTS (\nSELECT 1 FROM jsonb_array_elements(v_policy_result->'requirements') r\nWHERE r->>'code' = 'OUTCOME_COMMITMENTS' AND (r->>'satisfied')::boolean IS NOT TRUE\n);\nv_req_risk := EXISTS (\nSELECT 1 FROM jsonb_array_elements(v_policy_result->'requirements') r\nWHERE r->>'code' = 'RISK_ASSESSMENT' AND (r->>'satisfied')::boolean IS NOT TRUE\n);\nIF v_independent_required THEN\nRAISE EXCEPTION 'Active governance policies require independent approval for this decision. Use the approval workflow.' USING ERRCODE = '42501';\nELSIF v_has_blockers THEN\nRAISE EXCEPTION 'Policy requirements are unresolved: %', (\nSELECT string_agg(b->>'message', ' ') FROM jsonb_array_elements(v_policy_result->'blockers') b\n) USING ERRCODE = '22023';\nELSIF v_req_owner OR v_req_evidence OR v_req_outcome OR v_req_risk THEN\nRAISE EXCEPTION 'Policy requirements are not satisfied: %', (\nSELECT string_agg(r->>'label', ' ') FROM jsonb_array_elements(v_policy_result->'requirements') r\nWHERE (r->>'satisfied')::boolean IS NOT TRUE\n) USING ERRCODE = '22023';\nEND IF;\nEND IF;\nEND IF;\n\nSELECT full_name INTO v_actor_name\nFROM public.profiles\nWHERE id = v_uid;\n\nv_content := public.decision_material_content(p_workspace_id);\nv_hash := encode(\nsha256(convert_to(v_content::text, 'UTF8')),\n'hex'\n);\n\nSELECT COALESCE(MAX(version_number), 0) + 1\nINTO v_version_number\nFROM public.decision_versions\nWHERE workspace_id = p_workspace_id;\n\nINSERT INTO public.decision_versions (\nworkspace_id,\nversion_number,\ncontent_hash,\ncontent,\ncreated_by\n)\nVALUES (\np_workspace_id,\nv_version_number,\nv_hash,\nv_content,\nv_uid\n)\nRETURNING id INTO v_version_id;\n\nv_new_cycle := v_lc.approval_cycle + 1;\n\nINSERT INTO public.decision_owner_signoffs (\nworkspace_id,\nversion_id,\nsigned_by,\nsigned_by_name,\nsigned_by_role,\nnote\n)\nVALUES (\np_workspace_id,\nv_version_id,\nv_uid,\nv_actor_name,\nv_role,\nv_note\n);\n\nUPDATE public.decision_lifecycles\nSET\nstatus = 'approved',\napprover_user_id = NULL,\nsubmitted_by = v_uid,\nsubmitted_at = now(),\ndecided_by = v_uid,\ndecided_at = now(),\ndecision_note = v_note,\napproval_cycle = v_new_cycle,\ncurrent_version_id = v_version_id,\nbound_content_hash = v_hash,\nupdated_at = now()\nWHERE workspace_id = p_workspace_id\nRETURNING * INTO v_lc;\n\nINSERT INTO public.decision_events (\nworkspace_id,\nevent_type,\nactor_type,\nactor_id,\npayload\n)\nVALUES (\np_workspace_id,\n'owner_signoff',\n'user',\nv_uid::text,\njsonb_build_object(\n'from_status', 'draft',\n'to_status', 'approved',\n'approval_method', 'owner_signoff',\n'independent_approval', false,\n'justification', v_note,\n'note', v_note,\n'actor_name', v_actor_name,\n'actor_role', v_role,\n'approval_cycle', v_new_cycle,\n'version_id', v_version_id,\n'version_number', v_version_number,\n'content_hash', v_hash,\n'governance_evaluation', v_policy_result\n)\n);\n\nRETURN v_lc;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "delete_user_account",
+    "args": "target_user_id uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 3203,
+    "sha256": "a4ac19f12890137b979c1ef173755ecf0ebdd99e20999253663291fc28384388",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.delete_user_account(target_user_id uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_email text;\nv_id uuid := target_user_id;\nBEGIN\nSELECT email INTO v_email FROM profiles WHERE id = v_id;\n\nDELETE FROM workspace_chat_messages    WHERE user_id = v_id;\nDELETE FROM workspace_messages          WHERE user_id = v_id;\nDELETE FROM workspace_members           WHERE user_id = v_id;\nDELETE FROM workspace_invites           WHERE invited_by = v_id\nOR (v_email IS NOT NULL AND invited_email = v_email);\nDELETE FROM workspace_action_items      WHERE created_by = v_id OR assignee_user_id = v_id;\nDELETE FROM workspace_views             WHERE user_id = v_id;\nDELETE FROM workspace_creation_log      WHERE owner_id = v_id;\nDELETE FROM workspaces                   WHERE owner_id = v_id;\n\nDELETE FROM post_likes                   WHERE user_id = v_id;\nDELETE FROM post_comments                WHERE author_id = v_id;\nDELETE FROM post_comment_ai_replies      WHERE post_id IN (SELECT id FROM posts WHERE author_id = v_id);\nDELETE FROM posts                        WHERE author_id = v_id;\nDELETE FROM reactions                    WHERE user_id = v_id;\nDELETE FROM comments                     WHERE author_id = v_id;\nDELETE FROM followers                    WHERE follower_id = v_id OR following_id = v_id;\nDELETE FROM user_blocks                   WHERE blocker_id = v_id OR blocked_id = v_id;\n\nDELETE FROM notifications                 WHERE user_id = v_id OR actor_id = v_id;\n\nDELETE FROM content_reports               WHERE reporter_id = v_id OR reported_user_id = v_id;\nDELETE FROM moderation_actions ma        WHERE ma.admin_id = v_id OR ma.target_user_id = v_id;\nDELETE FROM user_account_status           WHERE user_id = v_id;\n\nDELETE FROM referral_signups              WHERE referrer_id = v_id OR referred_id = v_id;\n\nDELETE FROM stripe_subscriptions          WHERE customer_id IN (SELECT customer_id FROM stripe_customers WHERE user_id = v_id);\nDELETE FROM stripe_orders                 WHERE customer_id IN (SELECT customer_id FROM stripe_customers WHERE user_id = v_id);\nDELETE FROM stripe_customers              WHERE user_id = v_id;\n\nDELETE FROM daily_ai_usage                WHERE user_id = v_id;\nDELETE FROM pdf_exports                   WHERE user_id = v_id;\nDELETE FROM user_challenges               WHERE user_id = v_id;\nDELETE FROM user_interests                WHERE user_id = v_id;\nDELETE FROM user_skills                   WHERE user_id = v_id;\nDELETE FROM user_pattern_intelligence      WHERE user_id = v_id;\nDELETE FROM user_memory_summaries         WHERE user_id = v_id;\nDELETE FROM posthog_activations            WHERE user_id = v_id;\nDELETE FROM forecaster_calibration        WHERE user_id = v_id;\nDELETE FROM upgrade_requests               WHERE user_id = v_id;\nDELETE FROM email_accounts                WHERE created_by = v_id;\n\nBEGIN\nINSERT INTO admin_audit_log (admin_id, action, target_user_id, details, created_at)\nVALUES (auth.uid(), 'delete_user', v_id, '{\"method\":\"delete_user_account\"}', now());\nEXCEPTION WHEN OTHERS THEN NULL;\nEND;\n\nDELETE FROM profiles WHERE id = v_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enforce_beta_expiry_on_workspaces",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 423,
+    "sha256": "f877ad64c97721d4f2c088410825083052473e7f509f1963ce778c67786c882a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enforce_beta_expiry_on_workspaces()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n  IF NEW.status = 'expired' AND (OLD.status IS DISTINCT FROM 'expired') THEN\n    UPDATE workspaces\n    SET subscription_status = 'inactive'\n    WHERE owner_id = NEW.user_id\n      AND stripe_customer_id IS NULL;\n  END IF;\n  RETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enforce_decision_status_permission",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2645,
+    "sha256": "7a6c6abd08abb451f0f1d0d68df2c46defb3714ee97350c5a521003e86936a8a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enforce_decision_status_permission()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\n  requires_approval boolean;\n  matching_approval_id uuid;\n  locked_statuses text[] := ARRAY['committed', 'implemented', 'reviewed'];\n  approver_uid uuid;\n  is_domain_owner boolean := false;\n  has_any_domain_owner boolean := false;\nBEGIN\n  IF NEW.organization_id IS NOT NULL\n     AND (\n       NEW.decision_status IS DISTINCT FROM OLD.decision_status\n       OR NEW.decision_category IS DISTINCT FROM OLD.decision_category\n     )\n  THEN\n    approver_uid := auth.uid();\n\n    -- Check whether this workspace's current decision_category has a\n    -- specific Decision Owner or Backup Owner assigned. If so, that person\n    -- (not just any org owner/admin) is allowed to change status/category.\n    SELECT\n      (d.owner_user_id = approver_uid OR d.backup_owner_user_id = approver_uid),\n      (d.owner_user_id IS NOT NULL OR d.backup_owner_user_id IS NOT NULL)\n    INTO is_domain_owner, has_any_domain_owner\n    FROM domain_owners d\n    WHERE d.workspace_id = NEW.id AND d.category_key = NEW.decision_category;\n\n    IF has_any_domain_owner THEN\n      IF NOT COALESCE(is_domain_owner, false) AND get_organization_role(NEW.organization_id, approver_uid) NOT IN ('owner', 'admin') THEN\n        RAISE EXCEPTION 'Only the assigned decision owner, backup owner, or an organization owner/admin can change decision status or category';\n      END IF;\n    ELSE\n      IF get_organization_role(NEW.organization_id, approver_uid) NOT IN ('owner', 'admin') THEN\n        RAISE EXCEPTION 'Only organization owners or admins can change decision status or category on an organization-linked workspace';\n      END IF;\n    END IF;\n\n    IF NEW.decision_status = ANY(locked_statuses) AND NOT (OLD.decision_status = ANY(locked_statuses)) THEN\n      SELECT require_approval_for_commit INTO requires_approval\n      FROM organizations WHERE id = NEW.organization_id;\n\n      IF requires_approval THEN\n        SELECT id INTO matching_approval_id\n        FROM decision_approvals\n        WHERE workspace_id = NEW.id\n          AND status = 'approved'\n          AND consumed_at IS NULL\n        ORDER BY created_at DESC\n        LIMIT 1;\n\n        IF matching_approval_id IS NULL THEN\n          RAISE EXCEPTION 'This organization requires a fresh approved decision_approvals request before a decision can be committed';\n        END IF;\n\n        UPDATE decision_approvals\n        SET consumed_at = now()\n        WHERE id = matching_approval_id;\n      END IF;\n    END IF;\n  END IF;\n\n  RETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enforce_membership_owner_consistency",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1391,
+    "sha256": "91cb47a5027c395818ee20d7eaf79bb2c78001d8a864f3321ba51eea520af9d8",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enforce_membership_owner_consistency()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE rid uuid; actual_owner uuid; bad boolean;\nBEGIN\n IF TG_TABLE_NAME='organization_members' THEN\n  IF TG_OP='DELETE' THEN rid:=OLD.organization_id; ELSE rid:=NEW.organization_id; END IF;\n  SELECT owner_id INTO actual_owner FROM public.organizations WHERE id=rid FOR UPDATE;\n  IF NOT FOUND THEN RETURN NULL; END IF;\n  SELECT EXISTS(SELECT 1 FROM public.organization_members WHERE organization_id=rid AND ((role='owner') IS DISTINCT FROM (user_id=actual_owner))) OR NOT EXISTS(SELECT 1 FROM public.organization_members WHERE organization_id=rid AND user_id=actual_owner AND role='owner') INTO bad;\n ELSE\n  IF TG_OP='DELETE' THEN rid:=OLD.workspace_id; ELSE rid:=NEW.workspace_id; END IF;\n  SELECT owner_id INTO actual_owner FROM public.workspaces WHERE id=rid FOR UPDATE;\n  IF NOT FOUND THEN RETURN NULL; END IF;\n  SELECT EXISTS(SELECT 1 FROM public.workspace_members WHERE workspace_id=rid AND ((role='owner') IS DISTINCT FROM (user_id=actual_owner))) OR NOT EXISTS(SELECT 1 FROM public.workspace_members WHERE workspace_id=rid AND user_id=actual_owner AND role='owner') INTO bad;\n END IF;\n IF bad THEN RAISE EXCEPTION 'Membership owner must match resource owner' USING ERRCODE='23514'; END IF;\n RETURN NULL;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_allocate_public_suites",
+    "args": "p_account uuid, p_contract uuid, p_suites text[], p_limit bigint, p_rate integer, p_from timestamp with time zone, p_until timestamp with time zone, p_exclude text[], p_include text[]",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 4306,
+    "sha256": "e0eae6fa13f042bd1f79f4b8af9ad154ab2f8b27912fb24d57da39ee93e441f3",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_allocate_public_suites(p_account uuid, p_contract uuid, p_suites text[], p_limit bigint, p_rate integer, p_from timestamp with time zone, p_until timestamp with time zone, p_exclude text[] DEFAULT ARRAY[]::text[], p_include text[] DEFAULT ARRAY[]::text[])\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_code text; v_selected text[]; BEGIN\nIF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\nIF p_suites IS NULL OR p_include IS NULL OR p_exclude IS NULL OR p_limit IS NULL OR p_limit<1 OR p_rate IS NULL OR p_rate NOT BETWEEN 1 AND 10000 OR p_from IS NULL OR p_until IS NULL OR p_from>=p_until THEN RAISE EXCEPTION 'Invalid configuration'; END IF;\nIF EXISTS(SELECT 1 FROM unnest(p_suites) x WHERE x IS NULL OR NOT EXISTS(SELECT 1 FROM public.enterprise_api_suite_products s WHERE s.suite_code=x)) OR EXISTS(SELECT 1 FROM unnest(p_include||p_exclude) x WHERE x IS NULL OR NOT EXISTS(SELECT 1 FROM public.enterprise_api_suite_products s WHERE s.product_code=x)) THEN RAISE EXCEPTION 'Unknown suite or capability'; END IF;\nPERFORM 1 FROM public.enterprise_accounts WHERE id=p_account AND status='active' FOR UPDATE;\nIF NOT FOUND THEN RAISE EXCEPTION 'Active account required'; END IF;\nIF NOT EXISTS(SELECT 1 FROM public.enterprise_contracts c WHERE c.id=p_contract AND c.account_id=p_account AND c.status='active' AND p_from >= (c.start_date::timestamp AT TIME ZONE 'UTC') AND p_until <= ((c.end_date+1)::timestamp AT TIME ZONE 'UTC')) THEN RAISE EXCEPTION 'Active matching contract and valid dates required'; END IF;\nSELECT coalesce(array_agg(s.product_code ORDER BY s.product_code),ARRAY[]::text[]) INTO v_selected FROM public.enterprise_api_suite_products s WHERE (s.suite_code=ANY(p_suites) OR s.product_code=ANY(p_include)) AND NOT s.product_code=ANY(p_exclude) AND s.product_code IN ('decision_ledger','decision_trail','decision_map','decision_replay','decision_ownership','delegation_of_authority','decision_assurance','decision_exposure','evidence_identification','evidence_verification','outcome_intelligence','pattern_intelligence','governance_report','war_room','quick_analysis');\nIF EXISTS(SELECT 1 FROM unnest(p_include) x WHERE x NOT IN ('decision_ledger','decision_trail','decision_map','decision_replay','decision_ownership','delegation_of_authority','decision_assurance','decision_exposure','evidence_identification','evidence_verification','outcome_intelligence','pattern_intelligence','governance_report','war_room','quick_analysis')) THEN RAISE EXCEPTION 'Not a public API capability'; END IF;\nIF EXISTS(SELECT 1 FROM public.enterprise_api_products p WHERE p.code=ANY(v_selected) AND NOT(p.enabled AND p.runtime_ready)) THEN RAISE EXCEPTION 'Selected capability unavailable'; END IF;\nIF EXISTS(SELECT 1 FROM public.enterprise_api_entitlements e WHERE e.account_id=p_account AND e.contract_id<>p_contract AND e.enabled AND e.product_code=ANY(v_selected)) THEN RAISE EXCEPTION 'Capability assigned to another contract'; END IF;\nFOR v_code IN SELECT unnest(v_selected) LOOP\nPERFORM public.enterprise_api_admin_set_entitlement(p_account,p_contract,v_code,true,p_limit,p_from,p_until);\nUPDATE public.enterprise_api_entitlements SET requests_per_minute=p_rate WHERE account_id=p_account AND product_code=v_code;\nEND LOOP;\nUPDATE public.enterprise_api_entitlements e SET enabled=false WHERE e.account_id=p_account AND e.contract_id=p_contract AND e.enabled AND NOT e.product_code=ANY(v_selected) AND e.product_code IN ('decision_ledger','decision_trail','decision_map','decision_replay','decision_ownership','delegation_of_authority','decision_assurance','decision_exposure','evidence_identification','evidence_verification','outcome_intelligence','pattern_intelligence','governance_report','war_room','quick_analysis') AND EXISTS(SELECT 1 FROM public.enterprise_api_suite_products s WHERE s.product_code=e.product_code);\nINSERT INTO public.enterprise_api_audit_logs(account_id,actor_id,action) VALUES(p_account,auth.uid(),'suite_allocation:'||array_to_string(v_selected,','));\nRETURN jsonb_build_object('status','ok','products',v_selected,'count',cardinality(v_selected)); END $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_allocate_suites",
+    "args": "p_account uuid, p_contract uuid, p_suites text[], p_limit bigint, p_rate integer, p_from timestamp with time zone, p_until timestamp with time zone, p_exclude text[], p_include text[]",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 3229,
+    "sha256": "3754893ec63fab209ca88f5f5b2d1c9409624f917d8aef2a6f8448b06169ed4f",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_allocate_suites(p_account uuid, p_contract uuid, p_suites text[], p_limit bigint, p_rate integer, p_from timestamp with time zone, p_until timestamp with time zone, p_exclude text[] DEFAULT ARRAY[]::text[], p_include text[] DEFAULT ARRAY[]::text[])\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_code text; v_selected text[]; BEGIN\nIF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\nIF p_suites IS NULL OR p_include IS NULL OR p_exclude IS NULL OR p_limit IS NULL OR p_limit<1 OR p_rate IS NULL OR p_rate NOT BETWEEN 1 AND 10000 OR p_from IS NULL OR p_until IS NULL OR p_from>=p_until THEN RAISE EXCEPTION 'Invalid configuration'; END IF;\nIF EXISTS(SELECT 1 FROM unnest(p_suites) x WHERE x IS NULL OR NOT EXISTS(SELECT 1 FROM public.enterprise_api_suite_products s WHERE s.suite_code=x)) OR EXISTS(SELECT 1 FROM unnest(p_include||p_exclude) x WHERE x IS NULL OR NOT EXISTS(SELECT 1 FROM public.enterprise_api_suite_products s WHERE s.product_code=x)) THEN RAISE EXCEPTION 'Unknown suite or capability'; END IF;\nPERFORM 1 FROM public.enterprise_accounts WHERE id=p_account AND status='active' FOR UPDATE;\nIF NOT FOUND THEN RAISE EXCEPTION 'Active account required'; END IF;\nIF NOT EXISTS(SELECT 1 FROM public.enterprise_contracts c WHERE c.id=p_contract AND c.account_id=p_account AND c.status='active' AND p_from >= (c.start_date::timestamp AT TIME ZONE 'UTC') AND p_until <= ((c.end_date+1)::timestamp AT TIME ZONE 'UTC')) THEN RAISE EXCEPTION 'Active matching contract and valid dates required'; END IF;\nSELECT coalesce(array_agg(s.product_code ORDER BY s.product_code),ARRAY[]::text[]) INTO v_selected FROM public.enterprise_api_suite_products s WHERE (s.suite_code=ANY(p_suites) OR s.product_code=ANY(p_include)) AND NOT s.product_code=ANY(p_exclude);\nIF EXISTS(SELECT 1 FROM public.enterprise_api_products p WHERE p.code=ANY(v_selected) AND NOT(p.enabled AND p.runtime_ready)) THEN RAISE EXCEPTION 'Selected capability unavailable'; END IF;\nIF EXISTS(SELECT 1 FROM public.enterprise_api_entitlements e WHERE e.account_id=p_account AND e.contract_id<>p_contract AND e.enabled AND e.product_code=ANY(v_selected)) THEN RAISE EXCEPTION 'Capability assigned to another contract'; END IF;\nFOR v_code IN SELECT unnest(v_selected) LOOP\nPERFORM public.enterprise_api_admin_set_entitlement(p_account,p_contract,v_code,true,p_limit,p_from,p_until);\nUPDATE public.enterprise_api_entitlements SET requests_per_minute=p_rate WHERE account_id=p_account AND product_code=v_code;\nEND LOOP;\nUPDATE public.enterprise_api_entitlements e SET enabled=false WHERE e.account_id=p_account AND e.contract_id=p_contract AND e.enabled AND NOT e.product_code=ANY(v_selected) AND EXISTS(SELECT 1 FROM public.enterprise_api_suite_products s WHERE s.product_code=e.product_code);\nINSERT INTO public.enterprise_api_audit_logs(account_id,actor_id,action) VALUES(p_account,auth.uid(),'suite_allocation:'||array_to_string(v_selected,','));\nRETURN jsonb_build_object('status','ok','products',v_selected,'count',cardinality(v_selected)); END $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_cost_summary",
+    "args": "",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1119,
+    "sha256": "bce86bbeaeea58b172683964906fbf718ba1f0ebaf5c2fdc42b5fb4c124f389a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_cost_summary()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN (SELECT coalesce(jsonb_agg(to_jsonb(s)),'[]'::jsonb) FROM (\n SELECT u.account_id,u.product_code,u.provider,u.model,count(*) AS recorded_calls,\n count(*) FILTER(WHERE p.provider IS NULL OR u.input_tokens IS NULL OR u.output_tokens IS NULL) AS unpriced_calls,\n sum((u.input_tokens*p.input_usd_per_million+u.output_tokens*p.output_usd_per_million)/1000000) AS estimated_usd\n FROM public.enterprise_api_provider_usage u\n LEFT JOIN LATERAL (SELECT * FROM public.enterprise_api_provider_prices p WHERE p.provider=u.provider AND p.model=u.model AND p.effective_from<=u.created_at ORDER BY p.effective_from DESC LIMIT 1) p ON true\n WHERE u.created_at>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'\n GROUP BY u.account_id,u.product_code,u.provider,u.model) s);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_credit_failed",
+    "args": "p_account uuid, p_product text, p_request uuid, p_reason text",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1896,
+    "sha256": "827959838933a1b8d75ad9bdd35a373d9ac8ef7cdd5b4a4c10a3034d74eea877",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_credit_failed(p_account uuid, p_product text, p_request uuid, p_reason text)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_month date; v_status text;\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n PERFORM 1 FROM public.enterprise_api_entitlements WHERE account_id=p_account AND product_code=p_product FOR UPDATE;\n IF NOT FOUND THEN RETURN false; END IF;\n SELECT date_trunc('month',created_at AT TIME ZONE 'UTC')::date INTO v_month FROM public.enterprise_api_requests WHERE account_id=p_account AND product_code=p_product AND request_id=p_request;\n IF NOT FOUND THEN RETURN false; END IF;\n IF p_product='war_room' THEN\n SELECT status INTO v_status FROM public.enterprise_api_war_room_sessions WHERE account_id=p_account AND request_id=p_request FOR UPDATE;\n ELSIF p_product='war_room_synthesis' THEN\n SELECT status INTO v_status FROM public.enterprise_api_synthesis_sessions WHERE account_id=p_account AND request_id=p_request FOR UPDATE;\n ELSE RETURN false; END IF;\n IF v_status IS DISTINCT FROM 'failed' THEN RETURN false; END IF;\n INSERT INTO public.enterprise_api_quota_credits(account_id,product_code,request_id,actor_id,reason) VALUES(p_account,p_product,p_request,auth.uid(),p_reason) ON CONFLICT DO NOTHING;\n IF NOT FOUND THEN RETURN false; END IF;\n UPDATE public.enterprise_api_usage SET consumed=consumed-1 WHERE account_id=p_account AND product_code=p_product AND period_start=v_month AND consumed>0;\n IF NOT FOUND THEN RAISE EXCEPTION 'Usage reconciliation unavailable'; END IF;\n INSERT INTO public.enterprise_api_audit_logs(account_id,actor_id,action) VALUES(p_account,auth.uid(),'quota_credit:'||p_product||':'||p_request::text);\n RETURN true;\nEND $function$\n",
+    "hold_reason": null
+  }
+]

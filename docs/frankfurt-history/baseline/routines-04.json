@@ -1,0 +1,240 @@
+[
+  {
+    "name": "create_workspace_invite",
+    "args": "p_workspace_id uuid, p_invited_email text, p_invited_by uuid",
+    "result": "TABLE(token uuid, error text)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1169,
+    "sha256": "366f7c0cd29b956ed0a038f159753823f304a38b16e99641baf5b21fc1f4b72a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.create_workspace_invite(p_workspace_id uuid, p_invited_email text, p_invited_by uuid)\n RETURNS TABLE(token uuid, error text)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_seats int;\nv_member_count int;\nv_pending_count int;\nv_token uuid;\nBEGIN\n-- Lock the workspace row to serialize concurrent invite creation\nSELECT seats INTO v_seats\nFROM workspaces\nWHERE id = p_workspace_id\nFOR UPDATE;\n\nIF NOT FOUND THEN\nRETURN QUERY SELECT NULL::uuid, 'Workspace not found'::text;\nRETURN;\nEND IF;\n\nSELECT COUNT(*) INTO v_member_count\nFROM workspace_members\nWHERE workspace_id = p_workspace_id;\n\nSELECT COUNT(*) INTO v_pending_count\nFROM workspace_invites\nWHERE workspace_id = p_workspace_id\nAND accepted_at IS NULL\nAND expires_at > now();\n\nIF (v_member_count + v_pending_count) >= v_seats THEN\nRETURN QUERY SELECT NULL::uuid, 'No seats available'::text;\nRETURN;\nEND IF;\n\nINSERT INTO workspace_invites (workspace_id, invited_email, invited_by)\nVALUES (p_workspace_id, p_invited_email, p_invited_by)\nRETURNING workspace_invites.token INTO v_token;\n\nRETURN QUERY SELECT v_token, NULL::text;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "decision_block_version_changes",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 336,
+    "sha256": "89e05308666de82df8ce6e90a7a61aa4f29a8f5f5e52cb77b49feb6475e74e17",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.decision_block_version_changes()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF TG_OP = 'DELETE' AND pg_trigger_depth() > 1 THEN\nRETURN OLD;\nEND IF;\nRAISE EXCEPTION 'Decision versions are permanent and cannot be changed' USING ERRCODE = '42501';\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "decision_guard_approval_request",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1241,
+    "sha256": "64b76294006e51c136cc0d915d8a98e418ae47e46d19fc442ce770b0231a2bc3",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.decision_guard_approval_request()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF TG_OP = 'DELETE' THEN\nIF pg_trigger_depth() > 1 THEN\nRETURN OLD;\nEND IF;\nRAISE EXCEPTION 'Approval history cannot be deleted' USING ERRCODE = '42501';\nEND IF;\n\nIF OLD.outcome <> 'pending' THEN\nRAISE EXCEPTION 'A decided approval request is final' USING ERRCODE = '42501';\nEND IF;\nIF NEW.outcome = 'pending'\nOR NEW.workspace_id IS DISTINCT FROM OLD.workspace_id\nOR NEW.version_id IS DISTINCT FROM OLD.version_id\nOR NEW.approval_cycle IS DISTINCT FROM OLD.approval_cycle\nOR NEW.approver_user_id IS DISTINCT FROM OLD.approver_user_id\nOR NEW.submitted_by IS DISTINCT FROM OLD.submitted_by\nOR NEW.submitted_at IS DISTINCT FROM OLD.submitted_at\nOR NEW.submission_note IS DISTINCT FROM OLD.submission_note\nOR NEW.submitted_by_name IS DISTINCT FROM OLD.submitted_by_name\nOR NEW.submitted_by_role IS DISTINCT FROM OLD.submitted_by_role\nOR NEW.approver_name IS DISTINCT FROM OLD.approver_name\nOR NEW.approver_role IS DISTINCT FROM OLD.approver_role THEN\nRAISE EXCEPTION 'Only the outcome of a pending approval request can be recorded' USING ERRCODE = '42501';\nEND IF;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "decision_invalidate_on_material_change",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 4077,
+    "sha256": "9350b60804252bdda14d43ebc4aa5bdd721d1328de74a701a54dc15e9badb5bd",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.decision_invalidate_on_material_change()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n    v_ws uuid;\n    v_lc public.decision_lifecycles%ROWTYPE;\n    v_hash text;\n    v_uid uuid := auth.uid();\n    v_single_count integer := 0;\n    v_multi_count integer := 0;\n    v_previous_write_setting text;\nBEGIN\n\n    IF TG_TABLE_NAME = 'workspaces' THEN\n        v_ws := NEW.id;\n    ELSIF TG_OP = 'DELETE' THEN\n        v_ws := OLD.workspace_id;\n    ELSE\n        v_ws := NEW.workspace_id;\n    END IF;\n\n    IF NOT EXISTS (\n        SELECT 1\n        FROM public.workspaces\n        WHERE id = v_ws\n    ) THEN\n        RETURN NULL;\n    END IF;\n\n    SELECT *\n    INTO v_lc\n    FROM public.decision_lifecycles\n    WHERE workspace_id = v_ws\n    FOR UPDATE;\n\n    IF NOT FOUND\n    OR v_lc.status NOT IN (\n        'under_review',\n        'approved'\n    ) THEN\n        RETURN NULL;\n    END IF;\n\n    v_hash := public.decision_material_hash(v_ws);\n\n    IF v_lc.bound_content_hash IS NOT NULL\n    AND v_lc.bound_content_hash = v_hash THEN\n        RETURN NULL;\n    END IF;\n\n    v_previous_write_setting := current_setting(\n        'poddle.multi_approval_write',\n        true\n    );\n\n    PERFORM set_config(\n        'poddle.multi_approval_write',\n        'allowed',\n        true\n    );\n\n    IF v_lc.status = 'under_review' THEN\n\n        -- Supersede pending single-approver requests.\n\n        UPDATE public.decision_approval_requests\n        SET\n            outcome = 'superseded',\n            decided_at = now(),\n            justification =\n                'The decision changed after it was submitted.'\n        WHERE workspace_id = v_ws\n        AND approval_cycle = v_lc.approval_cycle\n        AND outcome = 'pending';\n\n        GET DIAGNOSTICS\n            v_single_count = ROW_COUNT;\n\n        -- Supersede pending multi-approver requests.\n\n        UPDATE public.decision_multi_approvals\n        SET\n            outcome = 'superseded',\n            decided_at = now(),\n            decided_by = NULL,\n            decided_by_name = NULL,\n            decided_by_role = NULL,\n            note =\n                'Automatically superseded because material decision content changed.'\n        WHERE workspace_id = v_ws\n        AND approval_cycle = v_lc.approval_cycle\n        AND outcome = 'pending';\n\n        GET DIAGNOSTICS\n            v_multi_count = ROW_COUNT;\n\n    END IF;\n\n    -- Return the decision to draft.\n\n    UPDATE public.decision_lifecycles\n    SET\n        status = 'draft',\n        updated_at = now()\n    WHERE workspace_id = v_ws;\n\n    -- Restore the previous privileged-write setting.\n\n    PERFORM set_config(\n        'poddle.multi_approval_write',\n        COALESCE(v_previous_write_setting, ''),\n        true\n    );\n\n    -- Record the invalidation in the decision trail.\n\n    INSERT INTO public.decision_events (\n        workspace_id,\n        event_type,\n        actor_type,\n        actor_id,\n        payload\n    )\n    VALUES (\n        v_ws,\n        'approval_superseded',\n        CASE\n            WHEN v_uid IS NULL THEN 'system'\n            ELSE 'user'\n        END,\n        COALESCE(v_uid::text, 'system'),\n        jsonb_build_object(\n            'from_status', v_lc.status,\n            'to_status', 'draft',\n            'approval_cycle', v_lc.approval_cycle,\n            'version_id', v_lc.current_version_id,\n            'bound_content_hash',\n                v_lc.bound_content_hash,\n            'current_content_hash', v_hash,\n            'single_requests_superseded',\n                v_single_count,\n            'multi_requests_superseded',\n                v_multi_count,\n            'automatic_invalidation', true,\n            'justification',\n                CASE\n                    WHEN v_lc.status = 'approved'\n                    THEN\n                        'The approved decision changed. A new approval is required.'\n                    ELSE\n                        'The submitted decision changed. Resubmission is required.'\n                END\n        )\n    );\n\n    RETURN NULL;\n\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "decision_lifecycle_action",
+    "args": "p_workspace_id uuid, p_action text, p_note text, p_approver_user_id uuid",
+    "result": "decision_lifecycles",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 14479,
+    "sha256": "011da5e88ae736a10d502673d36e93d2f2bb240c8cdd683ca3c1967de64b63e8",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.decision_lifecycle_action(p_workspace_id uuid, p_action text, p_note text DEFAULT NULL::text, p_approver_user_id uuid DEFAULT NULL::uuid)\n RETURNS decision_lifecycles\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_ws workspaces%ROWTYPE;\nv_lc decision_lifecycles%ROWTYPE;\nv_req decision_approval_requests%ROWTYPE;\nv_role text;\nv_approver_role text;\nv_approver_name text;\nv_actor_name text;\nv_is_decision_owner boolean;\nv_note text := NULLIF(btrim(COALESCE(p_note, '')), '');\nv_event text;\nv_from text;\nv_to text;\nv_req_outcome text;\nv_hash text; v_content jsonb;\nv_version_id uuid;\nv_version_number integer;\nv_new_cycle integer;\nv_notify_user uuid;\nv_notify_type text;\nv_notify_title text;\nv_notify_content text;\nv_decision_name text;v_policy_result jsonb;\nv_bindings_check integer;\nv_auth_uuid uuid;\nv_authority_count integer;\nBEGIN\nIF v_uid IS NULL THEN\nRAISE EXCEPTION 'Not signed in' USING ERRCODE = '28000';\nEND IF;\n\nSELECT * INTO v_ws FROM workspaces WHERE id = p_workspace_id FOR UPDATE;\nIF NOT FOUND THEN\nRAISE EXCEPTION 'Decision not found' USING ERRCODE = 'P0002';\nEND IF;\n\nv_role := get_workspace_role(p_workspace_id, v_uid);\nIF v_role IS NULL THEN\nRAISE EXCEPTION 'You are not a member of this workspace' USING ERRCODE = '42501';\nEND IF;\n\nSELECT full_name INTO v_actor_name FROM profiles WHERE id = v_uid;\n\nINSERT INTO decision_lifecycles (workspace_id) VALUES (p_workspace_id)\nON CONFLICT (workspace_id) DO NOTHING;\n\nSELECT * INTO v_lc FROM decision_lifecycles WHERE workspace_id = p_workspace_id FOR UPDATE;\n\n-- Phase 1.9A: legacy actions cannot operate on an active multi-approver cycle.\n-- This check is inside the existing SECURITY DEFINER function, not a caller-settable GUC.\nIF v_lc.status = 'under_review'\nAND EXISTS (\nSELECT 1 FROM public.decision_multi_approvals ma\nWHERE ma.workspace_id = p_workspace_id\nAND ma.approval_cycle = v_lc.approval_cycle\n) THEN\nRAISE EXCEPTION 'Use the multi-approver workflow for this decision'\nUSING ERRCODE = '42501';\nEND IF;\n\nv_from := v_lc.status;\nv_decision_name := COALESCE(NULLIF(btrim(v_ws.name), ''), 'your decision');\n\nIF p_action IN ('submit', 'reopen', 'withdraw', 'amend') THEN\nv_is_decision_owner := v_role IN ('owner', 'admin')\nOR v_uid = v_ws.decision_owner_override_user_id\nOR EXISTS (\nSELECT 1 FROM domain_owners d\nWHERE d.workspace_id = p_workspace_id\nAND d.category_key = v_ws.decision_category\nAND v_uid IN (d.owner_user_id, d.backup_owner_user_id)\n);\nIF v_is_decision_owner IS NOT TRUE THEN\nRAISE EXCEPTION 'Only the decision owner can change this approval' USING ERRCODE = '42501';\nEND IF;\nEND IF;\n\nIF p_action = 'submit' THEN\nIF v_from <> 'draft' THEN\nRAISE EXCEPTION 'Only a Draft decision can be submitted (current status: %)', v_from USING ERRCODE = '22023';\nEND IF;\nIF p_approver_user_id IS NULL OR p_approver_user_id = v_uid THEN\nRAISE EXCEPTION 'Choose an approver other than yourself' USING ERRCODE = '22023';\nEND IF;\nSELECT role INTO v_approver_role FROM workspace_members\nWHERE workspace_id = p_workspace_id AND user_id = p_approver_user_id;\nIF v_approver_role IS NULL OR v_approver_role NOT IN ('owner', 'admin') THEN\nRAISE EXCEPTION 'The approver must be an owner or admin of this workspace' USING ERRCODE = '22023';\nEND IF;\nIF v_lc.approval_cycle > 0 AND v_note IS NULL THEN\nRAISE EXCEPTION 'Explain what changed before resubmitting' USING ERRCODE = '22023';\nEND IF;\n\nSELECT full_name INTO v_approver_name FROM profiles WHERE id = p_approver_user_id;\n\nv_content := public.decision_material_content(p_workspace_id);\nv_hash := pg_catalog.encode(\npg_catalog.sha256(\npg_catalog.convert_to(v_content::text, 'UTF8')\n),\n'hex'\n);\nSELECT COALESCE(MAX(version_number), 0) + 1 INTO v_version_number\nFROM decision_versions WHERE workspace_id = p_workspace_id;\nINSERT INTO decision_versions (workspace_id, version_number, content_hash, content, created_by)\nVALUES (p_workspace_id, v_version_number, v_hash, v_content, v_uid)\nRETURNING id INTO v_version_id;\n\nv_new_cycle := v_lc.approval_cycle + 1;\n-- Policy enforcement (Phase 2): deterministic evaluation of the\n-- currently active policies at submission. Bound versions persist for\n-- the whole approval cycle.\nIF v_ws.organization_id IS NOT NULL\nAND EXISTS (SELECT 1 FROM public.decision_governance_policies p\nWHERE p.organization_id = v_ws.organization_id AND p.is_active) THEN\nv_policy_result := public.evaluate_decision_governance_policies(p_workspace_id, v_new_cycle, false);\nIF (v_policy_result->>'policies_apply')::boolean THEN\nIF jsonb_array_length(coalesce(v_policy_result->'blockers', '[]'::jsonb)) > 0 THEN\nRAISE EXCEPTION 'Policy requirements are unresolved: %', (\nSELECT string_agg(b->>'message', ' ') FROM jsonb_array_elements(v_policy_result->'blockers') b\n) USING ERRCODE = '22023';\nEND IF;\nIF (v_policy_result->>'all_satisfied')::boolean IS NOT TRUE THEN\nRAISE EXCEPTION 'Policy requirements are not satisfied: %', (\nSELECT string_agg(r->>'label', ' ') FROM jsonb_array_elements(v_policy_result->'requirements') r\nWHERE (r->>'satisfied')::boolean IS NOT TRUE\n) USING ERRCODE = '22023';\nEND IF;\nSELECT count(*) INTO v_authority_count\nFROM pg_catalog.jsonb_array_elements_text(v_policy_result->'designated_authorities') a;\n-- Single-approver bypass guard: the legacy single-approver workflow\n-- can never satisfy a policy that needs more than one approver or\n-- more than one designated authority.\nIF (v_policy_result->>'min_independent_approvers')::int > 1\nOR v_authority_count > 1 THEN\nRAISE EXCEPTION 'The active policy requires multiple independent approvers. Use the multi-approver workflow.' USING ERRCODE = '22023';\nEND IF;\n-- A single designated authority is a mandatory participant of the\n-- single-approver workflow: that authority must be the assignee.\nFOR v_auth_uuid IN SELECT a::uuid FROM pg_catalog.jsonb_array_elements_text(v_policy_result->'designated_authorities') a LOOP\nIF v_auth_uuid IS DISTINCT FROM p_approver_user_id THEN\nRAISE EXCEPTION 'The assigned approver must be the designated approval authority under the active policy' USING ERRCODE = '22023';\nEND IF;\nEND LOOP;\nINSERT INTO public.decision_policy_cycle_bindings(workspace_id, approval_cycle, policy_id, policy_version_number, evaluation_id, bound_by)\nSELECT p_workspace_id, v_new_cycle, (ap->>'policy_id')::uuid, (ap->>'version_number')::int, e.evaluation_id, v_uid\nFROM pg_catalog.jsonb_array_elements(v_policy_result->'applied_policies') ap\nJOIN LATERAL (\nSELECT id AS evaluation_id\nFROM public.decision_policy_evaluations ev\nWHERE ev.workspace_id = p_workspace_id\nAND ev.approval_cycle IS NOT DISTINCT FROM v_new_cycle\nAND ev.policy_id = (ap->>'policy_id')::uuid\nAND ev.policy_version_number = (ap->>'version_number')::int\nORDER BY ev.created_at DESC, ev.id DESC\nLIMIT 1\n) e ON true;\nEND IF;\nEND IF;\n\nINSERT INTO decision_approval_requests (\nworkspace_id, version_id, approval_cycle, approver_user_id, submitted_by, submission_note,\nsubmitted_by_name, submitted_by_role, approver_name, approver_role\n) VALUES (\np_workspace_id, v_version_id, v_new_cycle, p_approver_user_id, v_uid, v_note,\nv_actor_name, v_role, v_approver_name, v_approver_role\n);\n\nv_to := 'under_review';\nv_event := 'approval_submitted';\nUPDATE decision_lifecycles SET\nstatus = v_to,\napprover_user_id = p_approver_user_id,\nsubmitted_by = v_uid,\nsubmitted_at = now(),\napproval_cycle = v_new_cycle,\ncurrent_version_id = v_version_id,\nbound_content_hash = v_hash,\ndecided_by = NULL,\ndecided_at = NULL,\ndecision_note = NULL,\nupdated_at = now()\nWHERE workspace_id = p_workspace_id;\n\nv_notify_user := p_approver_user_id;\nv_notify_type := CASE WHEN v_lc.approval_cycle > 0 THEN 'approval_resubmitted' ELSE 'approval_requested' END;\nv_notify_title := CASE WHEN v_lc.approval_cycle > 0 THEN 'Decision resubmitted for approval' ELSE 'Approval requested' END;\nv_notify_content := '\"' || v_decision_name || '\" is waiting for your review.';\n\nELSIF p_action IN ('approve', 'reject', 'request_changes') THEN\nIF v_from <> 'under_review' THEN\nRAISE EXCEPTION 'This decision is not under review (current status: %)', v_from USING ERRCODE = '22023';\nEND IF;\nIF v_uid IS DISTINCT FROM v_lc.approver_user_id THEN\nRAISE EXCEPTION 'Only the assigned approver can decide on this decision' USING ERRCODE = '42501';\nEND IF;\nIF v_role NOT IN ('owner', 'admin') THEN\nRAISE EXCEPTION 'Approver no longer has owner or admin access' USING ERRCODE = '42501';\nEND IF;\n\nSELECT * INTO v_req FROM decision_approval_requests\nWHERE workspace_id = p_workspace_id AND outcome = 'pending' FOR UPDATE;\nIF NOT FOUND THEN\nRAISE EXCEPTION 'No pending approval request for this decision' USING ERRCODE = 'P0002';\nEND IF;\nIF decision_material_hash(p_workspace_id) IS DISTINCT FROM v_lc.bound_content_hash THEN\nRAISE EXCEPTION 'The decision changed after it was submitted. It must be resubmitted.' USING ERRCODE = '22023';\nEND IF;\n-- Policy enforcement (Phase 2): verify the decision against the\n-- immutable policy version snapshots bound to this cycle before the\n-- approval is recorded. Rejections and change requests are never\n-- blocked, and ordinary policy modifications or deactivations never\n-- change an in-flight cycle.\nIF p_action = 'approve' THEN\nSELECT count(*) INTO v_bindings_check\nFROM public.decision_policy_cycle_bindings\nWHERE workspace_id = p_workspace_id AND approval_cycle = v_lc.approval_cycle;\nIF v_bindings_check > 0 THEN\nv_policy_result := public.evaluate_decision_governance_policies(p_workspace_id, v_lc.approval_cycle, true);\nIF (v_policy_result->>'policies_apply')::boolean THEN\nIF jsonb_array_length(coalesce(v_policy_result->'blockers', '[]'::jsonb)) > 0 THEN\nRAISE EXCEPTION 'Policy requirements are unresolved: %', (\nSELECT string_agg(b->>'message', ' ') FROM jsonb_array_elements(v_policy_result->'blockers') b\n) USING ERRCODE = '22023';\nEND IF;\nIF (v_policy_result->>'all_satisfied')::boolean IS NOT TRUE THEN\nRAISE EXCEPTION 'Policy requirements are not satisfied: %', (\nSELECT string_agg(r->>'label', ' ') FROM jsonb_array_elements(v_policy_result->'requirements') r\nWHERE (r->>'satisfied')::boolean IS NOT TRUE\n) USING ERRCODE = '22023';\nEND IF;\nIF (v_policy_result->>'min_independent_approvers')::int > 1 THEN\nRAISE EXCEPTION 'The bound policy requires multiple independent approvers. Use the multi-approver workflow.' USING ERRCODE = '22023';\nEND IF;\nEND IF;\nEND IF;\nEND IF;\n\n\nIF p_action = 'approve' THEN\nv_to := 'approved';\nv_event := 'approval_approved';\nv_req_outcome := 'approved';\nv_notify_type := 'approval_approved';\nv_notify_title := 'Decision approved';\nv_notify_content := '\"' || v_decision_name || '\" was approved.';\nELSIF p_action = 'reject' THEN\nIF v_note IS NULL THEN\nRAISE EXCEPTION 'A reason is required to reject a decision' USING ERRCODE = '22023';\nEND IF;\nv_to := 'rejected';\nv_event := 'approval_rejected';\nv_req_outcome := 'rejected';\nv_notify_type := 'approval_rejected';\nv_notify_title := 'Decision rejected';\nv_notify_content := '\"' || v_decision_name || '\" was rejected: ' || v_note;\nELSE\nIF v_note IS NULL THEN\nRAISE EXCEPTION 'Describe the changes needed before returning the decision to Draft' USING ERRCODE = '22023';\nEND IF;\nv_to := 'draft';\nv_event := 'approval_changes_requested';\nv_req_outcome := 'changes_requested';\nv_notify_type := 'approval_changes_requested';\nv_notify_title := 'Changes requested';\nv_notify_content := 'Changes were requested on \"' || v_decision_name || '\": ' || v_note;\nEND IF;\n\nUPDATE decision_approval_requests SET\noutcome = v_req_outcome, decided_by = v_uid, decided_at = now(), justification = v_note,\ndecided_by_name = v_actor_name, decided_by_role = v_role\nWHERE id = v_req.id;\n\nUPDATE decision_lifecycles SET\nstatus = v_to,\ndecided_by = v_uid,\ndecided_at = now(),\ndecision_note = v_note,\nrevision_count = revision_count + CASE WHEN p_action = 'request_changes' THEN 1 ELSE 0 END,\nupdated_at = now()\nWHERE workspace_id = p_workspace_id;\n\nv_notify_user := v_lc.submitted_by;\n\nELSIF p_action = 'withdraw' THEN\nIF v_from <> 'under_review' THEN\nRAISE EXCEPTION 'Only a decision under review can be withdrawn (current status: %)', v_from USING ERRCODE = '22023';\nEND IF;\nv_to := 'draft';\nv_event := 'approval_withdrawn';\n\nUPDATE decision_approval_requests SET\noutcome = 'withdrawn', decided_by = v_uid, decided_at = now(), justification = v_note,\ndecided_by_name = v_actor_name, decided_by_role = v_role\nWHERE workspace_id = p_workspace_id AND outcome = 'pending';\n\nUPDATE decision_lifecycles SET\nstatus = v_to, decision_note = v_note, updated_at = now()\nWHERE workspace_id = p_workspace_id;\n\nELSIF p_action = 'reopen' THEN\nIF v_from <> 'rejected' THEN\nRAISE EXCEPTION 'Only a rejected decision can be reopened (current status: %)', v_from USING ERRCODE = '22023';\nEND IF;\nv_to := 'draft';\nv_event := 'approval_reopened';\nUPDATE decision_lifecycles SET\nstatus = v_to, decision_note = v_note, updated_at = now()\nWHERE workspace_id = p_workspace_id;\n\nELSIF p_action = 'amend' THEN\nIF v_from <> 'approved' THEN\nRAISE EXCEPTION 'Only an approved decision can be amended (current status: %)', v_from USING ERRCODE = '22023';\nEND IF;\nIF v_note IS NULL THEN\nRAISE EXCEPTION 'Describe what is changing before amending an approved decision' USING ERRCODE = '22023';\nEND IF;\nv_to := 'draft';\nv_event := 'approval_amended';\nUPDATE decision_lifecycles SET\nstatus = v_to, decision_note = v_note, updated_at = now()\nWHERE workspace_id = p_workspace_id;\n\nELSE\nRAISE EXCEPTION 'Unknown action: %', p_action USING ERRCODE = '22023';\nEND IF;\n\nSELECT * INTO v_lc FROM decision_lifecycles WHERE workspace_id = p_workspace_id;\n\nINSERT INTO decision_events (workspace_id, event_type, actor_type, actor_id, payload)\nVALUES (\np_workspace_id, v_event, 'user', v_uid::text,\njsonb_build_object(\n'from_status', v_from,\n'to_status', v_to,\n'justification', v_note,\n'approver_user_id', v_lc.approver_user_id,\n'approval_cycle', v_lc.approval_cycle,\n'version_id', v_lc.current_version_id,\n'content_hash', v_lc.bound_content_hash,\n'actor_name', v_actor_name,\n'actor_role', v_role\n)\n);\n\nIF v_notify_user IS NOT NULL THEN\nINSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id)\nVALUES (v_notify_user, v_notify_type, v_notify_title, v_notify_content, p_workspace_id, 'decision', v_uid)\nON CONFLICT (user_id, type, related_id) WHERE is_read = false AND related_type = 'decision'\nDO UPDATE SET\ntitle = EXCLUDED.title,\ncontent = EXCLUDED.content,\nactor_id = EXCLUDED.actor_id,\ncreated_at = now();\nEND IF;\n\nRETURN v_lc;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "decision_material_content",
+    "args": "p_workspace_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 630,
+    "sha256": "f568da4858b907db4977604c62c7845dc20fba76d74d77ef77538b301bda0090",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.decision_material_content(p_workspace_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n    v_content jsonb;\n    v_outcomes jsonb;\nBEGIN\n    v_content :=\n        public.decision_material_content_base(\n            p_workspace_id\n        );\n\n    v_outcomes :=\n        public.decision_outcome_material_content(\n            p_workspace_id\n        );\n\n    IF v_outcomes IS NULL THEN\n        RETURN v_content;\n    END IF;\n\n    RETURN v_content || jsonb_build_object(\n        'outcome_commitments',\n        v_outcomes\n    );\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "decision_material_content_base",
+    "args": "p_workspace_id uuid",
+    "result": "jsonb",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2228,
+    "sha256": "bdffdfd2f45c70cbab4116fe3f4d8ff5bb694414b8b83b48cbcb52efd0d6cea2",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.decision_material_content_base(p_workspace_id uuid)\n RETURNS jsonb\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nSELECT jsonb_build_object(\n'workspace', (\nSELECT jsonb_build_object(\n'name', w.name,\n'description', w.description,\n'decision_status', w.decision_status,\n'decision_category', w.decision_category,\n'domain', w.domain\n)\nFROM workspaces w WHERE w.id = p_workspace_id\n),\n'recommendation', (\nSELECT jsonb_build_object(\n'recommendation', s.recommendation,\n'executive_summary', s.executive_summary\n)\nFROM workspace_synthesis s WHERE s.workspace_id = p_workspace_id\n),\n'financial_commitments', COALESCE((\nSELECT jsonb_agg(\njsonb_build_object(\n'description', fc.description,\n'amount', fc.amount::text,\n'currency', fc.currency,\n'assumptions', fc.assumptions\n)\nORDER BY fc.created_at, fc.id\n)\nFROM decision_financial_commitments fc\nWHERE fc.workspace_id = p_workspace_id\n), '[]'::jsonb),\n'claims', COALESCE((\nSELECT jsonb_agg(\njsonb_build_object(\n'claim_code', c.claim_code,\n'statement', c.statement,\n'claim_type', c.claim_type,\n'assumptions', c.assumptions,\n'confidence', c.confidence,\n'verification_status', c.verification_status,\n'verification_method', c.verification_method,\n'verified_at', c.verified_at,\n'verified_by', c.verified_by,\n'evidence_classification', c.evidence_classification,\n'source_name', c.source_name,\n'source_reference', c.source_reference,\n'supporting_document_ref', c.supporting_document_ref,\n'supporting_notes', c.supporting_notes,\n'validity_period_days', c.validity_period_days,\n'evidence_refs', c.evidence_refs,\n'agent_name', c.agent_name,\n'agent_role', c.agent_role,\n'evidence_basis', CASE\nWHEN EXISTS (SELECT 1 FROM decision_claim_evidence ce WHERE ce.claim_id = c.id)\nTHEN 'hashed_files'\nELSE 'reference_only'\nEND,\n'evidence_sha256', COALESCE((\nSELECT jsonb_agg(COALESCE(f.sha256_hex, 'unhashed:' || f.id::text) ORDER BY COALESCE(f.sha256_hex, 'unhashed:' || f.id::text))\nFROM decision_claim_evidence ce\nJOIN decision_evidence_files f ON f.id = ce.evidence_file_id\nWHERE ce.claim_id = c.id\n), '[]'::jsonb)\n)\nORDER BY c.claim_code, c.id\n)\nFROM decision_claims c\nWHERE c.workspace_id = p_workspace_id\n), '[]'::jsonb)\n)\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "decision_material_hash",
+    "args": "p_workspace_id uuid",
+    "result": "text",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 375,
+    "sha256": "2b1e9bfbe0c5c5b48cb2e52ad9cffb0dadb374bca6c29c11b4485ca9ba7297e6",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.decision_material_hash(p_workspace_id uuid)\n RETURNS text\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n\nSELECT encode(\n    sha256(\n        convert_to(\n            public.decision_material_content(\n                p_workspace_id\n            )::text,\n            'UTF8'\n        )\n    ),\n    'hex'\n);\n\n$function$\n",
+    "hold_reason": null
+  }
+]

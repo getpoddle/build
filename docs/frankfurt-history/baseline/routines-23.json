@@ -1,0 +1,595 @@
+[
+  {
+    "name": "update_organization_member_role",
+    "args": "p_organization_id uuid, p_user_id uuid, p_new_role text",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1001,
+    "sha256": "436cb4db0a6025aab45f6914445b61c6f4c3f445727fc5aee43f2ab28af76ad6",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_organization_member_role(p_organization_id uuid, p_user_id uuid, p_new_role text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_uid uuid:=auth.uid(); v_owner uuid;\nBEGIN\n IF v_uid IS NULL OR p_new_role IS NULL OR p_new_role NOT IN ('admin','member') THEN RAISE EXCEPTION 'Invalid or unauthorized request' USING ERRCODE='42501'; END IF;\n SELECT owner_id INTO v_owner FROM public.organizations WHERE id=p_organization_id FOR UPDATE;\n IF v_owner IS DISTINCT FROM v_uid OR public.get_organization_role(p_organization_id,v_uid) IS DISTINCT FROM 'owner' THEN RAISE EXCEPTION 'Only the organization owner can change member roles' USING ERRCODE='42501'; END IF;\n UPDATE public.organization_members SET role=p_new_role WHERE organization_id=p_organization_id AND user_id=p_user_id AND role<>'owner' AND user_id<>v_owner;\n IF NOT FOUND THEN RAISE EXCEPTION 'Member not found or protected owner'; END IF;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_pod_forecast_stats",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 746,
+    "sha256": "fd7fb6fcf5b1f0751d0e7752ed334d79287ece683b453ebc972a5bd231190556",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_pod_forecast_stats()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_pod_id uuid;\nv_count integer;\nv_avg numeric;\nv_stddev numeric;\nv_disagreement integer;\nBEGIN\nIF TG_OP = 'DELETE' THEN\nv_pod_id := OLD.pod_id;\nELSE\nv_pod_id := NEW.pod_id;\nEND IF;\n\nSELECT\nCOUNT(*),\nCOALESCE(AVG(probability), 0),\nCOALESCE(STDDEV(probability), 0)\nINTO v_count, v_avg, v_stddev\nFROM pod_forecasts\nWHERE pod_id = v_pod_id;\n\nv_disagreement := LEAST(100, ROUND((v_stddev / 50.0) * 100));\n\nUPDATE pods SET\nforecast_count = v_count,\navg_probability = v_avg,\ndisagreement_level = v_disagreement\nWHERE id = v_pod_id;\n\nRETURN COALESCE(NEW, OLD);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_pods_search_vector",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 361,
+    "sha256": "ae65b152e4f58a26ff9fa0ff54909cf8fe9a6f069e41043065f22128c1976bf7",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_pods_search_vector()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nNEW.search_vector :=\nsetweight(to_tsvector('english', COALESCE(NEW.name, '')), 'A') ||\nsetweight(to_tsvector('english', COALESCE(NEW.description, '')), 'B');\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_post_comment_count",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 452,
+    "sha256": "db7dc05c7e5e328a36639a63b13e1138bbb916c45109ae2501a45b95e9c0a27d",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_post_comment_count()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nIF TG_OP = 'INSERT' THEN\nUPDATE posts\nSET comment_count = comment_count + 1\nWHERE id = NEW.post_id;\nRETURN NEW;\nELSIF TG_OP = 'DELETE' THEN\nUPDATE posts\nSET comment_count = GREATEST(0, comment_count - 1)\nWHERE id = OLD.post_id;\nRETURN OLD;\nEND IF;\nRETURN NULL;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_post_comments_updated_at",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 204,
+    "sha256": "55f12710947e3f390d0ec1e81adccfc87b4281469a7fc64a1f9735b7809f3301",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_post_comments_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nBEGIN\nNEW.updated_at = now();\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_post_like_count",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 437,
+    "sha256": "ec2464af0968cec6ba6a3a025e2e5f548e6104d32826ff9a60f578dea100e3d6",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_post_like_count()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nIF TG_OP = 'INSERT' THEN\nUPDATE posts\nSET like_count = like_count + 1\nWHERE id = NEW.post_id;\nRETURN NEW;\nELSIF TG_OP = 'DELETE' THEN\nUPDATE posts\nSET like_count = GREATEST(0, like_count - 1)\nWHERE id = OLD.post_id;\nRETURN OLD;\nEND IF;\nRETURN NULL;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_posts_search_vector",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 292,
+    "sha256": "e54d543f8fa0c3c5508a1130d59ac5a82954d1e30749f851d469b3ef10848b64",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_posts_search_vector()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nNEW.search_vector :=\nsetweight(to_tsvector('english', COALESCE(NEW.content, '')), 'A');\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_profiles_search_vector",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 625,
+    "sha256": "4d01db3f1a8045b178efabc7a593bb0b4766d36fb09ae51109bc094bcdc08d86",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_profiles_search_vector()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nNEW.search_vector :=\nsetweight(to_tsvector('english', COALESCE(NEW.first_name, '')), 'A') ||\nsetweight(to_tsvector('english', COALESCE(NEW.last_name, '')), 'A') ||\nsetweight(to_tsvector('english', COALESCE(NEW.username, '')), 'A') ||\nsetweight(to_tsvector('english', COALESCE(NEW.bio, '')), 'B') ||\nsetweight(to_tsvector('english', COALESCE(NEW.location, '')), 'C') ||\nsetweight(to_tsvector('english', COALESCE(NEW.country, '')), 'C');\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_response_vote_count",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 343,
+    "sha256": "f3382cd86ff606eadac9f5626a1eae4eaea6d66bba77831d6d9a8a22b368cd4c",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_response_vote_count()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nUPDATE challenge_responses\nSET votes_count = (\nSELECT COUNT(*)\nFROM challenge_votes\nWHERE response_id = NEW.response_id\n)\nWHERE id = NEW.response_id;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_stats_on_challenge_response",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 300,
+    "sha256": "32a5f60f47eb114e39da520889884baf7a4600e1574fc62107fb41c7dc8b7e5e",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_stats_on_challenge_response()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nUPDATE user_stats\nSET challenges_completed = challenges_completed + 1\nWHERE user_id = NEW.user_id;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_stats_on_comment",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 279,
+    "sha256": "b68c8eb6c35df482170b75ee3d6864cd5224b3d6e85e22e558f00821a814be09",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_stats_on_comment()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nUPDATE user_stats\nSET comments_count = comments_count + 1\nWHERE user_id = NEW.author_id;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_stats_on_like",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 317,
+    "sha256": "8877c4c1f8b7c4f76add2dc01ca884a481f5a5d0a5ca2149cff1e5e8b07cebb4",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_stats_on_like()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nUPDATE user_stats\nSET likes_received = likes_received + 1\nWHERE user_id = (\nSELECT author_id FROM posts WHERE id = NEW.post_id\n);\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_stats_on_pod_join",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 272,
+    "sha256": "2738bc77e27b455bf6ef90bb9e0d8a0fadc2cd5ef3bfa64c35f336585e1e73af",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_stats_on_pod_join()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nUPDATE user_stats\nSET pods_joined = pods_joined + 1\nWHERE user_id = NEW.user_id;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_stats_on_post",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 270,
+    "sha256": "8b106e1b5a43421c6e77ee4d9a848a1ad155ca0f19659acbe671620f592ec409",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_stats_on_post()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nUPDATE user_stats\nSET posts_count = posts_count + 1\nWHERE user_id = NEW.author_id;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_user_challenge_streak",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1018,
+    "sha256": "c8c1348c31156c961982e8a49d5493ec266e5dce714d843d28bed09b366792d1",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_user_challenge_streak()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nstreak_record RECORD;\nlast_date DATE;\nBEGIN\nSELECT * INTO streak_record\nFROM user_challenge_streaks\nWHERE user_id = NEW.user_id\nFOR UPDATE;\n\nIF streak_record IS NULL THEN\nINSERT INTO user_challenge_streaks (user_id, current_streak, longest_streak, last_participation_date)\nVALUES (NEW.user_id, 1, 1, CURRENT_DATE);\nELSE\nlast_date := streak_record.last_participation_date;\n\nIF CURRENT_DATE = last_date THEN\nRETURN NEW;\nELSIF CURRENT_DATE = last_date + INTERVAL '1 day' THEN\nUPDATE user_challenge_streaks\nSET \ncurrent_streak = current_streak + 1,\nlongest_streak = GREATEST(longest_streak, current_streak + 1),\nlast_participation_date = CURRENT_DATE\nWHERE user_id = NEW.user_id;\nELSE\nUPDATE user_challenge_streaks\nSET \ncurrent_streak = 1,\nlast_participation_date = CURRENT_DATE\nWHERE user_id = NEW.user_id;\nEND IF;\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_user_reputation",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 794,
+    "sha256": "fae084eba4ebcf2c3e44a2fcba54f48723cf1b39d9226e14650f642eab63cdf7",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_user_reputation()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n-- Insert or update user_reputation\nINSERT INTO user_reputation (user_id, insight_score, total_contributions, last_calculated_at, updated_at)\nVALUES (\nNEW.user_id,\nNEW.points,\n1,\nnow(),\nnow()\n)\nON CONFLICT (user_id) DO UPDATE SET\ninsight_score = user_reputation.insight_score + NEW.points,\ntotal_contributions = user_reputation.total_contributions + 1,\nlast_calculated_at = now(),\nupdated_at = now();\n\n-- Also update the denormalized insight_score in profiles\nUPDATE profiles\nSET insight_score = (\nSELECT COALESCE(SUM(points), 0)\nFROM insight_events\nWHERE user_id = NEW.user_id\n)\nWHERE id = NEW.user_id;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_user_streak",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1008,
+    "sha256": "b0f834895b2521fcd1d0248db5a32435d244ad5130c3dbbbe9005b37a1f8fdb3",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_user_streak()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nstreak_record RECORD;\nlast_date DATE;\nBEGIN\nSELECT * INTO streak_record\nFROM user_challenge_streaks\nWHERE user_id = NEW.user_id\nFOR UPDATE;\n\nIF streak_record IS NULL THEN\nINSERT INTO user_challenge_streaks (user_id, current_streak, longest_streak, last_participation_date)\nVALUES (NEW.user_id, 1, 1, CURRENT_DATE);\nELSE\nlast_date := streak_record.last_participation_date;\n\nIF CURRENT_DATE = last_date THEN\nRETURN NEW;\nELSIF CURRENT_DATE = last_date + INTERVAL '1 day' THEN\nUPDATE user_challenge_streaks\nSET \ncurrent_streak = current_streak + 1,\nlongest_streak = GREATEST(longest_streak, current_streak + 1),\nlast_participation_date = CURRENT_DATE\nWHERE user_id = NEW.user_id;\nELSE\nUPDATE user_challenge_streaks\nSET \ncurrent_streak = 1,\nlast_participation_date = CURRENT_DATE\nWHERE user_id = NEW.user_id;\nEND IF;\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_workspace_updated_at",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 218,
+    "sha256": "1679b11b1534c8e4de1a42aedf5bc3bcae1652398d343f59bea97c8ebc6c8489",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_workspace_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nNEW.updated_at = now();\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "user_has_thread_access",
+    "args": "p_thread_id uuid, p_user_id uuid",
+    "result": "boolean",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 743,
+    "sha256": "a7c8863608c6c56e035440075d516bee2796d777f554433c9a148a536f480240",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.user_has_thread_access(p_thread_id uuid, p_user_id uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nSELECT EXISTS (\nSELECT 1 FROM decision_threads dt\nWHERE dt.id = p_thread_id\nAND (\n-- Creator always has access\ndt.created_by = p_user_id\nOR\n-- If not private, pod members have access\n(NOT dt.is_private AND EXISTS (\nSELECT 1 FROM pod_members pm\nWHERE pm.pod_id = dt.pod_id AND pm.user_id = p_user_id\n))\nOR\n-- If private, only invited users with accepted status have access\n(dt.is_private AND EXISTS (\nSELECT 1 FROM decision_thread_invites dti\nWHERE dti.thread_id = dt.id\nAND dti.invited_user_id = p_user_id\nAND dti.status = 'accepted'\n))\n)\n);\n$function$\n",
+    "hold_reason": null
+  }
+]

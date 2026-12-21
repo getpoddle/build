@@ -1,0 +1,298 @@
+[
+  {
+    "name": "enterprise_commercial_audit_write",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 938,
+    "sha256": "7e477dc4eea641341d46bed5ad24f3193b9bd6a0d615e8804d4169a3cfa06e9b",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_commercial_audit_write()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_row jsonb; v_account_id uuid; v_entity_type text;\nBEGIN\nIF TG_OP = 'DELETE' THEN v_row := to_jsonb(OLD); ELSE v_row := to_jsonb(NEW); END IF;\nv_entity_type := CASE TG_TABLE_NAME WHEN 'enterprise_accounts' THEN 'account' WHEN 'enterprise_contracts' THEN 'contract' WHEN 'enterprise_licences' THEN 'licence' ELSE TG_TABLE_NAME END;\nv_account_id := (CASE WHEN TG_TABLE_NAME = 'enterprise_accounts' THEN v_row->>'id' WHEN TG_TABLE_NAME IN ('enterprise_contracts','enterprise_licences') THEN v_row->>'account_id' ELSE NULL END)::uuid;\nINSERT INTO public.enterprise_commercial_audit(entity_type,entity_id,account_id,admin_id,action,details)\nVALUES(v_entity_type,(v_row->>'id')::uuid,v_account_id,auth.uid(),TG_ARGV[0]||'_'||lower(TG_OP),v_row);\nRETURN NULL;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_consume_ai_session",
+    "args": "p_organization_id uuid, p_workspace_id uuid, p_user_id uuid, p_idempotency_key text",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2538,
+    "sha256": "7c8ff54e12f409e4c6dab186312dfefd0f3fbe5ebeddc9e6170ced02c246c43a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_consume_ai_session(p_organization_id uuid, p_workspace_id uuid, p_user_id uuid, p_idempotency_key text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_ent jsonb;\nv_limit integer;\nv_period date := date_trunc('month', now() at time zone 'utc')::date;\nv_used integer;\nv_already boolean := false;\nBEGIN\nIF p_idempotency_key IS NULL OR btrim(p_idempotency_key) = '' THEN\nRETURN jsonb_build_object('allowed', false, 'reason', 'missing_idempotency_key');\nEND IF;\n\n-- Replay protection: an existing log row means this response was already\n-- metered (retry) — return the recorded state without consuming again.\nIF EXISTS (SELECT 1 FROM public.enterprise_ai_session_log s\nWHERE s.idempotency_key = p_idempotency_key) THEN\nv_already := true;\nEND IF;\n\nv_ent := public._enterprise_entitlement_core(p_organization_id);\nIF v_ent ->> 'status' NOT IN ('active','grace') THEN\nRETURN jsonb_build_object('allowed', false, 'reason', 'no_active_licence');\nEND IF;\nv_limit := (v_ent ->> 'ai_session_limit')::integer;\n\nIF NOT v_already THEN\nINSERT INTO public.enterprise_entitlement_usage (organization_id, period_start, ai_sessions_used)\nVALUES (p_organization_id, v_period, 0)\nON CONFLICT (organization_id, period_start) DO NOTHING;\n\nSELECT u.ai_sessions_used INTO v_used\nFROM public.enterprise_entitlement_usage u\nWHERE u.organization_id = p_organization_id AND u.period_start = v_period\nFOR UPDATE;\n\nIF v_limit IS NOT NULL AND v_used >= v_limit THEN\nPERFORM public.enterprise_evaluate_usage_alerts(p_organization_id, v_period);\nRETURN jsonb_build_object('allowed', false, 'reason', 'ai_session_limit_reached', 'used', v_used, 'limit_value', v_limit);\nEND IF;\n\nUPDATE public.enterprise_entitlement_usage\nSET ai_sessions_used = ai_sessions_used + 1, updated_at = now()\nWHERE organization_id = p_organization_id AND period_start = v_period\nRETURNING ai_sessions_used INTO v_used;\n\nINSERT INTO public.enterprise_ai_session_log\n(organization_id, workspace_id, user_id, idempotency_key, period_start)\nVALUES (p_organization_id, p_workspace_id, p_user_id, p_idempotency_key, v_period);\n\nPERFORM public.enterprise_evaluate_usage_alerts(p_organization_id, v_period);\nELSE\nSELECT u.ai_sessions_used INTO v_used\nFROM public.enterprise_entitlement_usage u\nWHERE u.organization_id = p_organization_id AND u.period_start = v_period;\nv_used := COALESCE(v_used, 0);\nEND IF;\n\nRETURN jsonb_build_object('allowed', true, 'used', v_used, 'limit_value', v_limit);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_evaluate_usage_alerts",
+    "args": "p_organization_id uuid, p_period_start date",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2426,
+    "sha256": "5e9379ee7d16df696cd113ceddf8c5d09392f0e3f717a6637120b7915889698f",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_evaluate_usage_alerts(p_organization_id uuid, p_period_start date)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_ent jsonb;\nv_used integer;\nv_limit integer;\nv_threshold integer;\nv_pct integer;\nv_org_name text;\nv_admin uuid;\nBEGIN\nv_ent := public._enterprise_entitlement_core(p_organization_id);\nv_limit := (v_ent ->> 'ai_session_limit')::integer;\nIF v_limit IS NULL OR v_limit <= 0 THEN RETURN; END IF;\n\nv_used := COALESCE((v_ent -> 'usage' ->> 'ai_sessions_used')::integer, 0);\nv_pct := (v_used * 100) / v_limit;\nIF v_pct < 70 THEN RETURN; END IF;\nv_threshold := CASE WHEN v_pct >= 100 THEN 100 WHEN v_pct >= 85 THEN 85 ELSE 70 END;\n\n-- One notification per period per threshold (higher thresholds fire once\n-- each; a re-check at the same threshold is a no-op).\nINSERT INTO public.enterprise_usage_alerts (organization_id, period_start, threshold)\nVALUES (p_organization_id, p_period_start, v_threshold)\nON CONFLICT (organization_id, period_start, threshold) DO NOTHING;\nIF NOT FOUND THEN RETURN; END IF;\n\nSELECT o.name INTO v_org_name FROM public.organizations o WHERE o.id = p_organization_id;\n\nFOR v_admin IN\nSELECT user_id FROM public.organization_members\nWHERE organization_id = p_organization_id AND role IN ('owner','admin')\nLOOP\nBEGIN\nINSERT INTO public.notifications (user_id, type, title, content, related_id, related_type)\nVALUES (\nv_admin,\n'enterprise_usage_alert',\nCASE v_threshold WHEN 100 THEN 'AI allowance reached' ELSE 'AI allowance ' || v_threshold || '% used' END,\n'Your organization ' || COALESCE(v_org_name, '') || ' has used ' || v_used ||\n' of ' || v_limit || ' included AI sessions for this period. Contact Enterprise Sales to review your allowance.',\np_organization_id,\n'organization'\n);\nEXCEPTION WHEN OTHERS THEN\n-- Alerting must never break session metering.\nNULL;\nEND;\nEND LOOP;\n\nFOR v_admin IN SELECT id FROM public.admins\nLOOP\nBEGIN\nINSERT INTO public.notifications (user_id, type, title, content, related_id, related_type)\nVALUES (\nv_admin,\n'enterprise_usage_alert',\n'Enterprise usage ' || v_threshold || '%: ' || COALESCE(v_org_name, p_organization_id::text),\n'AI session allowance at ' || v_pct || '% (' || v_used || '/' || v_limit || ') for period starting ' || p_period_start::text || '.',\np_organization_id,\n'organization'\n);\nEXCEPTION WHEN OTHERS THEN\nNULL;\nEND;\nEND LOOP;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_finalize_ai_consumption",
+    "args": "p_reservation_id uuid, p_provider text, p_model text, p_input_tokens integer, p_output_tokens integer, p_session_id text, p_estimated_cost_usd numeric",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 901,
+    "sha256": "8c254e1b3399a2a0d4907dddf0be38fe32d1eb48aaab8a0b73507850d0213da8",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_finalize_ai_consumption(p_reservation_id uuid, p_provider text, p_model text, p_input_tokens integer, p_output_tokens integer, p_session_id text, p_estimated_cost_usd numeric)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_updated record;\nBEGIN\nUPDATE public.enterprise_ai_consumption\nSET provider = p_provider,\nmodel = p_model,\ninput_tokens = p_input_tokens,\noutput_tokens = p_output_tokens,\nsession_id = COALESCE(p_session_id, session_id),\nestimated_cost_usd = p_estimated_cost_usd,\noutcome = 'finalized',\nfinalized_at = now()\nWHERE id = p_reservation_id AND outcome = 'reserved'\nRETURNING reservation_key INTO v_updated;\nIF NOT FOUND THEN\nRETURN jsonb_build_object('finalized', false);\nEND IF;\nRETURN jsonb_build_object('finalized', true, 'reservation_key', v_updated.reservation_key);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_has_capability",
+    "args": "p_organization_id uuid, p_capability text",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 916,
+    "sha256": "b6dcc57b3ff3cb39c960cc99034cb45e3bca4fffb49e26acf26c6495d34c05ef",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_has_capability(p_organization_id uuid, p_capability text)\n RETURNS boolean\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_ent jsonb;\nv_caps jsonb;\nBEGIN\nIF p_organization_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.organizations WHERE id = p_organization_id) AND NOT EXISTS (SELECT 1 FROM public.enterprise_accounts WHERE organization_id = p_organization_id) AND NOT EXISTS (SELECT 1 FROM public.enterprise_licences WHERE organization_id = p_organization_id) THEN\nRETURN true;\nEND IF;\nv_ent := public._enterprise_entitlement_core(p_organization_id);\nIF v_ent ->> 'status' NOT IN ('active','grace') THEN\nRETURN false;\nEND IF;\nv_caps := v_ent -> 'capabilities';\nIF v_caps IS NULL OR v_caps = 'null'::jsonb THEN\nRETURN true;  -- not contractually configured: default allow\nEND IF;\nRETURN v_caps ? p_capability;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_licence_action",
+    "args": "p_licence_id uuid, p_action text, p_months integer, p_new_authorized_users integer, p_new_max_workspaces integer, p_new_max_departments integer, p_new_ai_session_limit integer",
+    "result": "text",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 3879,
+    "sha256": "b2517a67ec1faaa016877e9b6c6f4235c2dbcaba4b30d713a889760c796ccf93",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_licence_action(p_licence_id uuid, p_action text, p_months integer DEFAULT NULL::integer, p_new_authorized_users integer DEFAULT NULL::integer, p_new_max_workspaces integer DEFAULT NULL::integer, p_new_max_departments integer DEFAULT NULL::integer, p_new_ai_session_limit integer DEFAULT NULL::integer)\n RETURNS text\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_licence enterprise_licences%ROWTYPE;\nv_new_status text;\nv_new_end date;\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM admins WHERE admins.id = auth.uid()) THEN\nRAISE EXCEPTION 'Not authorized';\nEND IF;\n\nSELECT * INTO v_licence FROM enterprise_licences WHERE id = p_licence_id FOR UPDATE;\nIF v_licence.id IS NULL THEN\nRAISE EXCEPTION 'Licence not found';\nEND IF;\n\nCASE p_action\nWHEN 'activate' THEN\nIF v_licence.status NOT IN ('pending_activation') THEN\nRAISE EXCEPTION 'Licence cannot be activated from status %', v_licence.status;\nEND IF;\nv_new_status := 'active';\nUPDATE enterprise_licences\nSET status = 'active', activated_at = now(), updated_at = now()\nWHERE id = p_licence_id;\nWHEN 'suspend' THEN\nIF v_licence.status <> 'active' THEN\nRAISE EXCEPTION 'Only active licences can be suspended';\nEND IF;\nv_new_status := 'suspended';\nUPDATE enterprise_licences\nSET status = 'suspended', suspended_at = now(), updated_at = now()\nWHERE id = p_licence_id;\nWHEN 'reactivate' THEN\nIF v_licence.status <> 'suspended' THEN\nRAISE EXCEPTION 'Licence cannot be reactivated from status %', v_licence.status;\nEND IF;\nIF v_licence.access_end IS NOT NULL AND v_licence.access_end < CURRENT_DATE THEN\nRAISE EXCEPTION 'Expired licence must be renewed';\nEND IF;\nv_new_status := 'active';\nUPDATE enterprise_licences\nSET status = 'active', suspended_at = NULL, updated_at = now()\nWHERE id = p_licence_id;\nWHEN 'renew' THEN\nIF v_licence.status NOT IN ('active','expired','suspended') THEN\nRAISE EXCEPTION 'Licence cannot be renewed from status %', v_licence.status;\nEND IF;\nIF p_months IS NULL OR p_months < 1 OR p_months > 60 THEN\nRAISE EXCEPTION 'Renewal period must be between 1 and 60 months';\nEND IF;\nv_new_end := COALESCE(\nGREATEST(v_licence.access_end, CURRENT_DATE),\nCURRENT_DATE\n) + (p_months || ' months')::interval;\nv_new_status := 'active';\nUPDATE enterprise_licences\nSET status = 'active', access_end = v_new_end, suspended_at = NULL, updated_at = now()\nWHERE id = p_licence_id;\nWHEN 'expand' THEN\nIF v_licence.status NOT IN ('active','suspended','pending_activation') THEN\nRAISE EXCEPTION 'Licence cannot be expanded from status %', v_licence.status;\nEND IF;\nv_new_status := v_licence.status;\nUPDATE enterprise_licences\nSET authorized_users = COALESCE(p_new_authorized_users, authorized_users),\nmax_workspaces = COALESCE(p_new_max_workspaces, max_workspaces),\nmax_departments = COALESCE(p_new_max_departments, max_departments),\nai_session_limit = COALESCE(p_new_ai_session_limit, ai_session_limit),\nlicence_type = v_licence.licence_type,\nupdated_at = now()\nWHERE id = p_licence_id;\nWHEN 'terminate' THEN\nIF v_licence.status IN ('terminated') THEN\nRAISE EXCEPTION 'Licence is already terminated';\nEND IF;\nv_new_status := 'terminated';\nUPDATE enterprise_licences\nSET status = 'terminated', terminated_at = now(), updated_at = now()\nWHERE id = p_licence_id;\nELSE\nRAISE EXCEPTION 'Unknown licence action';\nEND CASE;\n\nINSERT INTO enterprise_commercial_audit (entity_type, entity_id, account_id, admin_id, action, details)\nVALUES ('licence_action', p_licence_id, v_licence.account_id, auth.uid(), 'licence_' || p_action,\njsonb_build_object(\n'previous_status', v_licence.status,\n'new_status', v_new_status,\n'months', p_months,\n'new_authorized_users', p_new_authorized_users,\n'new_max_workspaces', p_new_max_workspaces,\n'new_max_departments', p_new_max_departments,\n'new_ai_session_limit', p_new_ai_session_limit\n));\n\nRETURN v_new_status;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_reconcile_ai_consumption",
+    "args": "p_reservation_id uuid, p_outcome text",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1227,
+    "sha256": "ad12d3741873f4fca9cf53c6aecb34d36da0e9f5fe3215cd83e1ca0da2b3c24a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_reconcile_ai_consumption(p_reservation_id uuid, p_outcome text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_row record;\nBEGIN\nIF p_outcome NOT IN ('released','failed_pre_cost','failed_post_cost') THEN\nRETURN jsonb_build_object('reconciled', false, 'reason', 'invalid_outcome');\nEND IF;\n\nSELECT organization_id, period_start, outcome INTO v_row\nFROM public.enterprise_ai_consumption\nWHERE id = p_reservation_id AND outcome = 'reserved'\nFOR UPDATE;\nIF NOT FOUND THEN\nRETURN jsonb_build_object('reconciled', false, 'reason', 'not_in_reserved_state');\nEND IF;\n\nUPDATE public.enterprise_ai_consumption\nSET outcome = p_outcome, finalized_at = now()\nWHERE id = p_reservation_id;\n\n-- Return the allowance only when the provider was never reached.\nIF p_outcome IN ('released','failed_pre_cost') AND v_row.organization_id IS NOT NULL THEN\nUPDATE public.enterprise_entitlement_usage\nSET ai_sessions_used = GREATEST(ai_sessions_used - 1, 0), updated_at = now()\nWHERE organization_id = v_row.organization_id AND period_start = v_row.period_start;\nEND IF;\n\nRETURN jsonb_build_object('reconciled', true, 'outcome', p_outcome);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_record_ai_consumption_system",
+    "args": "p_organization_id uuid, p_workspace_id uuid, p_user_id uuid, p_operation_type text, p_provider text, p_model text, p_input_tokens integer, p_output_tokens integer, p_session_id text, p_estimated_cost_usd numeric, p_outcome text, p_reservation_key text",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1348,
+    "sha256": "830ddf084fefa0057ddeeacac1f3507f4b2ea124cc9715a795fac8f11cd0fa22",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_record_ai_consumption_system(p_organization_id uuid, p_workspace_id uuid, p_user_id uuid, p_operation_type text, p_provider text, p_model text, p_input_tokens integer, p_output_tokens integer, p_session_id text, p_estimated_cost_usd numeric, p_outcome text DEFAULT 'finalized'::text, p_reservation_key text DEFAULT NULL::text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_key text := COALESCE(p_reservation_key, 'sys-' || gen_random_uuid()::text);\nv_id uuid;\nBEGIN\nIF p_outcome NOT IN ('finalized','failed_pre_cost','failed_post_cost') THEN\nRETURN jsonb_build_object('recorded', false, 'reason', 'invalid_outcome');\nEND IF;\n\nINSERT INTO public.enterprise_ai_consumption\n(reservation_key, organization_id, workspace_id, user_id, operation_type,\nprovider, model, input_tokens, output_tokens, session_id,\nestimated_cost_usd, outcome, finalized_at)\nVALUES\n(v_key, p_organization_id, p_workspace_id, p_user_id, p_operation_type,\np_provider, p_model, p_input_tokens, p_output_tokens, p_session_id,\np_estimated_cost_usd, p_outcome, CASE WHEN p_outcome = 'finalized' THEN now() ELSE NULL END)\nON CONFLICT (reservation_key) DO NOTHING\nRETURNING id INTO v_id;\n\nRETURN jsonb_build_object('recorded', v_id IS NOT NULL, 'reservation_key', v_key);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_record_infrastructure_failure",
+    "args": "p_organization_id uuid, p_operation_type text, p_detail text",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1560,
+    "sha256": "d3b7df5beeb1aac110b2e723bbe44efbe473b7c28271960c9cbf6e65e6758754",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_record_infrastructure_failure(p_organization_id uuid, p_operation_type text, p_detail text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_recent integer;\nv_admin uuid;\nBEGIN\nBEGIN\nINSERT INTO public.enterprise_infrastructure_failure_log (organization_id, operation_type, detail)\nVALUES (p_organization_id, p_operation_type, left(COALESCE(p_detail, ''), 1000));\n\n-- Deduplicate: at most one platform-admin alert per org+operation+hour.\nSELECT count(*) INTO v_recent\nFROM public.enterprise_infrastructure_failure_log\nWHERE organization_id = p_organization_id\nAND operation_type = p_operation_type\nAND created_at > now() - interval '1 hour';\nIF v_recent > 1 THEN\nRETURN;\nEND IF;\n\nFOR v_admin IN SELECT id FROM public.admins\nLOOP\nBEGIN\nINSERT INTO public.notifications (user_id, type, title, content, related_id, related_type)\nVALUES (\nv_admin,\n'enterprise_infrastructure_alert',\n'AI operation infrastructure failure',\n'An AI operation (' || p_operation_type || ') could not be authorized or completed for organization '\n|| COALESCE(p_organization_id::text, 'unknown') || '. Affected users receive a retryable message; no unbounded provider spend occurred. Detail: '\n|| left(COALESCE(p_detail, ''), 300),\np_organization_id,\n'organization'\n);\nEXCEPTION WHEN OTHERS THEN\n-- Alerting must never break the billable operation's error path.\nNULL;\nEND;\nEND LOOP;\nEXCEPTION WHEN OTHERS THEN\n-- Recording must never break the caller's response path.\nNULL;\nEND;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_reserve_ai_session",
+    "args": "p_organization_id uuid, p_workspace_id uuid, p_user_id uuid, p_operation_type text, p_idempotency_key text",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 3622,
+    "sha256": "0414e7d9ecc87184285874815b79c052b7997e101c483b9e89ff8f0cb6c52b36",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_reserve_ai_session(p_organization_id uuid, p_workspace_id uuid, p_user_id uuid, p_operation_type text, p_idempotency_key text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_existing record;\nv_ent jsonb;\nv_limit integer;\nv_period date := (date_trunc('month', now() at time zone 'utc'))::date;\nv_used integer;\nv_reservation_id uuid;\nv_request_id uuid;\nBEGIN\nIF p_idempotency_key IS NULL OR btrim(p_idempotency_key) = '' THEN\nRETURN jsonb_build_object('allowed', false, 'reason', 'missing_idempotency_key');\nEND IF;\n\nIF p_organization_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.organizations WHERE id = p_organization_id) AND NOT EXISTS (SELECT 1 FROM public.enterprise_accounts WHERE organization_id = p_organization_id) AND NOT EXISTS (SELECT 1 FROM public.enterprise_licences WHERE organization_id = p_organization_id) THEN\nRETURN jsonb_build_object('allowed', true, 'reason', 'legacy_non_enterprise');\nEND IF;\nv_ent := public._enterprise_entitlement_core(p_organization_id);\nIF v_ent ->> 'status' NOT IN ('active','grace') THEN\nRETURN jsonb_build_object('allowed', false, 'reason', 'no_active_licence');\nEND IF;\nv_limit := (v_ent ->> 'ai_session_limit')::integer;\n\n-- Serialize per-organization against concurrent reservations.\nPERFORM pg_advisory_xact_lock(hashtext('ent_ai_' || COALESCE(p_organization_id::text, 'none')));\n\n-- Replay protection: return the recorded decision without consuming again.\nSELECT id, request_id, outcome, organization_id, workspace_id, user_id, operation_type INTO v_existing\nFROM public.enterprise_ai_consumption\nWHERE reservation_key = p_idempotency_key;\nIF FOUND THEN\nIF v_existing.organization_id IS DISTINCT FROM p_organization_id OR v_existing.workspace_id IS DISTINCT FROM p_workspace_id OR v_existing.user_id IS DISTINCT FROM p_user_id OR v_existing.operation_type IS DISTINCT FROM p_operation_type THEN\nRETURN jsonb_build_object('allowed',false,'reason','idempotency_conflict');\nEND IF;\nRETURN jsonb_build_object(\n'allowed', v_existing.outcome IN ('reserved','finalized'),\n'reservation_id', v_existing.id,\n'request_id', v_existing.request_id,\n'replayed', true\n);\nEND IF;\n\n\n\nINSERT INTO public.enterprise_entitlement_usage (organization_id, period_start, ai_sessions_used)\nVALUES (p_organization_id, v_period, 0)\nON CONFLICT (organization_id, period_start) DO NOTHING;\n\nSELECT u.ai_sessions_used INTO v_used\nFROM public.enterprise_entitlement_usage u\nWHERE u.organization_id = p_organization_id AND u.period_start = v_period\nFOR UPDATE;\n\nIF v_limit IS NOT NULL AND COALESCE(v_used, 0) >= v_limit THEN\nPERFORM public.enterprise_evaluate_usage_alerts(p_organization_id, v_period);\nRETURN jsonb_build_object('allowed', false, 'reason', 'ai_session_limit_reached',\n'used', COALESCE(v_used, 0), 'limit_value', v_limit);\nEND IF;\n\nUPDATE public.enterprise_entitlement_usage\nSET ai_sessions_used = ai_sessions_used + 1, updated_at = now()\nWHERE organization_id = p_organization_id AND period_start = v_period\nRETURNING ai_sessions_used INTO v_used;\n\nINSERT INTO public.enterprise_ai_consumption\n(reservation_key, organization_id, workspace_id, user_id, operation_type, period_start)\nVALUES\n(p_idempotency_key, p_organization_id, p_workspace_id, p_user_id, p_operation_type, v_period)\nRETURNING id, request_id INTO v_reservation_id, v_request_id;\n\nPERFORM public.enterprise_evaluate_usage_alerts(p_organization_id, v_period);\n\nRETURN jsonb_build_object('allowed', true, 'reservation_id', v_reservation_id,\n'request_id', v_request_id, 'used', v_used, 'limit_value', v_limit);\nEND;\n$function$\n",
+    "hold_reason": null
+  }
+]

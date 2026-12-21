@@ -1,0 +1,623 @@
+[
+  {
+    "name": "enterprise_api_admin_developer_access",
+    "args": "p_account uuid, p_user uuid, p_grant boolean",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1272,
+    "sha256": "a3daa59e6833e2679c567d9fa4f795567b192a95ae5ec0a5165bab66f7695d00",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_developer_access(p_account uuid, p_user uuid, p_grant boolean)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n IF p_grant IS NULL THEN RAISE EXCEPTION 'Invalid grant'; END IF;\n IF p_grant AND NOT EXISTS (SELECT 1 FROM public.enterprise_accounts a JOIN public.organizations o ON o.id=a.organization_id WHERE a.id=p_account AND a.status='active' AND (o.owner_id=p_user OR EXISTS(SELECT 1 FROM public.organization_members m WHERE m.organization_id=o.id AND m.user_id=p_user))) THEN RAISE EXCEPTION 'User must be a member of this customer organization'; END IF;\n IF p_grant THEN INSERT INTO public.enterprise_api_developers(account_id,user_id) VALUES(p_account,p_user) ON CONFLICT DO NOTHING;\n ELSE DELETE FROM public.enterprise_api_developers WHERE account_id=p_account AND user_id=p_user; END IF;\n INSERT INTO public.enterprise_api_audit_logs(account_id,actor_id,action) VALUES(p_account,auth.uid(),CASE WHEN p_grant THEN 'developer_access_granted:' ELSE 'developer_access_revoked:' END||p_user::text);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_developer_candidates",
+    "args": "p_account uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 757,
+    "sha256": "b625ce49411ec5a219342c90f9c312df7b9afd8e95c47dfade0860c6adad3257",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_developer_candidates(p_account uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$ BEGIN\n IF auth.uid() IS NULL OR NOT EXISTS (SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('user_id',u.id,'email',u.email) ORDER BY u.email),'[]'::jsonb) FROM public.enterprise_accounts a JOIN public.organizations o ON o.id=a.organization_id JOIN auth.users u ON (u.id=o.owner_id OR EXISTS (SELECT 1 FROM public.organization_members m WHERE m.organization_id=o.id AND m.user_id=u.id)) WHERE a.id=p_account AND a.status='active');\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_developers",
+    "args": "p_account uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 591,
+    "sha256": "d1c1356ffcde953e7ebc13b7d5c5dc27c19309e2d10abd5acbfd3644536ab33c",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_developers(p_account uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('user_id',d.user_id,'email',u.email,'created_at',d.created_at)),'[]'::jsonb) FROM public.enterprise_api_developers d JOIN auth.users u ON u.id=d.user_id WHERE d.account_id=p_account);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_economics",
+    "args": "",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1831,
+    "sha256": "b970e01d69c8d05128fe1b8856cea797c0f271380254893126a9fc7d4458945b",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_economics()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN (SELECT coalesce(jsonb_agg(to_jsonb(s)),'[]'::jsonb) FROM (\n SELECT e.account_id,e.product_code,e.contract_id,n.currency,n.annual_price_minor,\n CASE WHEN n.currency='USD' THEN n.annual_price_minor::numeric/1200 ELSE NULL END AS monthly_quoted_usd,\n costs.estimated_usd,costs.unpriced_calls,costs.recorded_calls\n FROM public.enterprise_api_entitlements e\n JOIN public.enterprise_contracts c ON c.id=e.contract_id AND c.account_id=e.account_id\n LEFT JOIN public.enterprise_api_negotiated_prices n ON n.account_id=e.account_id AND n.contract_id=e.contract_id AND n.product_code=e.product_code\n LEFT JOIN LATERAL (\n SELECT sum((u.input_tokens*p.input_usd_per_million+u.output_tokens*p.output_usd_per_million)/1000000) AS estimated_usd,\n count(*) FILTER(WHERE p.provider IS NULL OR u.input_tokens IS NULL OR u.output_tokens IS NULL) AS unpriced_calls,count(*) AS recorded_calls\n FROM public.enterprise_api_provider_usage u\n LEFT JOIN LATERAL (SELECT * FROM public.enterprise_api_provider_prices p WHERE p.provider=u.provider AND p.model=u.model AND p.effective_from<=u.created_at ORDER BY p.effective_from DESC LIMIT 1) p ON true\n WHERE u.account_id=e.account_id AND u.product_code=e.product_code AND u.created_at>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'\n ) costs ON true\n WHERE e.enabled AND e.valid_from<=now() AND e.valid_until>now() AND c.status='active' AND c.start_date<=(now() AT TIME ZONE 'UTC')::date AND c.end_date>=(now() AT TIME ZONE 'UTC')::date\n ) s);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_execution_summary",
+    "args": "",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1360,
+    "sha256": "e43bc5aaa7890cda96ce7b301179e3afb12a33d50dbd79a74a61f992f34e2330",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_execution_summary()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN (SELECT coalesce(jsonb_agg(to_jsonb(s)),'[]'::jsonb) FROM (\n SELECT r.account_id,r.product_code,count(*) AS reserved,\n count(*) FILTER(WHERE w.status='completed') AS completed,\n count(*) FILTER(WHERE w.status='failed') AS failed,\n count(*) FILTER(WHERE w.status='running') AS running,\n count(*) FILTER(WHERE w.id IS NULL) AS missing_session,\n count(*) FILTER(WHERE c.request_id IS NOT NULL) AS credited,\n avg(extract(epoch FROM (w.completed_at-w.created_at))) FILTER(WHERE w.status='completed') AS mean_completed_seconds\n FROM public.enterprise_api_requests r\n LEFT JOIN public.enterprise_api_war_room_sessions w ON w.account_id=r.account_id AND w.product_code=r.product_code AND w.request_id=r.request_id\n LEFT JOIN public.enterprise_api_quota_credits c ON c.account_id=r.account_id AND c.product_code=r.product_code AND c.request_id=r.request_id\n WHERE r.product_code='war_room' AND r.created_at>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'\n GROUP BY r.account_id,r.product_code) s);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_failed_sessions",
+    "args": "",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 935,
+    "sha256": "92ed6f83526f5f6f1cdf5317e9788633880e437bcc1493ff3ee7edec14791f80",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_failed_sessions()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN (SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY s.completed_at DESC),'[]'::jsonb) FROM (\n SELECT f.account_id,f.product_code,f.request_id,f.completed_at,c.created_at AS credited_at\n FROM (SELECT account_id,product_code,request_id,completed_at FROM public.enterprise_api_war_room_sessions WHERE status='failed'\n UNION ALL SELECT account_id,product_code,request_id,completed_at FROM public.enterprise_api_synthesis_sessions WHERE status='failed') f\n LEFT JOIN public.enterprise_api_quota_credits c USING(account_id,product_code,request_id)\n ORDER BY f.completed_at DESC LIMIT 200) s);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_recover_abandoned",
+    "args": "",
+    "result": "integer",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 967,
+    "sha256": "0cae003c8de512de293d0dcd43bcce4c2d25cbe2655c724133beb8034d8e371c",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_recover_abandoned()\n RETURNS integer\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE n integer;\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n WITH recovered AS (\n UPDATE public.enterprise_api_war_room_sessions SET status='failed',completed_at=now()\n WHERE id IN (SELECT id FROM public.enterprise_api_war_room_sessions WHERE status='running' AND created_at<now()-interval '30 minutes' ORDER BY created_at LIMIT 200 FOR UPDATE SKIP LOCKED)\n AND status='running' RETURNING account_id,request_id\n ), logged AS (\n INSERT INTO public.enterprise_api_audit_logs(account_id,actor_id,action)\n SELECT account_id,auth.uid(),'abandoned_session_recovered:'||request_id::text FROM recovered RETURNING id\n ) SELECT count(*)::integer INTO n FROM logged;\n RETURN n;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_revoke",
+    "args": "p_key uuid",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 669,
+    "sha256": "75c5f9bd51a1ab0390a2e3c4cc1bc792212da3352454b6cff4cde7c101e7dae4",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_revoke(p_key uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_account uuid;\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN\n RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n UPDATE public.enterprise_api_keys SET revoked_at=now() WHERE id=p_key AND revoked_at IS NULL RETURNING account_id INTO v_account;\n IF NOT FOUND THEN RETURN false; END IF;\n INSERT INTO public.enterprise_api_audit_logs(account_id,actor_id,action) VALUES(v_account,auth.uid(),'key_revoked');\n RETURN true;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_set_entitlement",
+    "args": "p_account uuid, p_contract uuid, p_product text, p_enabled boolean, p_limit bigint, p_from timestamp with time zone, p_until timestamp with time zone",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1535,
+    "sha256": "b583f0f8f063461594e138dcc135a7cdcf861ce3d2e335c0f229bab2b3c4bd65",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_set_entitlement(p_account uuid, p_contract uuid, p_product text, p_enabled boolean, p_limit bigint, p_from timestamp with time zone, p_until timestamp with time zone)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN\n RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n IF p_enabled AND NOT EXISTS(SELECT 1 FROM public.enterprise_contracts c JOIN public.enterprise_accounts a ON a.id=c.account_id WHERE c.id=p_contract AND c.account_id=p_account AND c.status='active' AND a.status='active' AND c.start_date IS NOT NULL AND c.end_date IS NOT NULL AND p_from >= (c.start_date::timestamp AT TIME ZONE 'UTC') AND p_until <= ((c.end_date+1)::timestamp AT TIME ZONE 'UTC')) THEN\n RAISE EXCEPTION 'Active matching contract and valid dates required'; END IF;\n INSERT INTO public.enterprise_api_entitlements(account_id,contract_id,product_code,enabled,monthly_limit,valid_from,valid_until)\n VALUES(p_account,p_contract,p_product,p_enabled,p_limit,p_from,p_until)\n ON CONFLICT(account_id,product_code) DO UPDATE SET contract_id=excluded.contract_id,enabled=excluded.enabled,monthly_limit=excluded.monthly_limit,valid_from=excluded.valid_from,valid_until=excluded.valid_until;\n INSERT INTO public.enterprise_api_audit_logs(account_id,actor_id,action) VALUES(p_account,auth.uid(),'entitlement:'||p_product||':'||p_enabled::text);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_set_product",
+    "args": "p_code text, p_enabled boolean",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 629,
+    "sha256": "57ea5c963e845d5caa226e2148c6e3da7e0df7165ea4ba5fa84595441f41c8f8",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_set_product(p_code text, p_enabled boolean)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN\n RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n UPDATE public.enterprise_api_products SET enabled=p_enabled WHERE code=p_code;\n IF NOT FOUND THEN RAISE EXCEPTION 'Unknown product'; END IF;\n INSERT INTO public.enterprise_api_audit_logs(actor_id,action) VALUES(auth.uid(),'product:'||p_code||':'||p_enabled::text);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_set_provider_price",
+    "args": "p_provider text, p_model text, p_from timestamp with time zone, p_input numeric, p_output numeric",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 933,
+    "sha256": "7d4fb6d2f0be86dc8ceb634cb067cc705736abc60951acd853e4725fe42403a9",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_set_provider_price(p_provider text, p_model text, p_from timestamp with time zone, p_input numeric, p_output numeric)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n IF p_provider NOT IN ('anthropic','openai') OR length(trim(p_model)) NOT BETWEEN 1 AND 120 OR p_from IS NULL OR p_input IS NULL OR p_output IS NULL OR p_input<0 OR p_output<0 OR p_input>100000 OR p_output>100000 THEN RAISE EXCEPTION 'Invalid pricing'; END IF;\n INSERT INTO public.enterprise_api_provider_prices VALUES(p_provider,p_model,p_from,p_input,p_output);\n INSERT INTO public.enterprise_api_audit_logs(actor_id,action) VALUES(auth.uid(),'provider_price_added:'||p_provider||':'||p_model);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_set_rate",
+    "args": "p_account uuid, p_product text, p_rate integer",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 818,
+    "sha256": "bb17f173d44fbd780b8537550897338539393893deeb17dbeebd4157f27f0a43",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_set_rate(p_account uuid, p_product text, p_rate integer)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n IF p_rate IS NULL OR p_rate NOT BETWEEN 1 AND 10000 THEN RAISE EXCEPTION 'Invalid rate'; END IF;\n UPDATE public.enterprise_api_entitlements SET requests_per_minute=p_rate WHERE account_id=p_account AND product_code=p_product;\n IF NOT FOUND THEN RAISE EXCEPTION 'Entitlement not found'; END IF;\n INSERT INTO public.enterprise_api_audit_logs(account_id,actor_id,action) VALUES(p_account,auth.uid(),'rate_limit:'||p_product||':'||p_rate::text);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_snapshot",
+    "args": "",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1103,
+    "sha256": "5f7230b894212f8226d309ec49618ee590bb6db01c8feb26663c716b3c55d54a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_snapshot()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN\n RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN jsonb_build_object(\n 'products',(SELECT coalesce(jsonb_agg(to_jsonb(p)),'[]'::jsonb) FROM public.enterprise_api_products p),\n 'entitlements',(SELECT coalesce(jsonb_agg(to_jsonb(e)),'[]'::jsonb) FROM public.enterprise_api_entitlements e),\n 'keys',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',k.id,'account_id',k.account_id,'created_at',k.created_at,'expires_at',k.expires_at,'revoked_at',k.revoked_at)),'[]'::jsonb) FROM public.enterprise_api_keys k),\n 'scopes',(SELECT coalesce(jsonb_agg(to_jsonb(s)),'[]'::jsonb) FROM public.enterprise_api_key_scopes s),\n 'usage',(SELECT coalesce(jsonb_agg(to_jsonb(u)),'[]'::jsonb) FROM public.enterprise_api_usage u WHERE period_start >= (date_trunc('month',now() AT TIME ZONE 'UTC')-interval '2 months')::date));\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_suites",
+    "args": "",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 448,
+    "sha256": "bf4e723f681214644bb9459751b6d1225dfe031fbf342c917f4b861e782736cc",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_suites()\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$ BEGIN\nIF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\nRETURN (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.suite_code,s.product_code) FROM public.enterprise_api_suite_products s); END $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_admin_usage_summary",
+    "args": "",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 819,
+    "sha256": "4063e447dd74ec9ed9b4efddf227306d3c2dc64c91776f68f55aef2cf5ecda69",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_admin_usage_summary()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN (SELECT coalesce(jsonb_agg(to_jsonb(s)),'[]'::jsonb) FROM (\n SELECT account_id,product_code,provider,model,count(*) AS provider_calls,sum(input_tokens) AS input_tokens,sum(output_tokens) AS output_tokens,count(*) FILTER(WHERE input_tokens IS NULL OR output_tokens IS NULL) AS unknown_usage\n FROM public.enterprise_api_provider_usage WHERE created_at>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'\n GROUP BY account_id,product_code,provider,model) s);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_authorize",
+    "args": "p_digest text, p_product text",
+    "result": "TABLE(account_id uuid, key_id uuid, monthly_limit bigint)",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1409,
+    "sha256": "3868f276c15f2c87293b6e8f36d64cf177d9182f1a1977844de9b43ee1bb3858",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_authorize(p_digest text, p_product text)\n RETURNS TABLE(account_id uuid, key_id uuid, monthly_limit bigint)\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$\n SELECT k.account_id,k.id,e.monthly_limit\n FROM public.enterprise_api_keys k\n JOIN public.enterprise_api_key_scopes s ON s.key_id=k.id AND s.account_id=k.account_id\n JOIN public.enterprise_api_entitlements e ON e.account_id=s.account_id AND e.product_code=s.product_code\n JOIN public.enterprise_api_products p ON p.code=e.product_code\n JOIN public.enterprise_accounts a ON a.id=k.account_id\n JOIN public.enterprise_contracts c ON c.id=e.contract_id AND c.account_id=e.account_id\n WHERE k.key_digest=p_digest AND s.product_code=p_product\n AND k.revoked_at IS NULL AND k.expires_at>now()\n AND e.enabled AND p.enabled AND p.runtime_ready AND e.valid_from<=now() AND e.valid_until>now()\n AND a.status='active' AND c.status='active'\n AND c.start_date IS NOT NULL AND c.start_date <= (now() AT TIME ZONE 'UTC')::date\n AND c.end_date IS NOT NULL AND c.end_date >= (now() AT TIME ZONE 'UTC')::date\n AND EXISTS (SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=e.account_id AND l.organization_id=a.organization_id AND l.contract_id=e.contract_id AND l.status='active' AND l.access_start <= (now() AT TIME ZONE 'UTC')::date AND l.access_end >= (now() AT TIME ZONE 'UTC')::date);\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_begin_war_room",
+    "args": "p_digest text, p_request uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 549,
+    "sha256": "1ebbde602bf7012a77db0ec5233347768ba6bb948d797f289e303462ccd8c019",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_begin_war_room(p_digest text, p_request uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE r jsonb; sid uuid;\nBEGIN\n r:=public.enterprise_api_reserve_request(p_digest,'war_room',p_request);\n IF r->>'status'<>'accepted' THEN RETURN r; END IF;\n INSERT INTO public.enterprise_api_war_room_sessions(account_id,request_id)\n VALUES((r->>'account_id')::uuid,p_request) RETURNING id INTO sid;\n RETURN r||jsonb_build_object('session_id',sid);\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_claim_war_room_job",
+    "args": "",
+    "result": "SETOF enterprise_api_war_room_jobs",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1469,
+    "sha256": "4789b91e52ee5895d5cf8fe224f3fb9a126b9545b0a8b218d7daca30552f2860",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_claim_war_room_job()\n RETURNS SETOF enterprise_api_war_room_jobs\n LANGUAGE sql\n SET search_path TO ''\nAS $function$\n UPDATE public.enterprise_api_war_room_jobs j SET state='claimed',claimed_at=now(),claim_token=gen_random_uuid()\n WHERE j.session_id=(SELECT q.session_id FROM public.enterprise_api_war_room_jobs q JOIN public.enterprise_api_war_room_sessions s ON s.id=q.session_id AND s.account_id=q.account_id WHERE q.state='queued' AND s.status='running' AND EXISTS (SELECT 1 FROM public.enterprise_accounts e JOIN public.enterprise_api_entitlements en ON en.account_id=e.id AND en.product_code='war_room' JOIN public.enterprise_api_products p ON p.code='war_room' AND p.enabled AND p.runtime_ready JOIN public.enterprise_licences l ON l.account_id=e.id AND l.organization_id=e.organization_id AND l.contract_id=en.contract_id WHERE e.id=q.account_id AND e.status='active' AND l.status='active' AND l.access_start<=current_date AND l.access_end>=current_date) AND EXISTS (SELECT 1 FROM public.enterprise_api_requests r JOIN public.enterprise_api_keys k ON k.id=r.key_id AND k.account_id=r.account_id CROSS JOIN LATERAL public.enterprise_api_authorize(k.key_digest,'war_room') a WHERE r.account_id=q.account_id AND r.request_id=q.request_id AND r.product_code='war_room' AND a.account_id=q.account_id AND a.key_id=k.id) ORDER BY q.created_at,q.session_id LIMIT 1 FOR UPDATE OF q SKIP LOCKED)\n RETURNING j.*;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_commercial_snapshot",
+    "args": "",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 827,
+    "sha256": "e267187957cc7745b74f39f9d0636ee0984fae5d1f71e0aeba10655ae62b28e7",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_commercial_snapshot()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.admins WHERE id=auth.uid()) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN jsonb_build_object('prices',(SELECT coalesce(jsonb_agg(to_jsonb(p)),'[]') FROM public.enterprise_api_prices p),'bundles',(SELECT coalesce(jsonb_agg(to_jsonb(b)||jsonb_build_object('products',(SELECT jsonb_agg(bp.product_code ORDER BY bp.product_code) FROM public.enterprise_api_bundle_products bp WHERE bp.bundle_id=b.id))),'[]') FROM public.enterprise_api_bundles b),'negotiated',(SELECT coalesce(jsonb_agg(to_jsonb(n)),'[]') FROM public.enterprise_api_negotiated_prices n));\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_developer_keys",
+    "args": "",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1218,
+    "sha256": "8e74fc8836b5a144569a0b2d91893c609d2f360e97329991a9495f4a84d90e20",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_developer_keys()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('account_id',k.account_id,'id',k.id,'expires_at',k.expires_at,'revoked_at',k.revoked_at,'available',EXISTS(SELECT 1 FROM public.enterprise_api_key_scopes ss WHERE ss.key_id=k.id AND ss.account_id=a.id AND EXISTS (SELECT 1 FROM public.enterprise_api_authorize(k.key_digest,ss.product_code))),'products',(SELECT coalesce(jsonb_agg(s.product_code),'[]'::jsonb) FROM public.enterprise_api_key_scopes s WHERE s.key_id=k.id AND s.account_id=k.account_id))),'[]'::jsonb) FROM public.enterprise_api_keys k JOIN public.enterprise_api_developers d ON d.account_id=k.account_id JOIN public.enterprise_accounts a ON a.id=k.account_id WHERE d.user_id=auth.uid() AND a.status='active' AND EXISTS (SELECT 1 FROM public.organizations o WHERE o.id=a.organization_id AND (o.owner_id=auth.uid() OR EXISTS (SELECT 1 FROM public.organization_members m WHERE m.organization_id=o.id AND m.user_id=auth.uid()))));\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "enterprise_api_developer_snapshot",
+    "args": "",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2164,
+    "sha256": "6e2f7c809d3be8cb697fd32f0cc48c5516b2fd2798400c1a2c3c83934b9d2f05",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.enterprise_api_developer_snapshot()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\n RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('account_id',a.id,'company',a.legal_company_name,'products',(SELECT coalesce(jsonb_agg(jsonb_build_object('code',e.product_code,'name',p.display_name,'monthly_limit',e.monthly_limit,'requests_per_minute',e.requests_per_minute,'consumed',coalesce(u.consumed,0),'available',p.enabled AND p.runtime_ready AND EXISTS (SELECT 1 FROM public.enterprise_licences l WHERE l.account_id=e.account_id AND l.organization_id=a.organization_id AND l.contract_id=e.contract_id AND l.status='active' AND CURRENT_DATE BETWEEN l.access_start AND l.access_end))),'[]'::jsonb) FROM public.enterprise_api_entitlements e JOIN public.enterprise_api_products p ON p.code=e.product_code JOIN public.enterprise_contracts c ON c.id=e.contract_id AND c.account_id=e.account_id LEFT JOIN public.enterprise_api_usage u ON u.account_id=e.account_id AND u.product_code=e.product_code AND u.period_start=date_trunc('month',now() AT TIME ZONE 'UTC')::date WHERE e.account_id=a.id AND e.enabled AND e.valid_from<=now() AND e.valid_until>now() AND c.status='active' AND c.start_date<=(now() AT TIME ZONE 'UTC')::date AND c.end_date>=(now() AT TIME ZONE 'UTC')::date AND e.product_code IN ('decision_ledger','decision_trail','decision_map','decision_replay','decision_ownership','delegation_of_authority','decision_assurance','decision_exposure','evidence_identification','evidence_verification','outcome_intelligence','pattern_intelligence','governance_report','war_room','quick_analysis')))),'[]'::jsonb) FROM public.enterprise_api_developers d JOIN public.enterprise_accounts a ON a.id=d.account_id WHERE d.user_id=auth.uid() AND a.status='active' AND EXISTS (SELECT 1 FROM public.organizations o WHERE o.id=a.organization_id AND (o.owner_id=auth.uid() OR EXISTS (SELECT 1 FROM public.organization_members m WHERE m.organization_id=o.id AND m.user_id=auth.uid()))));\nEND $function$\n",
+    "hold_reason": null
+  }
+]

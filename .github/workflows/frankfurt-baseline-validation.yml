@@ -5,6 +5,10 @@ on:
       - 'docs/frankfurt-history/baseline/**'
       - 'scripts/frankfurt-baseline*.py'
       - 'tests/frankfurt-baseline*'
+      - 'supabase/migrations/20261218121947_enterprise_linked_war_room.sql'
+      - 'supabase/migrations/20261218122500_enterprise_api_decision_registration.sql'
+      - 'docs/enterprise-linked-quick-analysis.review.sql'
+      - 'docs/enterprise-automatic-unified-response.review.sql'
       - '.github/workflows/frankfurt-baseline-validation.yml'
   workflow_dispatch:
 permissions:
@@ -52,3 +56,41 @@ jobs:
           psql -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-security.sql" >/dev/null
       - name: Compare screened policy and view catalogs
         run: python3 scripts/frankfurt-baseline-security.py verify
+      - run: python3 tests/frankfurt-baseline-routines.test.py
+      - name: Replay screened routine definitions without invoking them
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-baseline-routines.py sql > "$RUNNER_TEMP/frankfurt-routines.sql"
+          psql -X -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-routines.sql" >/dev/null
+      - name: Verify routine definitions and deny all client EXECUTE privileges
+        run: python3 scripts/frankfurt-baseline-routines.py verify
+      - run: python3 tests/frankfurt-baseline-dependent-policies.test.py
+      - name: Replay function-dependent public policies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-baseline-dependent-policies.py sql > "$RUNNER_TEMP/frankfurt-dependent-policies.sql"
+          psql -X -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-dependent-policies.sql" >/dev/null
+      - name: Verify all screened public policies and actual routine dependencies
+        run: python3 scripts/frankfurt-baseline-dependent-policies.py verify
+      - run: python3 tests/frankfurt-baseline-triggers.test.py
+      - name: Restore screened public triggers in empty disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-baseline-triggers.py sql > "$RUNNER_TEMP/frankfurt-triggers.sql"
+          psql -X -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-triggers.sql" >/dev/null
+      - name: Verify recovered trigger definitions and keep client execution privileges revoked
+        run: python3 scripts/frankfurt-baseline-triggers.py verify
+      - run: python3 tests/frankfurt-baseline-managed.test.py
+      - name: Replay custom Auth triggers and Storage policies in synthetic platform fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-baseline-managed.py sql > "$RUNNER_TEMP/frankfurt-managed.sql"
+          psql -X -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-managed.sql" >/dev/null
+      - name: Verify custom Auth and Storage definitions, bucket metadata and denied table privileges
+        run: python3 scripts/frankfurt-baseline-managed.py verify
+      - name: Rehearse unified Enterprise API SQL against captured Frankfurt catalog
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/frankfurt-baseline-unified-release.sql
