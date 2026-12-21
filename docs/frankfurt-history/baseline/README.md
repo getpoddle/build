@@ -87,3 +87,26 @@ triggers (including two constraint triggers), of which four directly depend on
 withheld routines, two auth triggers, and eleven managed Storage triggers.
 No triggers were enabled or fired. Runtime and transitive authorization
 dependencies remain to be tested.
+
+### Unified decision response release rehearsal
+
+The same disposable pipeline now applies the exact merged linked War Room and
+canonical registration migrations, followed by the reviewed linked Quick
+Analysis and unified reader candidates, in a transaction which is rolled back.
+This checks migration/catalog compatibility against the captured Frankfurt
+relational layer, not a simplified feature fixture. It checks all ten missing
+core RPC signatures, server-only execution grants, organization-owned decision
+constraints, the linked War Room completion trigger, RLS on new tables and
+rejection of malformed requests. The existing captured queue and governance
+reader are prerequisite catalog objects; this is not a replay of their history.
+
+This is not a production release: earlier held routines, managed schemas,
+existing triggers, grants, reference data and populated-row compatibility are
+not reconstructed by this test. Optional execution-outcome integration and
+end-to-end worker/model responses remain outside this rehearsal. Do not apply
+the review SQL or enable runtime feature flags on Frankfurt based solely on a
+green rehearsal. Verify real triggers, service-role ACLs, data constraints,
+policy and quota behavior, separately reviewed candidate dependencies,
+scheduler operation and an authorized sandbox request with a completed AI
+response first. No hosted database changes or migration history repairs occur
+in this workflow.
