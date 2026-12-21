@@ -402,14 +402,21 @@ export default function EnterpriseCommercial() {
   async function sendCustomerInvitation() {
     if (!inviteForm || !inviteForm.email.trim() || busy) return;
     setBusy('org-email');
+    setInviteInfo(null);
     setActionError(null);
     setSavedKey(null);
     try {
       const { data, error } = await supabase.functions.invoke('send-workspace-invite', {
-        body: { organization_id: inviteForm.organization_id, emails: [inviteForm.email.trim()], role: inviteForm.role },
+        body: { organization_id: inviteForm.organization_id, emails: [inviteForm.email.trim()], role: inviteForm.role, return_link: true },
       });
-      if (error || !data?.results?.[0]?.success) {
+      const result = data?.results?.[0];
+      if (typeof result?.invitation_token === 'string') {
+        setInviteInfo({orgName: orgs.find(o=>o.id===inviteForm.organization_id)?.name ?? 'organization', email: inviteForm.email.trim(), token: result.invitation_token});
+      }
+      if (error || !result?.success) {
         setActionError(data?.results?.[0]?.error || 'Could not send invitation. Check the email service and invitation status before retrying.');
+        if (result?.invitation_token) setInviteForm(null);
+        await refreshInvitations();
         return;
       }
       setInviteForm(null);
@@ -1058,9 +1065,12 @@ export default function EnterpriseCommercial() {
                         <option value="admin">Admin</option>
                       </select>
                     </div>
-                    <button onClick={inviteOrgAdmin} disabled={busy === 'org-invite' || !inviteForm.email.trim()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50">
+                    <button onClick={sendCustomerInvitation} disabled={busy !== null || !inviteForm.email.trim()} className="ml-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50">
+                      {busy === 'org-email' ? 'Sending…' : 'Send invitation email'}
+                    </button>
+                    <button onClick={inviteOrgAdmin} disabled={busy === 'org-invite' || !inviteForm.email.trim()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-700 border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50">
                       {busy === 'org-invite' ? <div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}
-                      Create invitation
+                      Create link only
                     </button>
                   </div>
                 )}
@@ -1156,7 +1166,8 @@ export default function EnterpriseCommercial() {
         )}
         {savedKey === 'contract' && <p className="text-xs text-green-700 mb-3">Contract saved.</p>}
         {savedKey === 'licence' && <p className="text-xs text-green-700 mb-3">Licence provisioned — it is pending activation.</p>}
-        {savedKey === 'org-provisioned' && <p className="text-xs text-green-700 mb-3">Organization provisioned. Invite its administrator below, then provision and activate its licence.</p>}
+        {savedKey === 'org-provisioned' && <p className="text-xs text-green-700 mb-3">Organization provisioned. Invite one designated administrator to become its owner, then provision and activate its licence.</p>}
+        {savedKey === 'org-email-sent' && <p role="status" className="text-sm text-green-700 mb-3">Invitation accepted by the email service. Inbox delivery is not yet confirmed.</p>}
         {savedKey === 'org-invited' && <p className="text-xs text-green-700 mb-3">Invitation created — valid for 7 days, single-use, bound to the invited email.</p>}
 
         {inviteInfo && (
@@ -1180,16 +1191,15 @@ export default function EnterpriseCommercial() {
         <section className="rounded-lg border border-blue-200 bg-blue-50 p-4 mb-5 space-y-3">
           <PlatformInvitations />
           <h4 className="font-bold text-slate-900">Customer invitations</h4>
-          <p className="text-sm text-slate-600">Invite the first customer administrator or an employee to an existing organization. Create a secure link and share it directly with the recipient. Send an invitation by email, or create a secure link for manual sharing.</p>
-          {savedKey === 'org-email-sent' && <p role="status" className="text-sm text-green-700">Invitation accepted by the email service. Inbox delivery is not yet confirmed.</p>}
+          <p className="text-sm text-slate-600">For a new organization, invite exactly one designated customer administrator first. They become the organization owner when they accept. Invite additional administrators and employees after onboarding. Send an invitation email as the primary action. If delivery fails, copy the secure link and share it directly.</p>
           {orgs.length === 0 ? <p className="text-sm text-slate-600">No organizations available. Provision a customer organization in Onboarding first.</p> : <>
             <div className="grid gap-2 sm:grid-cols-3">
               <label className="text-xs font-semibold">Organization<select className={inputCls} value={inviteForm?.organization_id ?? ''} onChange={e => setInviteForm(e.target.value ? { organization_id: e.target.value, email: '', role: 'admin' } : null)}><option value="">Select organization</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
               <label className="text-xs font-semibold">Recipient email<input className={inputCls} type="email" disabled={!inviteForm} value={inviteForm?.email ?? ''} onChange={e => setInviteForm(old => old ? {...old,email:e.target.value} : null)} placeholder="admin@company.com"/></label>
               <label className="text-xs font-semibold">Role<select className={inputCls} disabled={!inviteForm} value={inviteForm?.role ?? 'admin'} onChange={e => setInviteForm(old => old ? {...old,role:e.target.value as 'admin' | 'member'} : null)}><option value="admin">Administrator</option><option value="member">Member</option></select></label>
             </div>
-            <button onClick={inviteOrgAdmin} disabled={busy !== null || !inviteForm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteForm.email.trim())} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{busy === 'org-invite' ? 'Creating…' : 'Create invitation link'}</button>
-            <button onClick={sendCustomerInvitation} disabled={busy !== null || !inviteForm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteForm.email.trim())} className="ml-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{busy === 'org-email' ? 'Sending…' : 'Send invitation email'}</button>
+            <button onClick={sendCustomerInvitation} disabled={busy !== null || !inviteForm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteForm.email.trim())} className="ml-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{busy === 'org-email' ? 'Sending…' : 'Send invitation email'}</button>
+            <button onClick={inviteOrgAdmin} disabled={busy !== null || !inviteForm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteForm.email.trim())} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 disabled:opacity-50">{busy === 'org-invite' ? 'Creating…' : 'Create link only'}</button>
           </>}
         </section>
 
@@ -1235,7 +1245,7 @@ export default function EnterpriseCommercial() {
             </div>
             {orgForm && (
               <div className="space-y-3">
-                <p className="text-xs text-slate-500">Creates the organization, links it to an approved enterprise account, and optionally creates the first email-bound admin invitation. The invitation does not activate a licence — activate one explicitly from the account after onboarding.</p>
+                <p className="text-xs text-slate-500">Creates the organization, links it to an approved enterprise account, and optionally creates the first email-bound admin invitation. The first designated administrator becomes its owner on acceptance. The invitation does not activate a licence — activate one explicitly from the account after onboarding.</p>
                 <div className="grid sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Organization name</label>

@@ -5,6 +5,21 @@ on:
       - 'src/pages/AdminDashboard.tsx'
       - 'src/components/admin/**'
       - 'src/tests/EnterpriseApi.test.tsx'
+      - 'src/tests/EnterpriseApiOnboarding.test.tsx'
+      - 'src/pages/EnterpriseDeveloper.tsx'
+      - 'supabase/functions/platform-invitations/**'
+      - 'tests/invitation-email.test.mjs'
+      - 'src/tests/AgentWorkforce.test.tsx'
+      - 'src/tests/AgentActionReviews.test.tsx'
+      - 'src/components/AgentActionReviews.tsx'
+      - 'src/components/ApiDecisionHandoff.tsx'
+      - 'src/tests/ApiDecisionHandoff.test.tsx'
+      - 'src/components/OutcomeDisputes.tsx'
+      - 'src/pages/MyApprovalsPage.tsx'
+      - 'src/pages/AgentWorkforcePage.tsx'
+      - 'src/lib/navStructure.ts'
+      - 'src/components/Navigation.tsx'
+      - 'src/App.tsx'
       - '.github/workflows/admin-ux-validation.yml'
   workflow_dispatch:
 permissions:
@@ -19,6 +34,11 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - run: node --test tests/invitation-email.test.mjs
       - run: npm run typecheck
-      - run: npx vitest run src/tests/EnterpriseApi.test.tsx
+      - run: npx vitest run src/tests/EnterpriseApi.test.tsx src/tests/AgentWorkforce.test.tsx src/tests/AgentActionReviews.test.tsx src/tests/ApiDecisionHandoff.test.tsx src/tests/EnterpriseApiOnboarding.test.tsx
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.9
+      - run: deno check --node-modules-dir=auto supabase/functions/platform-invitations/index.ts
       - run: npm run build

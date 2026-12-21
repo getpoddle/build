@@ -1,0 +1,166 @@
+[
+  {
+    "name": "evaluate_decision_governance_policies",
+    "args": "p_workspace_id uuid, p_approval_cycle integer, p_bound boolean",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 18611,
+    "sha256": "52f9418810e37ac5573d7b1bad424c493dda4891c49ea4b25e10365e7162a12d",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.evaluate_decision_governance_policies(p_workspace_id uuid, p_approval_cycle integer DEFAULT NULL::integer, p_bound boolean DEFAULT false)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_ws public.workspaces%ROWTYPE;\nv_org_role text;\nv_ws_role text;\nv_policy record;\nv_applied jsonb := '[]'::jsonb;\nv_blockers jsonb := '[]'::jsonb;\nv_applies boolean;\nv_commit_count integer;\nv_fin_total numeric;\nv_fin_other numeric;\nv_syn public.workspace_synthesis%ROWTYPE;\nv_max_sev integer;\nv_unknown_sev bigint;\nv_req_owner boolean := false;\nv_req_owner_sat boolean := true;\nv_req_evidence boolean := false;\nv_req_evidence_sat boolean := true;\nv_req_outcome boolean := false;\nv_req_outcome_sat boolean := true;\nv_req_risk boolean := false;\nv_req_risk_sat boolean := true;\nv_min_approvers integer := 0;\nv_authorities uuid[] := '{}'::uuid[];\nv_src_owner text[] := '{}'::text[];\nv_src_evidence text[] := '{}'::text[];\nv_src_outcome text[] := '{}'::text[];\nv_src_risk text[] := '{}'::text[];\nv_requirements jsonb := '[]'::jsonb;\nv_result jsonb;\nv_eval_ids jsonb;\nBEGIN\nIF v_uid IS NULL OR p_workspace_id IS NULL THEN\nRAISE EXCEPTION 'Authentication required'\nUSING ERRCODE = '42501';\nEND IF;\n\nSELECT * INTO v_ws FROM public.workspaces WHERE id = p_workspace_id;\nIF NOT FOUND THEN\nRAISE EXCEPTION 'Decision not found'\nUSING ERRCODE = 'P0002';\nEND IF;\n\n-- Personal workspaces are outside organization governance.\nIF v_ws.organization_id IS NULL THEN\nRETURN jsonb_build_object(\n'policies_apply', false,\n'reason_code', 'PERSONAL_WORKSPACE',\n'evaluation_mode', CASE WHEN p_bound THEN 'bound' ELSE 'current' END,\n'applied_policies', '[]'::jsonb,\n'requirements', '[]'::jsonb,\n'blockers', '[]'::jsonb,\n'min_independent_approvers', 0,\n'designated_authorities', '[]'::jsonb,\n'all_satisfied', true\n);\nEND IF;\n\n-- Authorization: caller must be a member of the organization or of\n-- the workspace being evaluated.\nv_org_role := public.get_organization_role(v_ws.organization_id, v_uid);\nv_ws_role := public.get_workspace_role(p_workspace_id, v_uid);\nIF v_org_role IS NULL AND v_ws_role IS NULL THEN\nRAISE EXCEPTION 'Not a member of this organization or workspace'\nUSING ERRCODE = '42501';\nEND IF;\n\n-- Two evaluation modes:\n--   current (p_bound = false): evaluate the currently active policy\n--     definitions. Used for draft decisions and new submissions.\n--   bound (p_bound = true): evaluate the immutable policy version\n--     snapshots bound to an approval cycle, so ordinary\n--     policy modifications or deactivations can never silently change\n--     the requirements of a cycle that already started.\nIF p_bound THEN\nFOR v_policy IN\nSELECT (v.snapshot->>'id')::uuid AS id,\nv.snapshot->>'name' AS name,\n(v.snapshot->>'version_number')::int AS version_number,\n(v.snapshot->>'require_accountable_owner')::boolean AS require_accountable_owner,\n(v.snapshot->>'require_supporting_evidence')::boolean AS require_supporting_evidence,\n(v.snapshot->>'require_outcome_commitments')::boolean AS require_outcome_commitments,\n(v.snapshot->>'require_risk_assessment')::boolean AS require_risk_assessment,\n(v.snapshot->>'min_independent_approvers')::int AS min_independent_approvers,\ncoalesce((SELECT array_agg(elem::uuid) FROM pg_catalog.jsonb_array_elements_text(v.snapshot->'designated_authorities') elem), '{}'::uuid[]) AS designated_authorities,\n(v.snapshot->>'financial_threshold')::numeric AS financial_threshold,\n(v.snapshot->>'financial_currency') AS financial_currency,\n(v.snapshot->>'risk_classification') AS risk_classification\nFROM public.decision_policy_cycle_bindings b\nJOIN public.decision_governance_policy_versions v\nON v.policy_id = b.policy_id\nAND v.version_number = b.policy_version_number\nWHERE b.workspace_id = p_workspace_id\nAND b.approval_cycle = p_approval_cycle\nORDER BY v.snapshot->>'name'\nLOOP\nv_applies := true;\n\nIF v_policy.financial_threshold IS NOT NULL AND v_applies THEN\nSELECT count(*)::int,\ncoalesce(sum(CASE WHEN upper(btrim(f.currency)) = upper(btrim(v_policy.financial_currency)) THEN f.amount END), 0),\ncoalesce(sum(CASE WHEN upper(btrim(f.currency)) <> upper(btrim(v_policy.financial_currency)) THEN f.amount END), 0)\nINTO v_commit_count, v_fin_total, v_fin_other\nFROM public.decision_financial_commitments f\nWHERE f.workspace_id = p_workspace_id;\n\nIF v_commit_count = 0 THEN\nv_blockers := v_blockers || jsonb_build_object(\n'code', 'FINANCIAL_INFO_MISSING',\n'message', format(\n'Policy \"%s\" sets a financial threshold but this decision has no recorded financial commitments, so the threshold cannot be evaluated. Record the financial commitment or adjust the policy.',\nv_policy.name));\nv_applies := false;\nELSIF v_fin_other > 0 THEN\nv_blockers := v_blockers || jsonb_build_object(\n'code', 'CURRENCY_MISMATCH',\n'message', format(\n'Policy \"%s\" evaluates commitments in %s, but this decision also has commitments in other currencies. Currencies are never converted automatically, so the threshold cannot be evaluated reliably.',\nv_policy.name, v_policy.financial_currency));\nv_applies := false;\nELSE\nv_applies := v_fin_total >= v_policy.financial_threshold;\nEND IF;\nEND IF;\n\nIF v_policy.risk_classification IS NOT NULL AND v_applies THEN\nSELECT * INTO v_syn\nFROM public.workspace_synthesis ws\nWHERE ws.workspace_id = p_workspace_id\nORDER BY ws.generated_at DESC NULLS LAST, ws.id DESC\nLIMIT 1;\n\nIF NOT FOUND THEN\nv_blockers := v_blockers || jsonb_build_object(\n'code', 'RISK_DATA_MISSING',\n'message', format(\n'Policy \"%s\" applies to decisions classified as \"%s\" risk, but no decision assessment exists yet, so the risk classification cannot be determined.',\nv_policy.name, v_policy.risk_classification));\nv_applies := false;\nELSIF v_syn.risk_signals IS NULL\nOR pg_catalog.jsonb_typeof(v_syn.risk_signals) <> 'array' THEN\nv_blockers := v_blockers || jsonb_build_object(\n'code', 'RISK_DATA_UNRELIABLE',\n'message', format(\n'Policy \"%s\" applies to decisions classified as \"%s\" risk, but the recorded risk data is not in a usable form, so the risk classification cannot be determined reliably.',\nv_policy.name, v_policy.risk_classification));\nv_applies := false;\nELSE\nSELECT max(CASE r.item->>'severity'\nWHEN 'low' THEN 1 WHEN 'medium' THEN 2\nWHEN 'high' THEN 3 WHEN 'critical' THEN 4 END),\ncount(*) FILTER (\nWHERE coalesce(r.item->>'severity', '') NOT IN ('low','medium','high','critical'))\nINTO v_max_sev, v_unknown_sev\nFROM pg_catalog.jsonb_array_elements(v_syn.risk_signals) AS r(item);\n\nIF v_unknown_sev > 0 THEN\nv_blockers := v_blockers || jsonb_build_object(\n'code', 'RISK_DATA_UNRELIABLE',\n'message', format(\n'Policy \"%s\" applies to decisions classified as \"%s\" risk, but some recorded risk signals have an unrecognized severity, so the risk classification cannot be determined reliably.',\nv_policy.name, v_policy.risk_classification));\nv_applies := false;\nELSE\nv_applies := v_max_sev >= CASE v_policy.risk_classification\nWHEN 'low' THEN 1 WHEN 'medium' THEN 2\nWHEN 'high' THEN 3 WHEN 'critical' THEN 4 END;\nEND IF;\nEND IF;\nEND IF;\n\nIF NOT v_applies THEN\n-- A bound policy version must remain applicable for the whole\n-- cycle. If its data no longer satisfies the threshold, the cycle\n-- must be resubmitted rather than silently weakened.\nv_blockers := v_blockers || jsonb_build_object(\n'code', 'BOUND_POLICY_NOT_APPLICABLE',\n'message', format(\n'Bound policy \"%s\" no longer applies to this decision as its recorded data changed. Withdraw and resubmit the decision.',\nv_policy.name));\nCONTINUE;\nEND IF;\n\nv_applied := v_applied || jsonb_build_object(\n'policy_id', v_policy.id,\n'name', v_policy.name,\n'version_number', v_policy.version_number\n);\n\nIF v_policy.require_accountable_owner THEN\nv_req_owner := true;\nv_src_owner := v_src_owner || v_policy.name;\nv_req_owner_sat := v_req_owner_sat AND EXISTS (\nSELECT 1 FROM public.domain_owners d\nWHERE d.workspace_id = p_workspace_id\nAND d.category_key = v_ws.decision_category\nAND d.owner_user_id IS NOT NULL\n);\nEND IF;\n\nIF v_policy.require_supporting_evidence THEN\nv_req_evidence := true;\nv_src_evidence := v_src_evidence || v_policy.name;\nv_req_evidence_sat := v_req_evidence_sat AND EXISTS (\nSELECT 1 FROM public.decision_evidence_files f\nWHERE f.workspace_id = p_workspace_id\n);\nEND IF;\n\nIF v_policy.require_outcome_commitments THEN\nv_req_outcome := true;\nv_src_outcome := v_src_outcome || v_policy.name;\nv_req_outcome_sat := v_req_outcome_sat AND EXISTS (\nSELECT 1 FROM public.decision_outcome_plans o\nWHERE o.workspace_id = p_workspace_id\n);\nEND IF;\n\nIF v_policy.require_risk_assessment THEN\nv_req_risk := true;\nv_src_risk := v_src_risk || v_policy.name;\nSELECT * INTO v_syn\nFROM public.workspace_synthesis ws\nWHERE ws.workspace_id = p_workspace_id\nORDER BY ws.generated_at DESC NULLS LAST, ws.id DESC\nLIMIT 1;\nv_req_risk_sat := v_req_risk_sat AND FOUND\nAND v_syn.risk_signals IS NOT NULL\nAND pg_catalog.jsonb_typeof(v_syn.risk_signals) = 'array';\nEND IF;\n\nIF v_policy.min_independent_approvers > v_min_approvers THEN\nv_min_approvers := v_policy.min_independent_approvers;\nEND IF;\nv_authorities := (\nSELECT pg_catalog.array_agg(DISTINCT a)\nFROM (\nSELECT unnest(v_authorities) AS a\nUNION\nSELECT unnest(v_policy.designated_authorities)\n) u\n);\nIF v_authorities IS NULL THEN\nv_authorities := '{}'::uuid[];\nEND IF;\nEND LOOP;\n\nIF pg_catalog.jsonb_array_length(v_applied) = 0\nAND pg_catalog.jsonb_array_length(v_blockers) = 0 THEN\nRETURN jsonb_build_object(\n'policies_apply', false,\n'reason_code', 'NO_BOUND_POLICIES',\n'evaluation_mode', 'bound',\n'applied_policies', '[]'::jsonb,\n'requirements', '[]'::jsonb,\n'blockers', '[]'::jsonb,\n'min_independent_approvers', 0,\n'designated_authorities', '[]'::jsonb,\n'all_satisfied', true\n);\nEND IF;\n\nELSE\nFOR v_policy IN\nSELECT p.*\nFROM public.decision_governance_policies p\nWHERE p.organization_id = v_ws.organization_id\nAND p.is_active\nAND (\ncardinality(p.applicable_categories) = 0\nOR v_ws.decision_category = ANY (p.applicable_categories)\n)\nORDER BY p.name\nLOOP\nv_applies := true;\n\nIF v_policy.financial_threshold IS NOT NULL AND v_applies THEN\nSELECT count(*)::int,\ncoalesce(sum(CASE WHEN upper(btrim(f.currency)) = upper(btrim(v_policy.financial_currency)) THEN f.amount END), 0),\ncoalesce(sum(CASE WHEN upper(btrim(f.currency)) <> upper(btrim(v_policy.financial_currency)) THEN f.amount END), 0)\nINTO v_commit_count, v_fin_total, v_fin_other\nFROM public.decision_financial_commitments f\nWHERE f.workspace_id = p_workspace_id;\n\nIF v_commit_count = 0 THEN\nv_blockers := v_blockers || jsonb_build_object(\n'code', 'FINANCIAL_INFO_MISSING',\n'message', format(\n'Policy \"%s\" sets a financial threshold but this decision has no recorded financial commitments, so the threshold cannot be evaluated. Record the financial commitment or adjust the policy.',\nv_policy.name));\nv_applies := false;\nELSIF v_fin_other > 0 THEN\nv_blockers := v_blockers || jsonb_build_object(\n'code', 'CURRENCY_MISMATCH',\n'message', format(\n'Policy \"%s\" evaluates commitments in %s, but this decision also has commitments in other currencies. Currencies are never converted automatically, so the threshold cannot be evaluated reliably.',\nv_policy.name, v_policy.financial_currency));\nv_applies := false;\nELSE\nv_applies := v_fin_total >= v_policy.financial_threshold;\nEND IF;\nEND IF;\n\nIF v_policy.risk_classification IS NOT NULL AND v_applies THEN\nSELECT * INTO v_syn\nFROM public.workspace_synthesis ws\nWHERE ws.workspace_id = p_workspace_id\nORDER BY ws.generated_at DESC NULLS LAST, ws.id DESC\nLIMIT 1;\n\nIF NOT FOUND THEN\nv_blockers := v_blockers || jsonb_build_object(\n'code', 'RISK_DATA_MISSING',\n'message', format(\n'Policy \"%s\" applies to decisions classified as \"%s\" risk, but no decision assessment exists yet, so the risk classification cannot be determined.',\nv_policy.name, v_policy.risk_classification));\nv_applies := false;\nELSIF v_syn.risk_signals IS NULL\nOR pg_catalog.jsonb_typeof(v_syn.risk_signals) <> 'array' THEN\nv_blockers := v_blockers || jsonb_build_object(\n'code', 'RISK_DATA_UNRELIABLE',\n'message', format(\n'Policy \"%s\" applies to decisions classified as \"%s\" risk, but the recorded risk data is not in a usable form, so the risk classification cannot be determined reliably.',\nv_policy.name, v_policy.risk_classification));\nv_applies := false;\nELSE\nSELECT max(CASE r.item->>'severity'\nWHEN 'low' THEN 1 WHEN 'medium' THEN 2\nWHEN 'high' THEN 3 WHEN 'critical' THEN 4 END),\ncount(*) FILTER (\nWHERE coalesce(r.item->>'severity', '') NOT IN ('low','medium','high','critical'))\nINTO v_max_sev, v_unknown_sev\nFROM pg_catalog.jsonb_array_elements(v_syn.risk_signals) AS r(item);\n\nIF v_unknown_sev > 0 THEN\nv_blockers := v_blockers || jsonb_build_object(\n'code', 'RISK_DATA_UNRELIABLE',\n'message', format(\n'Policy \"%s\" applies to decisions classified as \"%s\" risk, but some recorded risk signals have an unrecognized severity, so the risk classification cannot be determined reliably.',\nv_policy.name, v_policy.risk_classification));\nv_applies := false;\nELSE\nv_applies := v_max_sev >= CASE v_policy.risk_classification\nWHEN 'low' THEN 1 WHEN 'medium' THEN 2\nWHEN 'high' THEN 3 WHEN 'critical' THEN 4 END;\nEND IF;\nEND IF;\nEND IF;\n\nIF NOT v_applies THEN\nCONTINUE;\nEND IF;\n\nv_applied := v_applied || jsonb_build_object(\n'policy_id', v_policy.id,\n'name', v_policy.name,\n'version_number', v_policy.version_number\n);\n\nIF v_policy.require_accountable_owner THEN\nv_req_owner := true;\nv_src_owner := v_src_owner || v_policy.name;\nv_req_owner_sat := v_req_owner_sat AND EXISTS (\nSELECT 1 FROM public.domain_owners d\nWHERE d.workspace_id = p_workspace_id\nAND d.category_key = v_ws.decision_category\nAND d.owner_user_id IS NOT NULL\n);\nEND IF;\n\nIF v_policy.require_supporting_evidence THEN\nv_req_evidence := true;\nv_src_evidence := v_src_evidence || v_policy.name;\nv_req_evidence_sat := v_req_evidence_sat AND EXISTS (\nSELECT 1 FROM public.decision_evidence_files f\nWHERE f.workspace_id = p_workspace_id\n);\nEND IF;\n\nIF v_policy.require_outcome_commitments THEN\nv_req_outcome := true;\nv_src_outcome := v_src_outcome || v_policy.name;\nv_req_outcome_sat := v_req_outcome_sat AND EXISTS (\nSELECT 1 FROM public.decision_outcome_plans o\nWHERE o.workspace_id = p_workspace_id\n);\nEND IF;\n\nIF v_policy.require_risk_assessment THEN\nv_req_risk := true;\nv_src_risk := v_src_risk || v_policy.name;\nSELECT * INTO v_syn\nFROM public.workspace_synthesis ws\nWHERE ws.workspace_id = p_workspace_id\nORDER BY ws.generated_at DESC NULLS LAST, ws.id DESC\nLIMIT 1;\nv_req_risk_sat := v_req_risk_sat AND FOUND\nAND v_syn.risk_signals IS NOT NULL\nAND pg_catalog.jsonb_typeof(v_syn.risk_signals) = 'array';\nEND IF;\n\nIF v_policy.min_independent_approvers > v_min_approvers THEN\nv_min_approvers := v_policy.min_independent_approvers;\nEND IF;\nv_authorities := (\nSELECT pg_catalog.array_agg(DISTINCT a)\nFROM (\nSELECT unnest(v_authorities) AS a\nUNION\nSELECT unnest(v_policy.designated_authorities)\n) u\n);\nIF v_authorities IS NULL THEN\nv_authorities := '{}'::uuid[];\nEND IF;\nEND LOOP;\n\nIF pg_catalog.jsonb_array_length(v_applied) = 0 THEN\nRETURN jsonb_build_object(\n'policies_apply', false,\n'reason_code', 'NO_APPLICABLE_POLICIES',\n'evaluation_mode', 'current',\n'applied_policies', '[]'::jsonb,\n'requirements', '[]'::jsonb,\n'blockers', v_blockers,\n'min_independent_approvers', 0,\n'designated_authorities', '[]'::jsonb,\n'all_satisfied', true\n);\nEND IF;\nEND IF;\n\n-- Merged (overlapping) requirements: a requirement appears once and\n-- is satisfied only when every applicable policy requiring it is\n-- satisfied. Stricter wins on approver counts and authorities.\nIF v_req_owner THEN\nv_requirements := v_requirements || jsonb_build_object(\n'code', 'ACCOUNTABLE_OWNER',\n'label', 'Accountable owner assigned for this decision category',\n'satisfied', v_req_owner_sat,\n'reason_code', CASE WHEN v_req_owner_sat THEN NULL ELSE 'ACCOUNTABLE_OWNER_MISSING' END,\n'explanation', 'The decision category must have a recorded accountable owner before the decision can be submitted.',\n'sources', to_jsonb(v_src_owner)\n);\nEND IF;\n\nIF v_req_evidence THEN\nv_requirements := v_requirements || jsonb_build_object(\n'code', 'SUPPORTING_EVIDENCE',\n'label', 'Supporting evidence attached',\n'satisfied', v_req_evidence_sat,\n'reason_code', CASE WHEN v_req_evidence_sat THEN NULL ELSE 'EVIDENCE_MISSING' END,\n'explanation', 'At least one supporting evidence file must be attached to the decision.',\n'sources', to_jsonb(v_src_evidence)\n);\nEND IF;\n\nIF v_req_outcome THEN\nv_requirements := v_requirements || jsonb_build_object(\n'code', 'OUTCOME_COMMITMENTS',\n'label', 'Outcome commitments recorded',\n'satisfied', v_req_outcome_sat,\n'reason_code', CASE WHEN v_req_outcome_sat THEN NULL ELSE 'OUTCOME_COMMITMENTS_MISSING' END,\n'explanation', 'At least one outcome commitment (objective) must be recorded for the decision.',\n'sources', to_jsonb(v_src_outcome)\n);\nEND IF;\n\nIF v_req_risk THEN\nv_requirements := v_requirements || jsonb_build_object(\n'code', 'RISK_ASSESSMENT',\n'label', 'Risk assessment completed',\n'satisfied', v_req_risk_sat,\n'reason_code', CASE WHEN v_req_risk_sat THEN NULL ELSE 'RISK_ASSESSMENT_MISSING' END,\n'explanation', 'A decision assessment with structured risk signals must exist for the decision.',\n'sources', to_jsonb(v_src_risk)\n);\nEND IF;\n\nv_result := jsonb_build_object(\n'workspace_id', p_workspace_id,\n'approval_cycle', p_approval_cycle,\n'evaluation_mode', CASE WHEN p_bound THEN 'bound' ELSE 'current' END,\n'policies_apply', true,\n'applied_policies', v_applied,\n'requirements', v_requirements,\n'blockers', v_blockers,\n'min_independent_approvers', v_min_approvers,\n'designated_authorities', to_jsonb(v_authorities),\n'all_satisfied', (v_req_owner_sat OR NOT v_req_owner)\nAND (v_req_evidence_sat OR NOT v_req_evidence)\nAND (v_req_outcome_sat OR NOT v_req_outcome)\nAND (v_req_risk_sat OR NOT v_req_risk)\n);\n\n-- Trusted server-generated evaluation record (one row per applied\n-- policy version; clients cannot fabricate these).\nINSERT INTO public.decision_policy_evaluations\n(workspace_id, approval_cycle, policy_id, policy_version_number, result, all_satisfied, evaluated_by)\nSELECT p_workspace_id, p_approval_cycle,\n(ap->>'policy_id')::uuid, (ap->>'version_number')::int, v_result,\n(v_result->>'all_satisfied')::boolean, v_uid\nFROM pg_catalog.jsonb_array_elements(v_applied) ap;\n\nSELECT coalesce(jsonb_object_agg(policy_id, id), '{}'::jsonb) INTO v_eval_ids\nFROM (\nSELECT DISTINCT ON (policy_id) policy_id, id\nFROM public.decision_policy_evaluations\nWHERE workspace_id = p_workspace_id\nAND approval_cycle IS NOT DISTINCT FROM p_approval_cycle\nORDER BY policy_id, created_at DESC, id DESC\n) latest;\n\nRETURN v_result || jsonb_build_object('evaluation_ids', v_eval_ids);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "extract_keywords",
+    "args": "text_content text",
+    "result": "text[]",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 659,
+    "sha256": "ab125e7234c0b4490f9903fbe3c3181c5d1f43491568bbe6614a15025d2a4740",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.extract_keywords(text_content text)\n RETURNS text[]\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nwords text[];\nimportant_words text[] := '{}';\nword text;\nBEGIN\n-- Convert to lowercase and split into words\nwords := regexp_split_to_array(lower(text_content), '\\s+');\n\n-- Filter out common words and keep important ones\nFOREACH word IN ARRAY words\nLOOP\nIF length(word) > 4 AND \nword NOT IN ('would', 'should', 'could', 'about', 'their', 'there', 'which', 'these', 'those') THEN\nimportant_words := array_append(important_words, word);\nEND IF;\nEND LOOP;\n\nRETURN important_words;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "extract_numbers",
+    "args": "text_content text",
+    "result": "numeric[]",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 541,
+    "sha256": "176f3ef783e06f5e5ed998b66744f71c620bde0fcdbb73956c255eacd0590f55",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.extract_numbers(text_content text)\n RETURNS numeric[]\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nnumbers numeric[] := '{}';\nnum_text text;\nBEGIN\n-- Use regexp_matches with 'g' flag, but handle as a set-returning function\nFOR num_text IN \nSELECT (regexp_matches(text_content, '\\d+\\.?\\d*', 'g'))[1]\nLOOP\nBEGIN\nnumbers := array_append(numbers, num_text::numeric);\nEXCEPTION WHEN OTHERS THEN\n-- Skip invalid numbers\nCONTINUE;\nEND;\nEND LOOP;\n\nRETURN numbers;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "file_access_audit_for_caller",
+    "args": "",
+    "result": "SETOF file_access_audit",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 367,
+    "sha256": "5b8ae555acbbcd832c2632b3fc74dd27a58db30c59300fda4a782aefb6bc736c",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.file_access_audit_for_caller()\n RETURNS SETOF file_access_audit\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nSELECT a.*\nFROM public.file_access_audit a\nWHERE a.actor_id = auth.uid()\nOR (a.workspace_id IS NOT NULL AND public.is_workspace_member(a.workspace_id, auth.uid()));\n$function$\n",
+    "hold_reason": null
+  }
+]

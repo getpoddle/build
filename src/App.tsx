@@ -35,6 +35,7 @@ const DecisionRecordPage = lazy(() => import('./pages/DecisionRecordPage'));
 const GovernanceDashboardPage = lazy(() => import('./pages/GovernanceDashboardPage'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage'));
 const HowPoddleWorksPage = lazy(() => import('./pages/HowPoddleWorksPage'));
+const AgentWorkforcePage = lazy(() => import('./pages/AgentWorkforcePage'));
 const DecisionAssurancePage = lazy(() => import('./pages/DecisionAssurancePage'));
 const DecisionExposurePage = lazy(() => import('./pages/DecisionExposurePage'));
 const IntelligencePage = lazy(() => import('./pages/IntelligencePage'));
@@ -138,9 +139,11 @@ function AppContent() {
   'governance',
   'intelligence',
   'reports',
+  'agent-workforce',
   'decision-assurance',
   'decision-exposure',
   'organization',
+  'enterprise-api',
   'system-health',
   'admin-panel',
   'app-icons',
@@ -355,6 +358,12 @@ if (persistentPages.has(hash)) {
         return;
       }
 
+      if (hash === 'enterprise-api') {
+        setCurrentPage('enterprise-api');
+        sessionStorage.setItem('currentPage', 'enterprise-api');
+        return;
+      }
+
       if (hash === 'organization') {
         setCurrentPage('organization');
         sessionStorage.setItem('currentPage', 'organization');
@@ -410,6 +419,11 @@ if (persistentPages.has(hash)) {
         return;
       }
 
+      if (hash === 'agent-workforce') {
+        setCurrentPage('agent-workforce');
+        sessionStorage.setItem('currentPage', 'agent-workforce');
+        return;
+      }
       if (hash === 'decision-assurance') {
         setCurrentPage('decision-assurance');
         sessionStorage.setItem('currentPage', 'decision-assurance');
@@ -577,9 +591,11 @@ if (persistentPages.has(hash)) {
               setFirstSignInWorkspaceId(data.workspaceId);
               setWorkspaceId(data.workspaceId);
               setWorkspaceInitialTab('chat');
-              setCurrentPage('workspace-hub');
-              sessionStorage.setItem('currentPage', 'workspace-hub');
-              history.replaceState(null, '', `#workspace/${data.workspaceId}`);
+              if (currentPage !== 'enterprise-api') {
+                setCurrentPage('workspace-hub');
+                sessionStorage.setItem('currentPage', 'workspace-hub');
+                history.replaceState(null, '', `#workspace/${data.workspaceId}`);
+              }
             }
           } catch {
           } finally {
@@ -697,6 +713,7 @@ if (persistentPages.has(hash)) {
       intelligence: 'intelligence',
       reports: 'reports',
       'how-poddle-works': 'how-poddle-works',
+      'agent-workforce': 'agent-workforce',
       'decision-assurance': 'decision-assurance',
       'decision-exposure': 'decision-exposure',
       organization: 'organization',
@@ -996,7 +1013,7 @@ if (persistentPages.has(hash)) {
     if (oauthError) {
       return <Auth />;
     }
-    if (currentPage === 'auth') return <Auth />;
+    if (currentPage === 'auth' || currentPage === 'enterprise-api') return <Auth />;
     return (
       <div className="min-h-screen bg-slate-50">
         <Navigation currentPage={currentPage} onNavigate={handleNavigate} collapsed={sidebarCollapsed} onToggleCollapsed={handleToggleSidebar} hideDashboard={hasNoWorkspace} />
@@ -1033,12 +1050,14 @@ if (persistentPages.has(hash)) {
               {activePage === 'overview' && <Overview key="overview" onNavigate={handleNavigate} />}
               {activePage === 'profile' && <Profile key="profile-settings" onNavigate={handleNavigate} />}
               {activePage === 'workspaces' && <Workspaces key="workspaces" onNavigate={handleNavigate} />}
+              {activePage === 'enterprise-api' && <EnterpriseDeveloper key={user.id} embedded />}
               {activePage === 'organization' && <Organization key="organization" onNavigate={handleNavigate} />}
               {activePage === 'decision-map' && <DecisionMapPage key="decision-map" onNavigate={handleNavigate} />}
               {activePage === 'decision-trail' && <DecisionTrailPage key="decision-trail" onNavigate={handleNavigate} />}
               {activePage === 'governance' && <GovernanceDashboardPage key="governance" onNavigate={handleNavigate} />}
               {activePage === 'reports' && <ReportsPage key="reports" onNavigate={handleNavigate} />}
               {activePage === 'how-poddle-works' && <HowPoddleWorksPage key="how-poddle-works" onNavigate={handleNavigate} />}
+              {activePage === 'agent-workforce' && <AgentWorkforcePage key="agent-workforce" />}
               {activePage === 'decision-assurance' && <DecisionAssurancePage key="decision-assurance" onNavigate={handleNavigate} />}
               {activePage === 'decision-exposure' && <DecisionExposurePage key="decision-exposure" onNavigate={handleNavigate} />}
               {activePage === 'intelligence' && <IntelligencePage key="intelligence" onNavigate={handleNavigate} initialTab={intelligenceInitialTab} />}

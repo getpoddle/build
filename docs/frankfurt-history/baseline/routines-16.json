@@ -1,0 +1,1054 @@
+[
+  {
+    "name": "get_workspace_war_room_usage",
+    "args": "p_workspace_id uuid",
+    "result": "TABLE(session_count integer, session_limit integer, included integer, in_overage boolean, overage_count integer, period_end timestamp with time zone, plan text)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1611,
+    "sha256": "3103d62cd678b1a3bd24c02fd3bd0478e83fc93c518101d34d1c6feaeebc5437",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_workspace_war_room_usage(p_workspace_id uuid)\n RETURNS TABLE(session_count integer, session_limit integer, included integer, in_overage boolean, overage_count integer, period_end timestamp with time zone, plan text)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_period_start timestamptz;\nv_period_end timestamptz;\nv_ws_plan text;\nv_cap integer := 10;\nv_included integer := 0;\nv_count integer := 0;\nv_overage integer := 0;\nBEGIN\nIF auth.uid() IS NOT NULL\nAND NOT is_workspace_member(p_workspace_id, auth.uid())\nAND NOT EXISTS (SELECT 1 FROM admins WHERE id = auth.uid()) THEN\nRETURN;\nEND IF;\n\nSELECT w.current_period_start, w.current_period_end, w.plan INTO v_period_start, v_period_end, v_ws_plan\nFROM workspaces w WHERE w.id = p_workspace_id;\nIF v_period_start IS NULL THEN\nv_period_start := date_trunc('month', now());\nv_period_end := date_trunc('month', now()) + interval '1 month';\nEND IF;\nIF v_ws_plan = 'free' THEN v_cap := 10; v_included := 0;\nELSIF v_ws_plan = 'pro' THEN v_cap := 100000; v_included := 15;\nELSIF v_ws_plan = 'team' THEN v_cap := 200; v_included := 200;\nELSIF v_ws_plan = 'enterprise' THEN v_cap := 1000000; v_included := 1000000;\nEND IF;\n\nSELECT u.session_count, u.overage_count INTO v_count, v_overage\nFROM workspace_war_room_usage u\nWHERE u.workspace_id = p_workspace_id AND u.period_start = v_period_start;\nv_count := COALESCE(v_count, 0);\nv_overage := COALESCE(v_overage, 0);\n\nRETURN QUERY SELECT v_count, v_cap, v_included, (v_count > v_included), v_overage, v_period_end, v_ws_plan;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "guard_dependent_record_legal_hold",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 778,
+    "sha256": "ad5837755304c02cdf8615f29a0d2c17e6567fb52ab4d59d384f4f5aec78365a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.guard_dependent_record_legal_hold()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_org uuid;\nBEGIN\nIF TG_OP='UPDATE' THEN IF NEW.workspace_id IS NOT DISTINCT FROM OLD.workspace_id THEN RETURN NEW; END IF; END IF;\nSELECT organization_id INTO v_org FROM public.workspaces WHERE id=OLD.workspace_id FOR SHARE;\nIF v_org IS NOT NULL THEN\nPERFORM 1 FROM public.organizations WHERE id=v_org FOR UPDATE;\nIF EXISTS(SELECT 1 FROM public.organization_legal_holds WHERE organization_id=v_org AND released_at IS NULL) THEN RAISE EXCEPTION 'Record protected by active organizational legal hold' USING ERRCODE='23514'; END IF;\nEND IF;\nIF TG_OP='DELETE' THEN RETURN OLD; END IF;\nRETURN NEW;\nEND; $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "guard_direct_owner_change",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 346,
+    "sha256": "45d4ea2444232a9fb384ee1c55d65cb1fb701e18e41a3e31b4d01f06741d749e",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.guard_direct_owner_change()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\n IF current_user IN ('anon','authenticated') AND NEW.owner_id IS DISTINCT FROM OLD.owner_id THEN RAISE EXCEPTION 'Use ownership transfer workflow' USING ERRCODE='42501'; END IF;\n RETURN NEW;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "guard_external_decision_origin",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 595,
+    "sha256": "1569af55c0ccffdb78d6e13ef860b39f02738a0be3f0c3a0b08308c995fe9d53",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.guard_external_decision_origin()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\nBEGIN\n IF TG_OP = 'INSERT' THEN\n  IF NEW.decision_origin IS NOT NULL\n     AND current_user <> 'service_role' THEN\n   RAISE EXCEPTION\n    'External decision registration requires the authorized service';\n  END IF;\n ELSIF\n  (NEW.decision_origin, NEW.decision_origin_model)\n  IS DISTINCT FROM\n  (OLD.decision_origin, OLD.decision_origin_model)\n THEN\n  RAISE EXCEPTION 'Decision origin is immutable';\n END IF;\n\n RETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "guard_external_provenance",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 529,
+    "sha256": "75d532d53ba43ea58ee28ef84c9565f4c7eab30a608e4f5fc88eb1848ec10acf",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.guard_external_provenance()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\nBEGIN\nIF TG_OP='UPDATE' THEN\nIF (NEW.decision_source_system,NEW.decision_external_reference,NEW.decision_model_version,NEW.decision_original_at) IS DISTINCT FROM (OLD.decision_source_system,OLD.decision_external_reference,OLD.decision_model_version,OLD.decision_original_at) THEN RAISE EXCEPTION 'Original provenance is immutable'; END IF;\nEND IF;\nRETURN NEW;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "guard_governance_audit_events",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 915,
+    "sha256": "958f3d9776df9d05e06de62fbf6a830a18a0e098482b9967a5c435f7a45918d0",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.guard_governance_audit_events()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\nIF current_user IN ('authenticated', 'anon', 'authenticator') THEN\nIF NEW.actor_type IN ('system', 'agent') THEN\nRAISE EXCEPTION\n'System and agent audit events must be generated by authorized server functions'\nUSING ERRCODE = '42501';\nEND IF;\n\nIF NEW.event_type IN (\n'decision_created',\n'agent_analysis',\n'challenge_raised',\n'snapshot_created',\n'approval_superseded',\n'approval_submitted',\n'approval_approved',\n'approval_rejected',\n'approval_changes_requested',\n'approval_reopened',\n'approval_withdrawn',\n'approval_amended',\n'owner_signoff',\n'evidence_revised',\n'evidence_verified',\n'evidence_unlinked'\n) THEN\nRAISE EXCEPTION\n'Governance audit events must be generated by authorized server functions'\nUSING ERRCODE = '42501';\nEND IF;\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "guard_outcome_audit_events",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 738,
+    "sha256": "ae9cd308171a5e3dd03b63acde4a01f8d3567700abb1df55b0d915301ea5b4a8",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.guard_outcome_audit_events()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\n    IF NEW.event_type IN (\n        'outcome_plan_created',\n        'outcome_plan_updated',\n        'outcome_metric_created',\n        'outcome_metric_updated',\n        'outcome_metric_removed',\n        'outcome_measurement_recorded',\n        'outcome_review_submitted',\n        'outcome_evidence_linked'\n    )\n    AND current_user IN (\n        'authenticated',\n        'anon',\n        'authenticator'\n    ) THEN\n        RAISE EXCEPTION\n            'Outcome audit events must be generated by authorized server functions'\n        USING ERRCODE = '42501';\n    END IF;\n\n    RETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "guard_outcome_metric_deletion",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1283,
+    "sha256": "72e1c495c97c62b85ed7354c6dbe5d747454a50042e547638370aefbbe174645",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.guard_outcome_metric_deletion()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\n    -- Permit cascading deletion when the workspace\n    -- itself is being deleted.\n\n    IF NOT EXISTS (\n        SELECT 1\n        FROM public.workspaces\n        WHERE id = OLD.workspace_id\n    ) THEN\n        RETURN OLD;\n    END IF;\n\n    IF OLD.retired_at IS NOT NULL\n       OR OLD.replaces_metric_id IS NOT NULL\n       OR EXISTS (\n           SELECT 1\n           FROM public.decision_outcome_metrics m\n           WHERE m.replaces_metric_id = OLD.id\n             AND m.workspace_id = OLD.workspace_id\n       )\n       OR EXISTS (\n           SELECT 1\n           FROM public.decision_versions dv\n           CROSS JOIN LATERAL jsonb_array_elements(\n               COALESCE(\n                   dv.content\n                   ->'outcome_commitments'\n                   ->'metrics',\n                   '[]'::jsonb\n               )\n           ) AS item(metric)\n           WHERE dv.workspace_id = OLD.workspace_id\n             AND item.metric->>'metric_id' = OLD.id::text\n       )\n    THEN\n        RAISE EXCEPTION\n            'Historical outcome metrics must be preserved'\n        USING ERRCODE = '42501';\n    END IF;\n\n    RETURN OLD;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "guard_outcome_metric_history",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 629,
+    "sha256": "2d3c39e2d8531aad881cab98f41aa42848e8ef8305ef60c8e7fbc0c605ea5a25",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.guard_outcome_metric_history()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\n    IF OLD.retired_at IS NOT NULL\n       AND NEW IS DISTINCT FROM OLD THEN\n        RAISE EXCEPTION\n            'Retired metrics cannot be modified'\n        USING ERRCODE = '42501';\n    END IF;\n\n    IF OLD.replaces_metric_id IS NOT NULL\n       AND NEW.replaces_metric_id\n           IS DISTINCT FROM OLD.replaces_metric_id THEN\n        RAISE EXCEPTION\n            'Metric revision history cannot be rewritten'\n        USING ERRCODE = '42501';\n    END IF;\n\n    RETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "guard_profile_deletion_timestamp",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 572,
+    "sha256": "e55acaddaa7a7f362415aaf362effe667bcf5b9d5e54e59a2728175b47c4ba67",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.guard_profile_deletion_timestamp()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\n IF current_user IN ('anon','authenticated') THEN\n  IF TG_OP = 'INSERT' THEN\n   IF NEW.deletion_requested_at IS NOT NULL THEN RAISE EXCEPTION 'Use account deletion request RPC' USING ERRCODE='42501'; END IF;\n  ELSIF NEW.deletion_requested_at IS DISTINCT FROM OLD.deletion_requested_at THEN\n   RAISE EXCEPTION 'Use account deletion request or restore RPC' USING ERRCODE='42501';\n  END IF;\n END IF;\n RETURN NEW;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "guard_protected_admin_membership",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": true,
+    "bytes": 547,
+    "sha256": "9feea607bdc169d70ad590ac4b014e814ea54101e87427da7c672326fae60a9d",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": null,
+    "hold_reason": "server_sensitive_or_unsupported"
+  },
+  {
+    "name": "guard_protected_admin_status",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": true,
+    "bytes": 445,
+    "sha256": "0e94b308fbefa2cf9e99b1db8659fb3ac6286461d5e1d7cfb6d8302b11dbf2f1",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": null,
+    "hold_reason": "server_sensitive_or_unsupported"
+  },
+  {
+    "name": "guard_workspace_legal_hold",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 714,
+    "sha256": "0c97573b11a32be958b57500c86bca2b644bde99e92affbecfedbe6cef12d340",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.guard_workspace_legal_hold()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\nIF TG_OP='UPDATE' THEN\nIF NEW.organization_id IS NOT DISTINCT FROM OLD.organization_id THEN RETURN NEW; END IF;\nEND IF;\nIF OLD.organization_id IS NOT NULL THEN\nPERFORM 1 FROM public.organizations WHERE id=OLD.organization_id FOR UPDATE;\nIF EXISTS(SELECT 1 FROM public.organization_legal_holds WHERE organization_id=OLD.organization_id AND released_at IS NULL) THEN\nRAISE EXCEPTION 'Workspace is protected by an active organizational legal hold' USING ERRCODE='23514';\nEND IF;\nEND IF;\nIF TG_OP='DELETE' THEN RETURN OLD; END IF;\nRETURN NEW;\nEND; $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "guard_workspace_organization",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 985,
+    "sha256": "f5d97d62c681d567db09df5e7a7d3b640957fc543276193ddda8fae61b127308",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.guard_workspace_organization()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE\nv_actor uuid;\nv_role text;\nBEGIN\nIF TG_OP = 'UPDATE' THEN\nIF NEW.organization_id IS DISTINCT FROM OLD.organization_id THEN\nRAISE EXCEPTION\n'Organization affiliation changes require an authorized transfer workflow'\nUSING ERRCODE = '42501';\nEND IF;\n\nRETURN NEW;\nEND IF;\n\nIF NEW.organization_id IS NULL THEN\nRETURN NEW;\nEND IF;\n\nIF current_user = 'service_role' THEN\nv_actor := NEW.owner_id;\nELSE\nv_actor := auth.uid();\nEND IF;\n\nIF v_actor IS NULL\nOR NEW.owner_id IS DISTINCT FROM v_actor THEN\nRAISE EXCEPTION 'Unauthorized organization registration'\nUSING ERRCODE = '42501';\nEND IF;\n\nv_role := public.get_organization_role(\nNEW.organization_id,\nv_actor\n);\n\nIF v_role IS NULL\nOR v_role NOT IN ('owner', 'admin', 'member') THEN\nRAISE EXCEPTION 'Organization membership is required'\nUSING ERRCODE = '42501';\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "handle_email_confirmed",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 460,
+    "sha256": "4fa6d0b79e856259b5c1dafb777dcb45f50dd687560f321c526fb94672753fd6",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.handle_email_confirmed()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n-- Only proceed on the null → non-null transition\nIF OLD.email_confirmed_at IS NOT NULL OR NEW.email_confirmed_at IS NULL THEN\nRETURN NEW;\nEND IF;\n\n-- Mark the profile as onboarded. No workspace creation.\nUPDATE public.profiles SET onboarded = true WHERE id = NEW.id;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "handle_new_assumption",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 756,
+    "sha256": "ab5e033ec546b7ebf9e01f08d3eccc19ddba41ef9550bd4606520e8a9aea9e8c",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.handle_new_assumption()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_member_id uuid;\nv_pod_name text;\nBEGIN\n-- Get pod name\nSELECT name INTO v_pod_name\nFROM pods\nWHERE id = NEW.pod_id;\n\n-- Notify all pod members except the creator\nFOR v_member_id IN\nSELECT user_id\nFROM pod_members\nWHERE pod_id = NEW.pod_id\nAND user_id != NEW.created_by\nAND user_id IS NOT NULL\nLOOP\nINSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id)\nVALUES (\nv_member_id,\n'mention',\n'New Assumption',\n'New assumption added in ' || COALESCE(v_pod_name, 'pod'),\nNEW.id,\n'assumption',\nNEW.created_by\n);\nEND LOOP;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "handle_new_assumption_challenge",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 783,
+    "sha256": "7e86c3ba3957a0c4562498750de7a58846be01fbfab001415b30d014483260ce",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.handle_new_assumption_challenge()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_assumption_creator uuid;\nBEGIN\n-- Get the assumption creator\nSELECT created_by INTO v_assumption_creator\nFROM pod_assumptions\nWHERE id = NEW.assumption_id;\n\n-- Only notify if the challenge creator is different from assumption creator\nIF v_assumption_creator IS NOT NULL AND v_assumption_creator != NEW.user_id THEN\nINSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id)\nVALUES (\nv_assumption_creator,\n'mention',\n'Assumption Challenged',\n'Someone challenged your assumption',\nNEW.assumption_id,\n'challenge',\nNEW.user_id\n);\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "handle_new_forecast",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 769,
+    "sha256": "07d65ba636cf967a5a429cd498bd2e71aa2fca0db514458a96c1a567a67b2b1f",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.handle_new_forecast()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_assumption_creator uuid;\nBEGIN\n-- Get the assumption creator\nSELECT created_by INTO v_assumption_creator\nFROM pod_assumptions\nWHERE id = NEW.assumption_id;\n\n-- Only notify if the forecast creator is different from assumption creator\nIF v_assumption_creator IS NOT NULL AND v_assumption_creator != NEW.user_id THEN\nINSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id)\nVALUES (\nv_assumption_creator,\n'mention',\n'New Forecast',\n'Someone added a forecast to your assumption',\nNEW.assumption_id,\n'forecast',\nNEW.user_id\n);\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "handle_new_risk",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 755,
+    "sha256": "a675d23017b5ef493ed5a3031ab8389640ffde2603e0f953b1c72860a9a24cb6",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.handle_new_risk()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_assumption_creator uuid;\nBEGIN\n-- Get the assumption creator\nSELECT created_by INTO v_assumption_creator\nFROM pod_assumptions\nWHERE id = NEW.assumption_id;\n\n-- Only notify if the risk creator is different from assumption creator\nIF v_assumption_creator IS NOT NULL AND v_assumption_creator != NEW.created_by THEN\nINSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id)\nVALUES (\nv_assumption_creator,\n'mention',\n'New Risk',\n'Someone added a risk to your assumption',\nNEW.assumption_id,\n'risk',\nNEW.created_by\n);\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "handle_new_scenario",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 775,
+    "sha256": "bd9da1e63c89da95b5061ed49fcf4cf55bbfc31fbaccee28db90ff610e1ebd7f",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.handle_new_scenario()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_assumption_creator uuid;\nBEGIN\n-- Get the assumption creator\nSELECT created_by INTO v_assumption_creator\nFROM pod_assumptions\nWHERE id = NEW.assumption_id;\n\n-- Only notify if the scenario creator is different from assumption creator\nIF v_assumption_creator IS NOT NULL AND v_assumption_creator != NEW.created_by THEN\nINSERT INTO notifications (user_id, type, title, content, related_id, related_type, actor_id)\nVALUES (\nv_assumption_creator,\n'mention',\n'New Scenario',\n'Someone added a scenario to your assumption',\nNEW.assumption_id,\n'scenario',\nNEW.created_by\n);\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "handle_new_user",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 629,
+    "sha256": "126a52c0eadb7e64c1ebc118fd9133e479aaa9dbf56b4922868748763aeb7f07",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.handle_new_user()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nINSERT INTO public.profiles (\nid,\nemail,\nfull_name,\nfirst_name,\nlast_name,\nusername,\nonboarded,\ncreated_at,\nupdated_at\n) VALUES (\nNEW.id,\nNEW.email,\nCOALESCE(\nNULLIF(TRIM(NEW.raw_user_meta_data->>'full_name'), ''),\nNEW.email\n),\nNULLIF(TRIM(NEW.raw_user_meta_data->>'first_name'), ''),\nNULLIF(TRIM(NEW.raw_user_meta_data->>'last_name'), ''),\nNULLIF(TRIM(NEW.raw_user_meta_data->>'username'), ''),\nfalse,\nnow(),\nnow()\n)\nON CONFLICT (id) DO NOTHING;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "handle_new_user_account_status",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 314,
+    "sha256": "65ede08b7bb959776b5140b236091494b3f3f85ed505b8fd1e047de62bc9b65a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.handle_new_user_account_status()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nINSERT INTO public.user_account_status (user_id, status)\nVALUES (NEW.id, 'active')\nON CONFLICT (user_id) DO NOTHING;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "has_internal_testing_entitlement",
+    "args": "p_user_id uuid, p_organization_id uuid",
+    "result": "boolean",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 801,
+    "sha256": "0ea73db75b959a0d1ec242aa50bd6b0ca6496f30bcc0207de62bbf56a4525896",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.has_internal_testing_entitlement(p_user_id uuid, p_organization_id uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT EXISTS (\n SELECT 1 FROM public.internal_testing_entitlements e\n JOIN public.admins a ON a.id=e.user_id\n JOIN public.organization_members m ON m.user_id=e.user_id AND m.organization_id=e.organization_id\n JOIN public.organizations o ON o.id=e.organization_id AND o.owner_id=e.user_id\n WHERE e.user_id=p_user_id AND e.organization_id=p_organization_id AND e.revoked_at IS NULL\n AND NOT EXISTS(SELECT 1 FROM public.enterprise_accounts x WHERE x.organization_id=e.organization_id)\n AND NOT EXISTS(SELECT 1 FROM public.enterprise_licences x WHERE x.organization_id=e.organization_id)\n );\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "increment_assumption_share",
+    "args": "p_assumption_id uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 283,
+    "sha256": "f656b88e43c815d52f89356e50c4cdac28b88203ee1dc2556020aaf7d2a465ba",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.increment_assumption_share(p_assumption_id uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nUPDATE pod_assumptions SET share_count = share_count + 1 WHERE id = p_assumption_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "increment_assumption_view",
+    "args": "p_assumption_id uuid, p_session_id text",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 611,
+    "sha256": "fd622845c28c908c5ce3ef33773c6e7a2f34b8dfc171fd8580232f5c193d7249",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.increment_assumption_view(p_assumption_id uuid, p_session_id text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n-- Only count once per session per assumption\nIF NOT EXISTS (\nSELECT 1 FROM assumption_view_sessions\nWHERE assumption_id = p_assumption_id AND session_id = p_session_id\n) THEN\nINSERT INTO assumption_view_sessions (assumption_id, session_id) VALUES (p_assumption_id, p_session_id)\nON CONFLICT DO NOTHING;\nUPDATE pod_assumptions SET view_count = view_count + 1 WHERE id = p_assumption_id;\nEND IF;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "increment_blog_view_count",
+    "args": "post_slug text",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 289,
+    "sha256": "cfe33bde59461b3dbafc82306a741db4d84cce862bdda922693e223b1e097117",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.increment_blog_view_count(post_slug text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nUPDATE blog_posts SET view_count = view_count + 1 WHERE slug = post_slug AND is_published = true;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "increment_daily_ai_usage",
+    "args": "p_user_id uuid, p_date date",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 383,
+    "sha256": "834f780da4aee318206f996190cc85ddadf8d0b90fe05af0db6502952eb68ea6",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.increment_daily_ai_usage(p_user_id uuid, p_date date)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nINSERT INTO daily_ai_usage (user_id, date, message_count)\nVALUES (p_user_id, p_date, 1)\nON CONFLICT (user_id, date)\nDO UPDATE SET message_count = daily_ai_usage.message_count + 1;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "increment_post_share",
+    "args": "p_post_id uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 255,
+    "sha256": "e92e10986fbf4d3cdf672b5380be3d8949f6a0cb66ec509b6e26bde4509c491d",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.increment_post_share(p_post_id uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nUPDATE posts SET share_count = share_count + 1 WHERE id = p_post_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "increment_thread_view",
+    "args": "p_thread_id uuid, p_session_id text",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 530,
+    "sha256": "8ca4c3787f35ad74347f7a734c338d9a45ae1ccaa0bbe080243f05bb641c83f7",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.increment_thread_view(p_thread_id uuid, p_session_id text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT EXISTS (\nSELECT 1 FROM thread_view_sessions\nWHERE thread_id = p_thread_id AND session_id = p_session_id\n) THEN\nINSERT INTO thread_view_sessions (thread_id, session_id) VALUES (p_thread_id, p_session_id)\nON CONFLICT DO NOTHING;\nUPDATE decision_threads SET view_count = view_count + 1 WHERE id = p_thread_id;\nEND IF;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "is_admin",
+    "args": "",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 242,
+    "sha256": "bd488188a3d49e4bfacfb2939982c98c2db4000c6fe5d2025242f211daf2651a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.is_admin()\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n  RETURN EXISTS (\n    SELECT 1\n    FROM public.admins\n    WHERE id = auth.uid()\n  );\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "is_current_user_admin",
+    "args": "",
+    "result": "boolean",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 255,
+    "sha256": "d5eab3465cc2a401f748587b79edc4a14377bde049ec87628035441687f53085",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.is_current_user_admin()\n RETURNS boolean\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nSELECT COALESCE(\n(SELECT p.is_admin FROM public.profiles p WHERE p.id = auth.uid()),\nfalse\n);\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "is_decision_owner",
+    "args": "p_workspace_id uuid, p_user_id uuid",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 487,
+    "sha256": "88de8aae838512868c342c8683e23be5939301c8a4a8bb7b84d08834cf1dfa54",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.is_decision_owner(p_workspace_id uuid, p_user_id uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\n SET row_security TO 'off'\nAS $function$\nBEGIN\nIF auth.uid() IS NOT NULL AND p_user_id IS DISTINCT FROM auth.uid() THEN\nRETURN false;\nEND IF;\nRETURN EXISTS (\nSELECT 1 FROM domain_owners\nWHERE workspace_id = p_workspace_id\nAND (owner_user_id = p_user_id OR backup_owner_user_id = p_user_id)\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "is_evidence_reviewer",
+    "args": "p_workspace_id uuid, p_user_id uuid",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 451,
+    "sha256": "9127cb0d82a5cb32dcd84211d70c16d67e5011f0c3e055524a247d9006f9021d",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.is_evidence_reviewer(p_workspace_id uuid, p_user_id uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\n SET row_security TO 'off'\nAS $function$\nBEGIN\nIF auth.uid() IS NOT NULL AND p_user_id IS DISTINCT FROM auth.uid() THEN\nRETURN false;\nEND IF;\nRETURN EXISTS (\nSELECT 1 FROM evidence_reviewers\nWHERE workspace_id = p_workspace_id\nAND user_id = p_user_id\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "is_following",
+    "args": "follower_user_id uuid, following_user_id uuid",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 408,
+    "sha256": "4c26325ab5af628b9f46def944aa8cd352cec4e6c302f05155700c566a68862f",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.is_following(follower_user_id uuid, following_user_id uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nresult boolean;\nBEGIN\nSELECT EXISTS(\nSELECT 1 FROM followers\nWHERE follower_id = follower_user_id\nAND following_id = following_user_id\n) INTO result;\n\nRETURN COALESCE(result, false);\nEND;\n$function$\n",
+    "hold_reason": null
+  }
+]

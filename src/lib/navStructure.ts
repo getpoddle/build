@@ -47,6 +47,7 @@ export const NAV_STRUCTURE: NavGroup[] = [
     icon: 'shield',
     leaves: [
       { id: 'governance-policies', label: 'Decision Policies' },
+      { id: 'agent-workforce', label: 'Agent Workforce' },
       ...(FLAGS.authorityGrants ? [{ id: 'delegation-of-authority', label: 'Delegation of Authority' }] : []),
       ...(FLAGS.decisionAssurance ? [{ id: 'decision-assurance', label: 'Decision Assurance' }] : []),
       ...(FLAGS.decisionExposure ? [{ id: 'decision-exposure', label: 'Decision Exposure' }] : []),
@@ -58,6 +59,7 @@ export const NAV_STRUCTURE: NavGroup[] = [
     : []),
   { id: 'reports', label: 'Reports', icon: 'file', pageId: 'reports' },
   { id: 'organization', label: 'Administration', icon: 'settings', pageId: 'organization' },
+  { id: 'enterprise-api', label: 'Enterprise API', icon: 'settings', pageId: 'enterprise-api' },
   { id: 'how-poddle-works', label: 'How Poddle Works', icon: 'book' as const, pageId: 'how-poddle-works' },
 ];
 
@@ -103,6 +105,8 @@ export function resolveNavTarget(
       return { page: 'intelligence', initialTab: id, activeId: id };
     case 'governance-policies':
       return { page: 'governance', activeId: id };
+    case 'agent-workforce':
+      return { page: 'agent-workforce', activeId: id };
     case 'decision-assurance':
       return { page: 'decision-assurance', activeId: id };
     case 'decision-exposure':

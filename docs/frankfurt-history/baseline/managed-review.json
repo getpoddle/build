@@ -1,0 +1,132 @@
+[
+  {
+    "schema": "auth",
+    "table": "users",
+    "name": "on_auth_user_created",
+    "routine_schema": "public",
+    "routine": "handle_new_user",
+    "enabled": "O",
+    "arg_count": 0,
+    "definition": "CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_new_user()"
+  },
+  {
+    "schema": "auth",
+    "table": "users",
+    "name": "on_email_confirmed",
+    "routine_schema": "public",
+    "routine": "handle_email_confirmed",
+    "enabled": "O",
+    "arg_count": 0,
+    "definition": "CREATE TRIGGER on_email_confirmed AFTER UPDATE ON auth.users FOR EACH ROW WHEN (((old.email_confirmed_at IS NULL) AND (new.email_confirmed_at IS NOT NULL))) EXECUTE FUNCTION public.handle_email_confirmed()"
+  },
+  {
+    "schema": "storage",
+    "table": "buckets",
+    "name": "enforce_bucket_name_length_trigger",
+    "routine_schema": "storage",
+    "routine": "enforce_bucket_name_length",
+    "enabled": "O",
+    "arg_count": 0,
+    "definition": "CREATE TRIGGER enforce_bucket_name_length_trigger BEFORE INSERT OR UPDATE OF name ON storage.buckets FOR EACH ROW EXECUTE FUNCTION storage.enforce_bucket_name_length()"
+  },
+  {
+    "schema": "storage",
+    "table": "buckets",
+    "name": "enforce_versioning_status_transition",
+    "routine_schema": "storage",
+    "routine": "enforce_versioning_status_transition",
+    "enabled": "O",
+    "arg_count": 0,
+    "definition": "CREATE TRIGGER enforce_versioning_status_transition BEFORE UPDATE OF versioning_status ON storage.buckets FOR EACH ROW EXECUTE FUNCTION storage.enforce_versioning_status_transition()"
+  },
+  {
+    "schema": "storage",
+    "table": "buckets",
+    "name": "protect_active_lifecycle_states",
+    "routine_schema": "storage",
+    "routine": "protect_active_lifecycle_states",
+    "enabled": "O",
+    "arg_count": 0,
+    "definition": "CREATE TRIGGER protect_active_lifecycle_states BEFORE DELETE ON storage.buckets FOR EACH ROW EXECUTE FUNCTION storage.protect_active_lifecycle_states()"
+  },
+  {
+    "schema": "storage",
+    "table": "buckets",
+    "name": "protect_bucket_control_insert",
+    "routine_schema": "storage",
+    "routine": "protect_bucket_control_columns",
+    "enabled": "O",
+    "arg_count": 1,
+    "definition": null
+  },
+  {
+    "schema": "storage",
+    "table": "buckets",
+    "name": "protect_bucket_control_update",
+    "routine_schema": "storage",
+    "routine": "protect_bucket_control_columns",
+    "enabled": "O",
+    "arg_count": 0,
+    "definition": "CREATE TRIGGER protect_bucket_control_update BEFORE UPDATE OF lifecycle_configuration, lifecycle_configuration_generation ON storage.buckets FOR EACH ROW EXECUTE FUNCTION storage.protect_bucket_control_columns()"
+  },
+  {
+    "schema": "storage",
+    "table": "buckets",
+    "name": "protect_bucket_control_update_role",
+    "routine_schema": "storage",
+    "routine": "enforce_bucket_lifecycle_service_role",
+    "enabled": "O",
+    "arg_count": 1,
+    "definition": null
+  },
+  {
+    "schema": "storage",
+    "table": "buckets",
+    "name": "protect_buckets_delete",
+    "routine_schema": "storage",
+    "routine": "protect_delete",
+    "enabled": "O",
+    "arg_count": 0,
+    "definition": "CREATE TRIGGER protect_buckets_delete BEFORE DELETE ON storage.buckets FOR EACH STATEMENT EXECUTE FUNCTION storage.protect_delete()"
+  },
+  {
+    "schema": "storage",
+    "table": "buckets",
+    "name": "wake_lifecycle_on_policy_write",
+    "routine_schema": "storage",
+    "routine": "wake_lifecycle_state",
+    "enabled": "O",
+    "arg_count": 0,
+    "definition": "CREATE TRIGGER wake_lifecycle_on_policy_write AFTER INSERT OR UPDATE OF lifecycle_configuration_generation ON storage.buckets FOR EACH ROW EXECUTE FUNCTION storage.wake_lifecycle_state()"
+  },
+  {
+    "schema": "storage",
+    "table": "buckets",
+    "name": "wake_lifecycle_on_versioning_enable",
+    "routine_schema": "storage",
+    "routine": "wake_lifecycle_state",
+    "enabled": "O",
+    "arg_count": 0,
+    "definition": "CREATE TRIGGER wake_lifecycle_on_versioning_enable AFTER UPDATE OF versioning_status ON storage.buckets FOR EACH ROW WHEN ((new.lifecycle_configuration IS NOT NULL)) EXECUTE FUNCTION storage.wake_lifecycle_state()"
+  },
+  {
+    "schema": "storage",
+    "table": "objects",
+    "name": "protect_objects_delete",
+    "routine_schema": "storage",
+    "routine": "protect_delete",
+    "enabled": "O",
+    "arg_count": 0,
+    "definition": "CREATE TRIGGER protect_objects_delete BEFORE DELETE ON storage.objects FOR EACH STATEMENT EXECUTE FUNCTION storage.protect_delete()"
+  },
+  {
+    "schema": "storage",
+    "table": "objects",
+    "name": "update_objects_updated_at",
+    "routine_schema": "storage",
+    "routine": "update_updated_at_column",
+    "enabled": "O",
+    "arg_count": 0,
+    "definition": "CREATE TRIGGER update_objects_updated_at BEFORE UPDATE ON storage.objects FOR EACH ROW EXECUTE FUNCTION storage.update_updated_at_column()"
+  }
+]

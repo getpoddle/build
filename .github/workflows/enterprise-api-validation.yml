@@ -2,11 +2,29 @@ name: Enterprise API validation
 on:
   pull_request:
     paths:
+      - 'public/developers/**'
+      - 'tests/enterprise-workflow.test.mjs'
+      - 'tests/enterprise-response.test.mjs'
       - 'supabase/functions/**'
       - 'supabase/migrations/**'
       - 'supabase/config.toml'
       - 'supabase/tests/**'
+      - 'docs/enterprise-api-package-c.review.sql'
+      - 'docs/enterprise-shared-policy-inputs.review.sql'
+      - 'docs/enterprise-api-decision-adoption.review.sql'
       - 'docs/enterprise-war-room-queue.review.sql'
+      - 'docs/enterprise-evidence-reviews.review.sql'
+      - 'docs/enterprise-automatic-unified-response.review.sql'
+      - 'docs/enterprise-linked-quick-analysis.review.sql'
+      - 'docs/enterprise-quick-analysis-scheduler.review.sql'
+      - 'docs/enterprise-agent-execution-permits.review.sql'
+      - 'docs/enterprise-agent-execution-outcomes.review.sql'
+      - 'docs/enterprise-execution-outcome-reviews.review.sql'
+      - 'docs/enterprise-agent-action-verification.review.sql'
+      - 'docs/enterprise-agent-input-revisions.review.sql'
+      - 'docs/enterprise-agent-policy-binding.review.sql'
+      - 'docs/enterprise-agent-human-review.review.sql'
+      - 'docs/enterprise-agent-workforce.review.sql'
       - '.github/workflows/enterprise-api-validation.yml'
   workflow_dispatch:
 permissions:
@@ -23,9 +41,10 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.9
-      - run: deno test --node-modules-dir=auto --allow-env=CLAUDE_WAR_ROOM_MODEL supabase/functions/_shared/enterprise-war-room-execution_test.ts supabase/functions/_shared/enterprise-api-contract_test.ts supabase/functions/_shared/enterprise-api-package-b_test.ts
-      - run: deno check --node-modules-dir=auto supabase/functions/enterprise-api-war-room/index.ts supabase/functions/enterprise-api-war-room-worker/index.ts supabase/functions/enterprise-api-session/index.ts supabase/functions/enterprise-api-admin-credential/index.ts supabase/functions/enterprise-api-decision-trail/index.ts supabase/functions/enterprise-api-decision-replay/index.ts
+      - run: deno test --node-modules-dir=auto --allow-env=CLAUDE_WAR_ROOM_MODEL supabase/functions/_shared/enterprise-api-release_test.ts supabase/functions/_shared/enterprise-war-room-execution_test.ts supabase/functions/_shared/enterprise-api-contract_test.ts supabase/functions/_shared/enterprise-api-package-b_test.ts supabase/functions/_shared/enterprise-human-review-contract_test.ts supabase/functions/_shared/enterprise-action-verification-contract_test.ts supabase/functions/_shared/enterprise-execution-permit-contract_test.ts supabase/functions/_shared/enterprise-execution-outcome-contract_test.ts supabase/functions/_shared/enterprise-quick-analysis-execution_test.ts supabase/functions/_shared/enterprise-outcome-review-contract_test.ts
+      - run: deno check --node-modules-dir=auto supabase/functions/enterprise-api-outcome-review/index.ts supabase/functions/enterprise-api-quick-analysis-worker/index.ts supabase/functions/enterprise-api-execution-outcomes/index.ts supabase/functions/enterprise-api-execution-permits/index.ts supabase/functions/enterprise-api-action-verifications/index.ts supabase/functions/enterprise-api-human-review/index.ts supabase/functions/enterprise-api-authorizations/index.ts supabase/functions/enterprise-api-access/index.ts supabase/functions/enterprise-api-decisions/index.ts supabase/functions/enterprise-api-war-room/index.ts supabase/functions/enterprise-api-war-room-worker/index.ts supabase/functions/enterprise-api-session/index.ts supabase/functions/enterprise-api-admin-credential/index.ts supabase/functions/enterprise-api-decision-trail/index.ts supabase/functions/enterprise-api-decision-replay/index.ts
       - run: deno check --node-modules-dir=auto supabase/functions/enterprise-api-decision-ledger/index.ts supabase/functions/enterprise-api-decision-map/index.ts supabase/functions/enterprise-api-decision-ownership/index.ts supabase/functions/enterprise-api-decision-assurance/index.ts supabase/functions/enterprise-api-decision-exposure/index.ts supabase/functions/enterprise-api-delegation-of-authority/index.ts supabase/functions/enterprise-api-evidence-identification/index.ts supabase/functions/enterprise-api-evidence-verification/index.ts supabase/functions/enterprise-api-outcome-intelligence/index.ts supabase/functions/enterprise-api-governance-reporting/index.ts supabase/functions/enterprise-api-pattern-intelligence/index.ts supabase/functions/enterprise-api-quick-analysis/index.ts
+      - run: node --test tests/enterprise-workflow.test.mjs tests/enterprise-response.test.mjs
       - run: python3 -c "import tomllib; tomllib.load(open('supabase/config.toml','rb'))"
   database:
     runs-on: ubuntu-latest
@@ -66,3 +85,34 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_package_c_behavior.sql
           psql -v ON_ERROR_STOP=1 -f docs/enterprise-war-room-queue.review.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_queue_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_orchestration_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218121947_enterprise_linked_war_room.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218122500_enterprise_api_decision_registration.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_shared_policy_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-shared-policy-inputs.review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_shared_policy_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_orchestration_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_governance_workflow_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_customer_reporting_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_agent_governance_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-evidence-reviews.review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_evidence_reviews_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-agent-input-revisions.review.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-agent-policy-binding.review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_agent_policy_binding_behavior.sql
+
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_customer_agent_workforce_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_bound_human_review_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_input_revision_behavior.sql
+          bash supabase/tests/enterprise_api_input_revision_concurrency.sh
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_action_verification_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-linked-quick-analysis.review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_automatic_response_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_outcome_version_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_linked_quick_analysis_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_execution_permit_behavior.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_execution_outcomes_behavior.sql
+          bash supabase/tests/enterprise_api_execution_permit_concurrency.sh
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_adoption_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-api-decision-adoption.review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/enterprise_api_decision_adoption_behavior.sql

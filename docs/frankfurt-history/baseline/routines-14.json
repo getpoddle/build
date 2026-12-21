@@ -1,0 +1,428 @@
+[
+  {
+    "name": "get_enterprise_ai_consumption_admin",
+    "args": "p_period_start date",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 3361,
+    "sha256": "e0cae421d6060b1a4e577e9d57f3cf5628adf7f878f7f68f2126f2511e3c17e7",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_enterprise_ai_consumption_admin(p_period_start date DEFAULT NULL::date)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_period date := COALESCE(p_period_start, (date_trunc('month', now() at time zone 'utc'))::date);\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM public.admins WHERE admins.id = auth.uid()) THEN\nRAISE EXCEPTION 'Not authorized: platform administrator access required';\nEND IF;\n\nRETURN jsonb_build_object(\n'period_start', v_period,\n'by_operation', (\nSELECT COALESCE(jsonb_object_agg(operation_type, jsonb_build_object(\n'calls', calls, 'finalized', finalized, 'reserved', reserved,\n'released', released, 'failed_pre_cost', failed_pre_cost, 'failed_post_cost', failed_post_cost,\n'input_tokens', in_tok, 'output_tokens', out_tok, 'estimated_cost_usd', est_cost)), '[]'::jsonb)\nFROM (\nSELECT operation_type,\ncount(*) AS calls,\ncount(*) FILTER (WHERE outcome = 'finalized') AS finalized,\ncount(*) FILTER (WHERE outcome = 'reserved') AS reserved,\ncount(*) FILTER (WHERE outcome = 'released') AS released,\ncount(*) FILTER (WHERE outcome = 'failed_pre_cost') AS failed_pre_cost,\ncount(*) FILTER (WHERE outcome = 'failed_post_cost') AS failed_post_cost,\nCOALESCE(sum(input_tokens), 0) AS in_tok,\nCOALESCE(sum(output_tokens), 0) AS out_tok,\nCOALESCE(sum(estimated_cost_usd), 0) AS est_cost\nFROM public.enterprise_ai_consumption\nWHERE period_start = v_period\nGROUP BY operation_type\n) agg\n),\n'by_model', (\nSELECT COALESCE(jsonb_object_agg(model, jsonb_build_object(\n'calls', calls, 'input_tokens', in_tok, 'output_tokens', out_tok, 'estimated_cost_usd', est_cost)), '[]'::jsonb)\nFROM (\nSELECT model, count(*) AS calls,\nCOALESCE(sum(input_tokens), 0) AS in_tok,\nCOALESCE(sum(output_tokens), 0) AS out_tok,\nCOALESCE(sum(estimated_cost_usd), 0) AS est_cost\nFROM public.enterprise_ai_consumption\nWHERE period_start = v_period AND model IS NOT NULL\nGROUP BY model\n) agg\n),\n'by_workspace', (\nSELECT COALESCE(jsonb_object_agg(COALESCE(workspace_id::text, 'none'), jsonb_build_object(\n'calls', calls, 'estimated_cost_usd', est_cost)), '[]'::jsonb)\nFROM (\nSELECT workspace_id, count(*) AS calls,\nCOALESCE(sum(estimated_cost_usd), 0) AS est_cost\nFROM public.enterprise_ai_consumption\nWHERE period_start = v_period\nGROUP BY workspace_id\n) agg\n),\n'by_organization', (\nSELECT COALESCE(jsonb_agg(jsonb_build_object(\n'organization_id', organization_id, 'calls', calls,\n'input_tokens', in_tok, 'output_tokens', out_tok, 'estimated_cost_usd', est_cost)), '[]'::jsonb)\nFROM (\nSELECT organization_id, count(*) AS calls,\nCOALESCE(sum(input_tokens), 0) AS in_tok,\nCOALESCE(sum(output_tokens), 0) AS out_tok,\nCOALESCE(sum(estimated_cost_usd), 0) AS est_cost\nFROM public.enterprise_ai_consumption\nWHERE period_start = v_period\nGROUP BY organization_id\n) agg\n),\n'outcomes', (\nSELECT COALESCE(jsonb_object_agg(outcome, cnt), '[]'::jsonb)\nFROM (\nSELECT outcome, count(*) AS cnt\nFROM public.enterprise_ai_consumption\nWHERE period_start = v_period\nGROUP BY outcome\n) agg\n),\n'infrastructure_failures', (\nSELECT count(*) FROM public.enterprise_infrastructure_failure_log\nWHERE created_at >= date_trunc('month', now() at time zone 'utc')\n),\n'estimated_total_cost_usd', (\nSELECT COALESCE(sum(estimated_cost_usd), 0) FROM public.enterprise_ai_consumption\nWHERE period_start = v_period\n)\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_follower_count",
+    "args": "user_id uuid",
+    "result": "integer",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 349,
+    "sha256": "61414dd47f788a225b04dbd536d9093e813120b9e955c012d401f04f29962713",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_follower_count(user_id uuid)\n RETURNS integer\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\ncount_result integer;\nBEGIN\nSELECT COUNT(*)::integer INTO count_result\nFROM followers\nWHERE following_id = user_id;\n\nRETURN COALESCE(count_result, 0);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_following_count",
+    "args": "user_id uuid",
+    "result": "integer",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 349,
+    "sha256": "b3e4a4bf9fb7b20bcecfb922e8947a14e68e2263d90b56dbb5fccb1f4f4694f5",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_following_count(user_id uuid)\n RETURNS integer\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\ncount_result integer;\nBEGIN\nSELECT COUNT(*)::integer INTO count_result\nFROM followers\nWHERE follower_id = user_id;\n\nRETURN COALESCE(count_result, 0);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_invite_by_token",
+    "args": "p_token uuid",
+    "result": "TABLE(workspace_id uuid, invited_email text, expires_at timestamp with time zone, accepted_at timestamp with time zone, workspace_name text, workspace_description text, workspace_plan text, inviter_full_name text)",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 737,
+    "sha256": "94740af27f99caba418524d4c02b861d789ec19edb13f4f94d3b22634d2fafdc",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_invite_by_token(p_token uuid)\n RETURNS TABLE(workspace_id uuid, invited_email text, expires_at timestamp with time zone, accepted_at timestamp with time zone, workspace_name text, workspace_description text, workspace_plan text, inviter_full_name text)\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT\n    wi.workspace_id,\n    wi.invited_email,\n    wi.expires_at,\n    wi.accepted_at,\n    w.name,\n    w.description,\n    w.plan,\n    p.full_name\n  FROM workspace_invites wi\n  JOIN workspaces w ON w.id = wi.workspace_id\n  LEFT JOIN profiles p ON p.id = wi.invited_by\n  WHERE wi.token = p_token\n    AND wi.expires_at > now()\n    AND wi.accepted_at IS NULL;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_my_complimentary_access",
+    "args": "",
+    "result": "TABLE(plan text, granted_at timestamp with time zone)",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 366,
+    "sha256": "2255de4085912b9064b30987403b226f1b377642af65751cfff8d422320b22e6",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_my_complimentary_access()\n RETURNS TABLE(plan text, granted_at timestamp with time zone)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n    SELECT g.plan, g.granted_at\n    FROM public.complimentary_access_grants g\n    WHERE g.user_id = (SELECT auth.uid())\n      AND g.revoked_at IS NULL;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_my_training_contribution_count",
+    "args": "p_user_id uuid",
+    "result": "integer",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 469,
+    "sha256": "fc698b9f341c8e4eca0dd615c4e362106f1c2d0f4d3b0498b1b911c751b2274a",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_my_training_contribution_count(p_user_id uuid)\n RETURNS integer\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nSELECT COUNT(*)::int FROM synthesis_training_pairs stp\nJOIN workspace_members wm ON wm.workspace_id = stp.workspace_id\nWHERE wm.user_id = p_user_id AND wm.role = 'owner'\nAND stp.quality_score >= 50 AND stp.outcomes_recorded >= 1\nAND (auth.uid() IS NULL OR auth.uid() = p_user_id);\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_organization_ai_usage_summary",
+    "args": "p_organization_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1512,
+    "sha256": "a6c4d3535c1cd96675c5301fb6dc4d721f971626173538864cf93ef01fba0d19",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_organization_ai_usage_summary(p_organization_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_role text;\nv_period date := (date_trunc('month', now() at time zone 'utc'))::date;\nv_ent jsonb;\nBEGIN\nIF p_organization_id IS NULL THEN\nRETURN jsonb_build_object('error', 'no_organization');\nEND IF;\nSELECT public.get_organization_role(p_organization_id, v_uid) INTO v_role;\nIF NOT (\nv_role IN ('owner','admin')\nOR EXISTS (SELECT 1 FROM public.admins WHERE admins.id = v_uid)\n) THEN\nRETURN jsonb_build_object('error', 'not_authorized');\nEND IF;\n\nv_ent := public._enterprise_entitlement_core(p_organization_id);\n\n-- Customer-facing: session counts only — never provider costs or margins.\nRETURN jsonb_build_object(\n'period_start', v_period,\n'ai_session_limit', v_ent -> 'ai_session_limit',\n'ai_sessions_used', v_ent -> 'usage' -> 'ai_sessions_used',\n'by_operation', (\nSELECT COALESCE(jsonb_object_agg(operation_type, cnt), '[]'::jsonb)\nFROM (\nSELECT operation_type, count(*) AS cnt\nFROM public.enterprise_ai_consumption\nWHERE organization_id = p_organization_id AND period_start = v_period\nGROUP BY operation_type\n) agg\n),\n'outcomes', (\nSELECT COALESCE(jsonb_object_agg(outcome, cnt), '[]'::jsonb)\nFROM (\nSELECT outcome, count(*) AS cnt\nFROM public.enterprise_ai_consumption\nWHERE organization_id = p_organization_id AND period_start = v_period\nGROUP BY outcome\n) agg\n)\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_organization_decision_overview",
+    "args": "org_id uuid",
+    "result": "TABLE(workspace_id uuid, workspace_name text, decision_status text, decision_category text, updated_at timestamp with time zone)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 688,
+    "sha256": "b1757a89046ed3b67de639fdbbffd56bfcec446dae4302bb46fefabfeda44796",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_organization_decision_overview(org_id uuid)\n RETURNS TABLE(workspace_id uuid, workspace_name text, decision_status text, decision_category text, updated_at timestamp with time zone)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n  IF get_organization_role(org_id, auth.uid()) NOT IN ('owner', 'admin') THEN\n    RAISE EXCEPTION 'Only organization owners or admins can view the organization decision overview';\n  END IF;\n\n  RETURN QUERY\n  SELECT w.id, w.name, w.decision_status, w.decision_category, w.updated_at\n  FROM workspaces w\n  WHERE w.organization_id = org_id\n  ORDER BY w.updated_at DESC;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_organization_entitlement_summary",
+    "args": "p_organization_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1059,
+    "sha256": "80eb882e21d74619af26c83858a9eff7d454d35917b863d52f3365035866ae43",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_organization_entitlement_summary(p_organization_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_ent jsonb;\nBEGIN\nv_ent := public.resolve_organization_entitlement(p_organization_id);\nIF v_ent ? 'error' THEN\nRETURN v_ent;\nEND IF;\nIF v_ent ->> 'status' = 'none' THEN\nRETURN jsonb_build_object('status', 'none');\nEND IF;\n\n-- Customer-facing: no prices, contract values, notes or sales data.\nRETURN jsonb_build_object(\n'status', v_ent -> 'status',\n'in_grace', v_ent -> 'in_grace',\n'licence_type', v_ent -> 'licence_type',\n'support_level', v_ent -> 'support_level',\n'access_start', v_ent -> 'access_start',\n'access_end', v_ent -> 'access_end',\n'grace_period_days', v_ent -> 'grace_period_days',\n'authorized_users', v_ent -> 'authorized_users',\n'max_workspaces', v_ent -> 'max_workspaces',\n'ai_session_limit', v_ent -> 'ai_session_limit',\n'capabilities', v_ent -> 'capabilities',\n'usage', v_ent -> 'usage',\n'violations', v_ent -> 'violations'\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_organization_governance_dashboard",
+    "args": "p_organization_id uuid, p_from timestamp with time zone, p_to timestamp with time zone",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 9814,
+    "sha256": "720d8c7e3d16e88fc1c07a9b40bb7df107b9e74b0953ac477269398c5dc70105",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_organization_governance_dashboard(p_organization_id uuid, p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_user_id uuid := auth.uid();\nv_role text;\nv_result jsonb;\nBEGIN\n\n-- 1. Authentication and organization authorization\n\nIF v_user_id IS NULL\nOR p_organization_id IS NULL THEN\nRAISE EXCEPTION 'Authentication required'\nUSING ERRCODE = '42501';\nEND IF;\n\nSELECT role\nINTO v_role\nFROM public.organization_members\nWHERE organization_id = p_organization_id\nAND user_id = v_user_id;\n\nIF v_role IS NULL\nOR v_role NOT IN ('owner', 'admin') THEN\nRAISE EXCEPTION\n'Organization administrator access required'\nUSING ERRCODE = '42501';\nEND IF;\n\nIF p_from IS NOT NULL\nAND p_to IS NOT NULL\nAND p_from >= p_to THEN\nRAISE EXCEPTION 'Invalid date range'\nUSING ERRCODE = '22023';\nEND IF;\n\n-- 2. Establish organization-scoped decision cohort\n\nWITH scoped AS MATERIALIZED (\nSELECT\nw.id,\nw.created_at,\nw.decision_origin,\nw.decision_origin_model,\nw.decision_category,\nw.decision_status\nFROM public.workspaces w\nWHERE w.organization_id = p_organization_id\nAND (p_from IS NULL OR w.created_at >= p_from)\nAND (p_to IS NULL OR w.created_at < p_to)\n),\n\n-- 3. Current authorization state\n\nauthorization_summary AS (\nSELECT\ns.id,\nl.status,\nCASE\nWHEN l.status = 'approved'\nAND EXISTS (\nSELECT 1\nFROM public.decision_owner_signoffs os\nWHERE os.workspace_id = s.id\nAND os.version_id = l.current_version_id\n)\nTHEN 'owner_signoff'\n\nWHEN l.status = 'approved'\nAND l.decided_by IS NOT NULL\nAND l.submitted_by IS NOT NULL\nAND l.decided_by <> l.submitted_by\nTHEN 'recorded_independent_approval'\n\nWHEN l.status = 'approved'\nTHEN 'other_approved'\n\nWHEN l.status IS NULL\nTHEN 'not_started'\n\nELSE l.status\nEND AS authorization_type\nFROM scoped s\nLEFT JOIN public.decision_lifecycles l\nON l.workspace_id = s.id\n),\n\n-- 4. Evidence metrics\n\nclaims AS MATERIALIZED (\nSELECT c.*\nFROM public.decision_claims c\nJOIN scoped s ON s.id = c.workspace_id\n),\n\n-- 5. Latest decision quality scores\n\nlatest_synthesis AS (\nSELECT DISTINCT ON (ws.workspace_id)\nws.workspace_id,\nws.decision_health_score,\nws.financial_score,\nws.operational_score,\nws.alignment_score\nFROM public.workspace_synthesis ws\nJOIN scoped s ON s.id = ws.workspace_id\nORDER BY\nws.workspace_id,\nws.generated_at DESC NULLS LAST,\nws.id DESC\n),\n\n-- 6. Decision accountability\n\nownership AS (\nSELECT\ns.id,\n\nEXISTS (\nSELECT 1\nFROM public.domain_owners d\nWHERE d.workspace_id = s.id\nAND d.category_key = s.decision_category\nAND d.owner_user_id IS NOT NULL\n) AS has_owner,\n\nEXISTS (\nSELECT 1\nFROM public.domain_owners d\nWHERE d.workspace_id = s.id\nAND d.category_key = s.decision_category\nAND d.owner_user_id IS NOT NULL\nAND d.backup_owner_user_id IS NOT NULL\n) AS has_owner_and_backup\n\nFROM scoped s\n)\n\nSELECT jsonb_build_object(\n\n'organization_id', p_organization_id,\n\n'generated_at', now(),\n\n'date_range', jsonb_build_object(\n'from', p_from,\n'to', p_to,\n'basis', 'workspace_created_at'\n),\n\n-- 7. Executive overview\n\n'overview', (\nSELECT jsonb_build_object(\n\n'total_decisions', count(*),\n\n'human_decisions', count(*) FILTER (\nWHERE decision_origin = 'human'\n),\n\n'ai_decisions', count(*) FILTER (\nWHERE decision_origin IN (\n'openai',\n'anthropic',\n'google',\n'microsoft',\n'internal_ai'\n)\n),\n\n'unspecified_origin', count(*) FILTER (\nWHERE decision_origin IS NULL\n),\n\n'other_origin', count(*) FILTER (\nWHERE decision_origin IS NOT NULL\nAND decision_origin NOT IN (\n'human',\n'openai',\n'anthropic',\n'google',\n'microsoft',\n'internal_ai'\n)\n)\n\n)\nFROM scoped\n),\n\n-- 8. Decision origin distribution\n\n'origins', (\nSELECT coalesce(\njsonb_agg(to_jsonb(x)),\n'[]'::jsonb\n)\nFROM (\nSELECT\ncoalesce(\ndecision_origin,\n'unspecified'\n) AS origin,\ncount(*) AS total\nFROM scoped\nGROUP BY 1\nORDER BY total DESC, origin\n) x\n),\n\n-- 9. AI model distribution\n\n'models', (\nSELECT coalesce(\njsonb_agg(to_jsonb(x)),\n'[]'::jsonb\n)\nFROM (\nSELECT\ndecision_origin AS provider,\ndecision_origin_model AS model,\ncount(*) AS total\nFROM scoped\nWHERE decision_origin_model IS NOT NULL\nAND btrim(decision_origin_model) <> ''\nAND decision_origin IN (\n'openai',\n'anthropic',\n'google',\n'microsoft',\n'internal_ai'\n)\nGROUP BY 1, 2\nORDER BY total DESC, provider, model\n) x\n),\n\n-- 10. Authorization intelligence\n\n'authorization', (\nSELECT coalesce(\njsonb_agg(to_jsonb(x)),\n'[]'::jsonb\n)\nFROM (\nSELECT\nauthorization_type AS status,\ncount(*) AS total\nFROM authorization_summary\nGROUP BY 1\nORDER BY status\n) x\n),\n\n-- 11. Individual approval request analytics\n\n'approval_requests', (\nSELECT jsonb_build_object(\n\n'total', count(*),\n\n'pending', count(*) FILTER (\nWHERE r.outcome = 'pending'\n),\n\n'withdrawn', count(*) FILTER (\nWHERE r.outcome = 'withdrawn'\n),\n\n'superseded', count(*) FILTER (\nWHERE r.outcome = 'superseded'\n),\n\n'average_completed_review_hours',\nround(\navg(\nextract(epoch FROM (\nr.decided_at - r.submitted_at\n)) / 3600\n) FILTER (\nWHERE r.decided_at >= r.submitted_at\nAND r.outcome IN (\n'approved',\n'rejected',\n'changes_requested'\n)\n),\n2\n)\n\n)\nFROM public.decision_approval_requests r\nJOIN scoped s ON s.id = r.workspace_id\n),\n\n-- 12. Separate organization approval mechanism\n\n'organization_approvals', (\nSELECT coalesce(\njsonb_agg(to_jsonb(x)),\n'[]'::jsonb\n)\nFROM (\nSELECT\na.status,\ncount(*) AS total\nFROM public.decision_approvals a\nJOIN scoped s ON s.id = a.workspace_id\nWHERE a.organization_id = p_organization_id\nGROUP BY a.status\nORDER BY a.status\n) x\n),\n\n-- 13. Evidence intelligence\n\n'evidence', (\nSELECT jsonb_build_object(\n\n'total_claims', count(*),\n\n'verified', count(*) FILTER (\nWHERE verification_status = 'verified'\n),\n\n'not_verified', count(*) FILTER (\nWHERE verification_status = 'not_verified'\n),\n\n'pending', count(*) FILTER (\nWHERE verification_status = 'pending'\n),\n\n'other_or_unknown', count(*) FILTER (\nWHERE verification_status IS NULL\nOR verification_status NOT IN (\n'verified',\n'not_verified',\n'pending'\n)\n),\n\n'verification_rate',\nround(\n100.0 * count(*) FILTER (\nWHERE verification_status = 'verified'\n) / nullif(count(*), 0),\n1\n),\n\n'expired_verified_claims', count(*) FILTER (\nWHERE verification_status = 'verified'\nAND coalesce(\nverified_at,\nlast_verified_at\n) + make_interval(\ndays => validity_period_days\n) < now()\n),\n\n'supporting_files', (\nSELECT count(*)\nFROM public.decision_evidence_files f\nJOIN scoped s ON s.id = f.workspace_id\n),\n\n'claims_with_linked_files', (\nSELECT count(DISTINCT ce.claim_id)\nFROM public.decision_claim_evidence ce\nJOIN claims c\nON c.id = ce.claim_id\nAND c.workspace_id = ce.workspace_id\n)\n\n)\nFROM claims\n),\n\n-- 14. Decision quality intelligence\n\n'quality', (\nSELECT jsonb_build_object(\n\n'assessed_decisions', count(*) FILTER (\nWHERE decision_health_score IS NOT NULL\n),\n\n'average_health',\nround(avg(decision_health_score), 1),\n\n'average_alignment',\nround(avg(alignment_score), 1),\n\n'average_financial_score',\nround(avg(financial_score), 1),\n\n'average_operational_score',\nround(avg(operational_score), 1)\n\n)\nFROM latest_synthesis\n),\n\n-- 15. Accountability intelligence\n\n'accountability', (\nSELECT jsonb_build_object(\n\n'owner_and_backup', count(*) FILTER (\nWHERE has_owner_and_backup\n),\n\n'owner_only', count(*) FILTER (\nWHERE has_owner\nAND NOT has_owner_and_backup\n),\n\n'no_category_owner', count(*) FILTER (\nWHERE NOT has_owner\n)\n\n)\nFROM ownership\n),\n\n-- 16. Financial commitments by currency\n\n'financial_commitments', (\nSELECT coalesce(\njsonb_agg(to_jsonb(x)),\n'[]'::jsonb\n)\nFROM (\nSELECT\nupper(btrim(f.currency)) AS currency,\nsum(f.amount) AS total_amount,\ncount(*) AS commitment_count\nFROM public.decision_financial_commitments f\nJOIN scoped s ON s.id = f.workspace_id\nGROUP BY 1\nORDER BY currency\n) x\n),\n\n-- 17. Decision challenges\n\n'challenges', (\nSELECT coalesce(\njsonb_agg(to_jsonb(x)),\n'[]'::jsonb\n)\nFROM (\nSELECT\nc.status,\ncount(*) AS total\nFROM public.decision_challenges c\nJOIN scoped s ON s.id = c.workspace_id\nGROUP BY c.status\nORDER BY c.status\n) x\n),\n\n-- 18. Operational status\n\n'operational_status', (\nSELECT coalesce(\njsonb_agg(to_jsonb(x)),\n'[]'::jsonb\n)\nFROM (\nSELECT\ncoalesce(\ndecision_status,\n'unspecified'\n) AS status,\ncount(*) AS total\nFROM scoped\nGROUP BY 1\nORDER BY status\n) x\n),\n\n-- 19. Monthly decision registration trends\n\n'registration_trends', (\nSELECT coalesce(\njsonb_agg(to_jsonb(x)),\n'[]'::jsonb\n)\nFROM (\nSELECT\nto_char(\ndate_trunc(\n'month',\ncreated_at AT TIME ZONE 'UTC'\n),\n'YYYY-MM'\n) AS month,\ncount(*) AS total\nFROM scoped\nGROUP BY 1\n) x\n),\n\n-- 20. Historical decision health\n\n'health_trends', (\nSELECT coalesce(\njsonb_agg(to_jsonb(x) ORDER BY x.month),\n'[]'::jsonb\n)\nFROM (\nSELECT\nh.month,\nround(avg(h.health_score), 1)\nAS average_health,\ncount(h.health_score)\nAS assessed_decisions\nFROM (\nSELECT DISTINCT ON (\nsh.workspace_id,\ndate_trunc(\n'month',\nsh.generated_at AT TIME ZONE 'UTC'\n)\n)\nsh.workspace_id,\nto_char(\ndate_trunc(\n'month',\nsh.generated_at AT TIME ZONE 'UTC'\n),\n'YYYY-MM'\n) AS month,\nsh.decision_health_score AS health_score\n\nFROM public.workspace_synthesis_history sh\nJOIN scoped s ON s.id = sh.workspace_id\n\nWHERE sh.generated_at IS NOT NULL\nAND (\np_from IS NULL\nOR sh.generated_at >= p_from\n)\nAND (\np_to IS NULL\nOR sh.generated_at < p_to\n)\n\nORDER BY\nsh.workspace_id,\ndate_trunc(\n'month',\nsh.generated_at AT TIME ZONE 'UTC'\n),\nsh.generated_at DESC,\nsh.id DESC\n) h\nGROUP BY h.month\n) x\n),\n\n-- 21. Audit activity\n\n'audit_activity', (\nSELECT coalesce(\njsonb_agg(to_jsonb(x)),\n'[]'::jsonb\n)\nFROM (\nSELECT\ne.event_type,\ncount(*) AS total\nFROM public.decision_events e\nJOIN scoped s ON s.id = e.workspace_id\n\nWHERE (p_from IS NULL OR e.created_at >= p_from)\nAND (p_to IS NULL OR e.created_at < p_to)\n\nGROUP BY e.event_type\nORDER BY total DESC, event_type\n) x\n)\n\n)\nINTO v_result;\n\nRETURN v_result;\n\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_organization_invite_by_token",
+    "args": "p_token uuid",
+    "result": "TABLE(organization_id uuid, organization_name text, invited_email text, role text, expires_at timestamp with time zone, accepted_at timestamp with time zone, inviter_full_name text)",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 722,
+    "sha256": "153fcb905c33604517fcec442d4314200959027f19e7161b869f3d133551d562",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_organization_invite_by_token(p_token uuid)\n RETURNS TABLE(organization_id uuid, organization_name text, invited_email text, role text, expires_at timestamp with time zone, accepted_at timestamp with time zone, inviter_full_name text)\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT oi.organization_id,o.name,oi.invited_email,oi.role,oi.expires_at,oi.accepted_at,p.full_name\n FROM public.organization_invites oi JOIN public.organizations o ON o.id=oi.organization_id LEFT JOIN public.profiles p ON p.id=oi.invited_by\n WHERE oi.token=p_token AND oi.expires_at>now() AND oi.accepted_at IS NULL AND oi.delivery_status IS DISTINCT FROM 'cancelled';\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "get_organization_licence",
+    "args": "p_organization_id uuid",
+    "result": "TABLE(licence_id uuid, licence_type text, authorized_users integer, max_workspaces integer, max_departments integer, ai_session_limit integer, governance_capabilities jsonb, support_level text, access_end date, status text)",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 835,
+    "sha256": "fb5d03a2dc34cddc79b1b8a7b9077771bee450e5d62845c5366146456e4abc07",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.get_organization_licence(p_organization_id uuid)\n RETURNS TABLE(licence_id uuid, licence_type text, authorized_users integer, max_workspaces integer, max_departments integer, ai_session_limit integer, governance_capabilities jsonb, support_level text, access_end date, status text)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nSELECT l.id, l.licence_type, l.authorized_users, l.max_workspaces,\nl.max_departments, l.ai_session_limit, l.governance_capabilities,\nl.support_level, l.access_end, l.status\nFROM enterprise_licences l\nWHERE l.organization_id = p_organization_id\nAND l.status = 'active'\nAND (l.access_end IS NULL OR l.access_end >= CURRENT_DATE)\nAND (l.access_start IS NULL OR l.access_start <= CURRENT_DATE)\nORDER BY l.updated_at DESC\nLIMIT 1;\n$function$\n",
+    "hold_reason": null
+  }
+]

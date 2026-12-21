@@ -1,0 +1,776 @@
+[
+  {
+    "name": "sync_pattern_intelligence_on_workspace_delete",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 4386,
+    "sha256": "5f06fb7b13335bda75a6a18660e07e68de34f59a3c58aa523c107afa0d2ad713",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.sync_pattern_intelligence_on_workspace_delete()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\naffected_user_id uuid;\nrec RECORD;\nnew_snapshots     jsonb;\nnew_risk_map      jsonb;\nnew_bf            jsonb;\nnew_dominant_bias text;\nnew_count         integer;\nnew_style         text;\navg_health        numeric;\nhigh_risk_count   integer;\nlow_risk_count    integer;\nsnap              jsonb;\nbias_name_val     text;\nbias_cnt          integer;\nmax_bias_cnt      integer := 0;\nBEGIN\n-- Collect all users who have pattern intelligence referencing this workspace.\n-- This covers the owner and any member who synthesized the workspace.\nFOR rec IN\nSELECT DISTINCT upi.user_id\nFROM user_pattern_intelligence upi\nWHERE upi.workspace_snapshots @> jsonb_build_array(jsonb_build_object('workspace_id', OLD.id::text))\nOR upi.user_id = OLD.owner_id\nLOOP\naffected_user_id := rec.user_id;\n\n-- Load the current row for this user\nSELECT\nworkspace_snapshots,\nrisk_tolerance_map,\nbias_fingerprint\nINTO rec\nFROM user_pattern_intelligence\nWHERE user_id = affected_user_id;\n\n-- If no row exists, nothing to update\nIF NOT FOUND THEN\nCONTINUE;\nEND IF;\n\n-- ── 1. Remove deleted workspace from snapshots ──\nnew_snapshots := '[]'::jsonb;\nFOR snap IN SELECT * FROM jsonb_array_elements(COALESCE(rec.workspace_snapshots, '[]'::jsonb))\nLOOP\nIF (snap->>'workspace_id') IS DISTINCT FROM OLD.id::text THEN\nnew_snapshots := new_snapshots || jsonb_build_array(snap);\nEND IF;\nEND LOOP;\n\n-- ── 2. Remove deleted workspace from risk_tolerance_map ──\nnew_risk_map := '[]'::jsonb;\nFOR snap IN SELECT * FROM jsonb_array_elements(COALESCE(rec.risk_tolerance_map, '[]'::jsonb))\nLOOP\n-- risk_tolerance_map uses workspace_name, match by name from OLD\nIF (snap->>'workspace_name') IS DISTINCT FROM OLD.name THEN\nnew_risk_map := new_risk_map || jsonb_build_array(snap);\nEND IF;\nEND LOOP;\n\n-- ── 3. Recompute workspace_count from remaining snapshots ──\nnew_count := jsonb_array_length(new_snapshots);\n\n-- ── 4. Recompute bias_fingerprint from remaining snapshots ──\nnew_bf := '{}'::jsonb;\nFOR snap IN SELECT * FROM jsonb_array_elements(new_snapshots)\nLOOP\nFOR bias_name_val IN SELECT jsonb_array_elements_text(COALESCE(snap->'bias_flags', '[]'::jsonb))\nLOOP\nbias_cnt := COALESCE((new_bf->>bias_name_val)::integer, 0) + 1;\nnew_bf := jsonb_set(new_bf, ARRAY[bias_name_val], to_jsonb(bias_cnt));\nEND LOOP;\nEND LOOP;\n\n-- ── 5. Recompute dominant_bias ──\nnew_dominant_bias := NULL;\nmax_bias_cnt := 0;\nFOR bias_name_val, bias_cnt IN\nSELECT key, value::integer\nFROM jsonb_each_text(new_bf)\nLOOP\nIF bias_cnt > max_bias_cnt THEN\nmax_bias_cnt := bias_cnt;\nnew_dominant_bias := bias_name_val;\nEND IF;\nEND LOOP;\n\n-- ── 6. Recompute decision_style_summary ──\nIF new_count = 0 THEN\nnew_style := NULL;\nELSE\n-- Average health score across remaining snapshots\nSELECT AVG((s->>'decision_health_score')::numeric)\nINTO avg_health\nFROM jsonb_array_elements(new_snapshots) AS s\nWHERE (s->>'decision_health_score') IS NOT NULL;\n\navg_health := COALESCE(avg_health, 0);\n\nSELECT COUNT(*)\nINTO high_risk_count\nFROM jsonb_array_elements(new_risk_map) AS r\nWHERE r->>'risk_level' = 'high';\n\nSELECT COUNT(*)\nINTO low_risk_count\nFROM jsonb_array_elements(new_risk_map) AS r\nWHERE r->>'risk_level' = 'low';\n\nnew_style := CASE\nWHEN avg_health >= 75 AND high_risk_count = 0                    THEN 'Systematic and risk-aware'\nWHEN avg_health >= 65 AND high_risk_count <= 1                   THEN 'Structured and deliberate'\nWHEN avg_health >= 55 AND high_risk_count < new_count / 2        THEN 'Balanced and analytical'\nWHEN avg_health >= 45                                            THEN 'Opportunistic with blind spots'\nWHEN high_risk_count > new_count / 2                             THEN 'High-conviction, high-stakes'\nELSE                                                              'Developing decision clarity'\nEND;\nEND IF;\n\n-- ── 7. Write back ──\nUPDATE user_pattern_intelligence\nSET\nworkspace_snapshots    = new_snapshots,\nrisk_tolerance_map     = new_risk_map,\nbias_fingerprint       = new_bf,\ndominant_bias          = new_dominant_bias,\nworkspace_count        = new_count,\ndecision_style_summary = new_style,\nupdated_at             = now()\nWHERE user_id = affected_user_id;\n\nEND LOOP;\n\nRETURN OLD;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "teams_get_my_decisions",
+    "args": "p_microsoft_tenant_id text, p_microsoft_user_id text",
+    "result": "TABLE(workspace_id uuid, decision_name text, decision_status text, decision_category text, created_at timestamp with time zone)",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 749,
+    "sha256": "be23a1d16336f2600719d2bc456356ad66ea213628527cae174da3252e5e95b7",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.teams_get_my_decisions(p_microsoft_tenant_id text, p_microsoft_user_id text)\n RETURNS TABLE(workspace_id uuid, decision_name text, decision_status text, decision_category text, created_at timestamp with time zone)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select\n    w.id,\n    w.name,\n    w.decision_status,\n    w.decision_category,\n    w.created_at\n  from public.teams_account_links tal\n  join public.workspace_members wm\n    on wm.user_id = tal.poddle_user_id\n  join public.workspaces w\n    on w.id = wm.workspace_id\n  where tal.microsoft_tenant_id = p_microsoft_tenant_id\n    and tal.microsoft_user_id = p_microsoft_user_id\n  order by w.created_at desc\n  limit 10;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "toggle_challenge_vote",
+    "args": "p_challenge_id uuid, p_user_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1046,
+    "sha256": "85f84bf370dcc886954683fc475510b9c728644195b638049eb76deef212ee39",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.toggle_challenge_vote(p_challenge_id uuid, p_user_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_exists boolean;\nv_new_count integer;\nBEGIN\nSELECT EXISTS (\nSELECT 1 FROM entity_challenge_votes\nWHERE challenge_id = p_challenge_id AND user_id = p_user_id\n) INTO v_exists;\n\nIF v_exists THEN\nDELETE FROM entity_challenge_votes\nWHERE challenge_id = p_challenge_id AND user_id = p_user_id;\n\nUPDATE entity_challenges\nSET upvote_count = GREATEST(upvote_count - 1, 0)\nWHERE id = p_challenge_id\nRETURNING upvote_count INTO v_new_count;\n\nRETURN jsonb_build_object('voted', false, 'upvote_count', v_new_count);\nELSE\nINSERT INTO entity_challenge_votes(challenge_id, user_id)\nVALUES (p_challenge_id, p_user_id)\nON CONFLICT DO NOTHING;\n\nUPDATE entity_challenges\nSET upvote_count = upvote_count + 1\nWHERE id = p_challenge_id\nRETURNING upvote_count INTO v_new_count;\n\nRETURN jsonb_build_object('voted', true, 'upvote_count', v_new_count);\nEND IF;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "touch_domain_owners_updated_at",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 214,
+    "sha256": "17a5008ca5695a59d498585db5a59e64884ebf8759723207fce6e278ac75a010",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.touch_domain_owners_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nNEW.updated_at = now();\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "trg_prevent_policy_delete",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 720,
+    "sha256": "3f4e904a357ed3e4a94cbbfae63f9652755b6a9b2a80308c8ba98da7f6fb6ecb",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.trg_prevent_policy_delete()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_history integer;\nBEGIN\nSELECT (SELECT count(*) FROM public.decision_governance_policy_versions v WHERE v.policy_id = OLD.id)\n+ (SELECT count(*) FROM public.decision_policy_evaluations e WHERE e.policy_id = OLD.id)\n+ (SELECT count(*) FROM public.decision_policy_cycle_bindings b WHERE b.policy_id = OLD.id)\nINTO v_history;\nIF v_history > 0 THEN\nRAISE EXCEPTION 'This policy has recorded versions, evaluations or bound approval cycles. Deactivate it instead of deleting it to preserve its history.'\nUSING ERRCODE = '23514';\nEND IF;\nRETURN OLD;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "trg_protect_policy_versions",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 241,
+    "sha256": "e563dcdb6cc10325a6e874a2d6277c73cc4fdb61a41f674dbc7fcc0fa8848ce6",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.trg_protect_policy_versions()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\nRAISE EXCEPTION 'policy versions are immutable'\nUSING ERRCODE = 'check_violation';\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "trg_snapshot_governance_policy",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2131,
+    "sha256": "48197fc720311c8de42c34da783a77c9ddac42ce19ea541458985445eb14feb5",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.trg_snapshot_governance_policy()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_action text;\nv_details jsonb;\nBEGIN\nIF TG_OP = 'INSERT' THEN\nINSERT INTO public.decision_governance_policy_versions\n(policy_id, version_number, snapshot, created_by)\nVALUES\n(NEW.id, NEW.version_number, to_jsonb(NEW), auth.uid());\n\nv_action := 'created';\nv_details := jsonb_build_object('version_number', NEW.version_number, 'is_active', NEW.is_active);\nIF NEW.is_active THEN\nINSERT INTO public.decision_governance_policy_audit\n(organization_id, policy_id, policy_name, action, version_number, details, actor_user_id)\nVALUES\n(NEW.organization_id, NEW.id, NEW.name, 'activated', NEW.version_number,\njsonb_build_object('version_number', NEW.version_number), auth.uid());\nEND IF;\n\nELSIF TG_OP = 'UPDATE' THEN\nIF NEW.version_number IS DISTINCT FROM OLD.version_number THEN\nINSERT INTO public.decision_governance_policy_versions\n(policy_id, version_number, snapshot, created_by)\nVALUES\n(NEW.id, NEW.version_number, to_jsonb(NEW), auth.uid());\nEND IF;\n\nIF OLD.is_active AND NOT NEW.is_active THEN\nv_action := 'deactivated';\nELSIF NOT OLD.is_active AND NEW.is_active THEN\nv_action := 'activated';\nELSIF NEW.version_number IS DISTINCT FROM OLD.version_number THEN\nv_action := 'modified';\nEND IF;\n\nv_details := jsonb_build_object(\n'version_number', NEW.version_number,\n'previous_version_number', OLD.version_number\n);\n\nELSIF TG_OP = 'DELETE' THEN\nINSERT INTO public.decision_governance_policy_audit\n(organization_id, policy_id, policy_name, action, version_number, details, actor_user_id)\nVALUES\n(OLD.organization_id, OLD.id, OLD.name, 'deleted', OLD.version_number,\njsonb_build_object('last_version_number', OLD.version_number), auth.uid());\nRETURN OLD;\nEND IF;\n\nIF v_action IS NOT NULL THEN\nINSERT INTO public.decision_governance_policy_audit\n(organization_id, policy_id, policy_name, action, version_number, details, actor_user_id)\nVALUES\n(NEW.organization_id, NEW.id, NEW.name, v_action, NEW.version_number, v_details, auth.uid());\nEND IF;\n\nRETURN NULL;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "trg_validate_governance_policy",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2424,
+    "sha256": "6fe7c0950e262f53b75cc5434ea155da7ae9bf0eb7461da18490081503257918",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.trg_validate_governance_policy()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_bad uuid;\nBEGIN\nIF TG_OP = 'UPDATE' AND NEW.organization_id IS DISTINCT FROM OLD.organization_id THEN\nRAISE EXCEPTION 'organization_id cannot be changed'\nUSING ERRCODE = 'check_violation';\nEND IF;\n\nIF NEW.financial_threshold IS NOT NULL THEN\nIF NEW.financial_currency IS NULL\nOR NEW.financial_currency !~ '^[A-Z]{3}$' THEN\nRAISE EXCEPTION 'financial_currency must be a 3-letter ISO 4217 code when financial_threshold is set'\nUSING ERRCODE = 'check_violation';\nEND IF;\nEND IF;\n\nIF NEW.financial_currency IS NOT NULL AND NEW.financial_threshold IS NULL THEN\nRAISE EXCEPTION 'financial_threshold is required when financial_currency is set'\nUSING ERRCODE = 'check_violation';\nEND IF;\n\nIF NEW.min_independent_approvers > 0 OR array_length(NEW.designated_authorities, 1) > 0 THEN\nSELECT a INTO v_bad\nFROM unnest(NEW.designated_authorities) AS a\nWHERE NOT EXISTS (\nSELECT 1 FROM public.organization_members om\nWHERE om.organization_id = NEW.organization_id\nAND om.user_id = a\n)\nLIMIT 1;\n\nIF v_bad IS NOT NULL THEN\nRAISE EXCEPTION 'designated authority % is not a member of the organization', v_bad\nUSING ERRCODE = 'check_violation';\nEND IF;\nEND IF;\n\nIF TG_OP = 'UPDATE' THEN\nNEW.updated_at := now();\nNEW.updated_by := auth.uid();\n\nIF NOT OLD.is_active AND NEW.is_active THEN\nNEW.activated_at := now();\nELSIF OLD.is_active AND NOT NEW.is_active THEN\nNEW.activated_at := NEW.activated_at;\nEND IF;\n\nIF (NEW.applicable_categories IS DISTINCT FROM OLD.applicable_categories)\nOR (NEW.financial_threshold IS DISTINCT FROM OLD.financial_threshold)\nOR (NEW.financial_currency IS DISTINCT FROM OLD.financial_currency)\nOR (NEW.risk_classification IS DISTINCT FROM OLD.risk_classification)\nOR (NEW.min_independent_approvers IS DISTINCT FROM OLD.min_independent_approvers)\nOR (NEW.designated_authorities IS DISTINCT FROM OLD.designated_authorities)\nOR (NEW.require_accountable_owner IS DISTINCT FROM OLD.require_accountable_owner)\nOR (NEW.require_supporting_evidence IS DISTINCT FROM OLD.require_supporting_evidence)\nOR (NEW.require_outcome_commitments IS DISTINCT FROM OLD.require_outcome_commitments)\nOR (NEW.require_risk_assessment IS DISTINCT FROM OLD.require_risk_assessment) THEN\nNEW.version_number := OLD.version_number + 1;\nEND IF;\nEND IF;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "trigger_agent_responses",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 585,
+    "sha256": "0a915895fed7a62f2e10369f7c7bd808c1c218b1103d552f6030de2fab053e26",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.trigger_agent_responses()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_agent record;\nv_random float;\nBEGIN\n-- Generate responses from 2-3 random agents\nFOR v_agent IN \nSELECT id, name FROM ai_agents \nWHERE is_active = true \nORDER BY random() \nLIMIT 3\nLOOP\n-- Generate response with some randomness (80% chance per agent)\nv_random := random();\nIF v_random > 0.2 THEN\nPERFORM generate_agent_response(v_agent.id, NEW.id, NEW.content);\nEND IF;\nEND LOOP;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "trigger_enhanced_agent_responses",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 648,
+    "sha256": "8301554f10113c1d2e230af343b76e3d071e604c27b9579308962079685425d1",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.trigger_enhanced_agent_responses()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_agent record;\nv_agent_count integer := 0;\nv_max_agents integer := 4;\nBEGIN\n-- Generate comprehensive responses from 3-4 agents\nFOR v_agent IN \nSELECT id, name FROM ai_agents \nWHERE is_active = true \nORDER BY random() \nLIMIT v_max_agents\nLOOP\n-- 85% chance per selected agent\nIF random() > 0.15 THEN\nPERFORM generate_comprehensive_agent_response(v_agent.id, NEW.id, NEW.content);\nv_agent_count := v_agent_count + 1;\nEND IF;\nEND LOOP;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "unlink_decision_evidence_file",
+    "args": "p_claim_id uuid, p_evidence_file_id uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1443,
+    "sha256": "ea43dc754caa1b41e7f9398ce71f280b93a75e5b8e31fda8bd9114d5ea325345",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.unlink_decision_evidence_file(p_claim_id uuid, p_evidence_file_id uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE v_workspace uuid; v_name text; v_code text; v_count integer;\nBEGIN\n SELECT workspace_id,claim_code INTO v_workspace,v_code\n FROM public.decision_claims WHERE id=p_claim_id;\n IF v_workspace IS NULL OR auth.uid() IS NULL\n OR NOT public.can_verify_evidence(v_workspace,auth.uid()) THEN\n  RAISE EXCEPTION 'Not authorized to unlink claim evidence';\n END IF;\n SELECT f.original_name INTO v_name FROM public.decision_evidence_files f\n JOIN public.decision_claim_evidence l ON l.evidence_file_id=f.id\n WHERE l.claim_id=p_claim_id AND l.evidence_file_id=p_evidence_file_id\n AND l.workspace_id=v_workspace;\n IF NOT FOUND THEN RAISE EXCEPTION 'Evidence attachment not found'; END IF;\n DELETE FROM public.decision_claim_evidence\n WHERE claim_id=p_claim_id AND evidence_file_id=p_evidence_file_id\n AND workspace_id=v_workspace;\n GET DIAGNOSTICS v_count=ROW_COUNT;\n IF v_count<>1 THEN RAISE EXCEPTION 'Could not unlink evidence'; END IF;\n INSERT INTO public.decision_events(workspace_id,event_type,actor_type,actor_id,payload)\n VALUES(v_workspace,'evidence_unlinked','user',auth.uid(),\n jsonb_build_object('action','file_unlinked','claim_id',p_claim_id,\n 'claim_code',v_code,'evidence_file_id',p_evidence_file_id,'file_name',v_name));\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "unsuspend_user_account",
+    "args": "target_user_id uuid, reason_param text",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 795,
+    "sha256": "857064dd23661d19fd1b3b2b8ede0ba23b060126381bb03ee11f028084f99061",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.unsuspend_user_account(target_user_id uuid, reason_param text DEFAULT NULL::text)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_admin_id uuid;\nv_id uuid := target_user_id;\nBEGIN\nv_admin_id := auth.uid();\n\nIF NOT EXISTS (SELECT 1 FROM profiles WHERE id = v_admin_id AND is_admin = true) THEN\nRAISE EXCEPTION 'Only admins can unsuspend users';\nEND IF;\n\nUPDATE user_account_status SET\nstatus = 'active',\nreason = NULL,\nsuspended_until = NULL,\nsuspended_by = NULL,\nsuspended_at = NULL,\nnotes = NULL,\nupdated_at = now()\nWHERE user_id = v_id;\n\nINSERT INTO moderation_actions (admin_id, target_user_id, action_type, reason)\nVALUES (v_admin_id, v_id, 'unsuspend', reason_param);\n\nRETURN true;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_assumption_challenge_count",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 528,
+    "sha256": "3d199e08273b83c37731185daf05096a2d6c88835f30d2f9ce8e42c9be331826",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_assumption_challenge_count()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_assumption_id uuid;\nBEGIN\nIF TG_OP = 'DELETE' THEN\nv_assumption_id := OLD.assumption_id;\nELSE\nv_assumption_id := NEW.assumption_id;\nEND IF;\n\nUPDATE pod_assumptions SET\nchallenge_count = (SELECT COUNT(*) FROM assumption_challenges WHERE assumption_id = v_assumption_id)\nWHERE id = v_assumption_id;\n\nRETURN COALESCE(NEW, OLD);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_blog_posts_updated_at",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 219,
+    "sha256": "9a075dd035a42d7caccae45241446d9905e9a53f804625bcb39685fefc0f484d",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_blog_posts_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nNEW.updated_at = now();\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_decision_dissent_count",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 443,
+    "sha256": "188623f495ea08a09348d03b0074efe2e75b2d265c031e4fb1450f6bc42c2314",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_decision_dissent_count()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nUPDATE decision_threads\nSET dissent_count = (\nSELECT COUNT(*)\nFROM decision_thread_votes\nWHERE thread_id = COALESCE(NEW.thread_id, OLD.thread_id)\nAND vote = 'disagree'\n)\nWHERE id = COALESCE(NEW.thread_id, OLD.thread_id);\nRETURN COALESCE(NEW, OLD);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_decision_thread_timestamp",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 216,
+    "sha256": "8ea6e7195f7ff9022c4857c12d527a4d90ac7044fc19d5f8aefc814112381ebf",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_decision_thread_timestamp()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nNEW.updated_at = now();\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_evidence_classification",
+    "args": "p_claim_id uuid, p_evidence_classification text, p_source_name text, p_source_reference text, p_supporting_document_ref text, p_supporting_notes text",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2553,
+    "sha256": "e07186bc72b98816fe9b34b21584420407b65caf20a3baa5c368370ab6d59b36",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_evidence_classification(p_claim_id uuid, p_evidence_classification text DEFAULT NULL::text, p_source_name text DEFAULT NULL::text, p_source_reference text DEFAULT NULL::text, p_supporting_document_ref text DEFAULT NULL::text, p_supporting_notes text DEFAULT NULL::text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_workspace_id uuid;\nv_uid uuid := auth.uid();\nBEGIN\nIF v_uid IS NULL THEN\nRAISE EXCEPTION 'Not signed in';\nEND IF;\n\nIF p_evidence_classification IS NOT NULL AND p_evidence_classification NOT IN (\n'verified_fact', 'reported_fact', 'assumption', 'ai_inference', 'unverified_claim'\n) THEN\nRAISE EXCEPTION 'Invalid evidence classification';\nEND IF;\n\nSELECT workspace_id INTO v_workspace_id FROM decision_claims WHERE id = p_claim_id;\n\nIF v_workspace_id IS NULL THEN\nRAISE EXCEPTION 'Claim not found';\nEND IF;\n\n-- Classification updates require the same authorization as verification\n-- — they affect how evidence is interpreted in decisions.\nIF public.can_verify_evidence(v_workspace_id, v_uid) IS NOT TRUE THEN\nRAISE EXCEPTION 'You are not authorized to classify evidence in this workspace';\nEND IF;\n\n-- Cannot set classification to 'verified_fact' here — that requires\n-- going through reverify_decision_claim with a real source and method.\nIF p_evidence_classification = 'verified_fact' THEN\nRAISE EXCEPTION 'Use the verification workflow to mark a claim as a verified fact';\nEND IF;\n\n\n\n    PERFORM 1\n    FROM public.workspaces\n    WHERE id = v_workspace_id\n    FOR UPDATE;\n\n    IF NOT FOUND THEN\n        RAISE EXCEPTION 'Workspace not found';\n    END IF;\n\n    IF public.can_verify_evidence(\n        v_workspace_id, v_uid\n    ) IS NOT TRUE THEN\n\n        RAISE EXCEPTION\n            'Not authorized to classify evidence'\n            USING ERRCODE = '42501';\n\n    END IF;\n\n    PERFORM 1\n    FROM public.decision_claims\n    WHERE id = p_claim_id\n      AND workspace_id = v_workspace_id\n    FOR UPDATE;\n\n    IF NOT FOUND THEN\n        RAISE EXCEPTION 'Claim not found';\n    END IF;\n\n    UPDATE decision_claims SET\n\n\nevidence_classification = COALESCE(p_evidence_classification, evidence_classification),\nsource_name = COALESCE(p_source_name, source_name),\nsource_reference = COALESCE(p_source_reference, source_reference),\nsupporting_document_ref = COALESCE(p_supporting_document_ref, supporting_document_ref),\nsupporting_notes = COALESCE(p_supporting_notes, supporting_notes),\nlast_reviewed_at = now()\nWHERE id = p_claim_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_inbox_brief_updated_at",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 220,
+    "sha256": "d21cc1b833cbb2a27e293bc4b5009e618c394084f14b212e8b1d98c0a38f9a3c",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_inbox_brief_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nNEW.updated_at = now();\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_insight_comment_count",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 467,
+    "sha256": "8523f19712c886f8c912db38d26f92cc870904d16fd4adfae7fcb22067207683",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_insight_comment_count()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nIF TG_OP = 'INSERT' THEN\nUPDATE insights\nSET comment_count = comment_count + 1\nWHERE id = NEW.insight_id;\nRETURN NEW;\nELSIF TG_OP = 'DELETE' THEN\nUPDATE insights\nSET comment_count = GREATEST(0, comment_count - 1)\nWHERE id = OLD.insight_id;\nRETURN OLD;\nEND IF;\nRETURN NULL;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_insight_like_count",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 432,
+    "sha256": "71151e7b322627c8eec525d38993789ca315ae73099e6f95b56b490a937988ad",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_insight_like_count()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nIF (TG_OP = 'INSERT') THEN\nUPDATE insights\nSET like_count = like_count + 1\nWHERE id = NEW.insight_id;\nELSIF (TG_OP = 'DELETE') THEN\nUPDATE insights\nSET like_count = GREATEST(0, like_count - 1)\nWHERE id = OLD.insight_id;\nEND IF;\nRETURN NULL;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_jobs_search_vector",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 431,
+    "sha256": "d14f56bdbbd9f9a10c4d492257e09f8559bc5b410d906406c0bc9eab12f3ed35",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_jobs_search_vector()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nNEW.search_vector :=\nsetweight(to_tsvector('english', COALESCE(NEW.title, '')), 'A') ||\nsetweight(to_tsvector('english', COALESCE(NEW.description, '')), 'B') ||\nsetweight(to_tsvector('english', COALESCE(NEW.company, '')), 'C');\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_jobs_updated_at",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 213,
+    "sha256": "284c75b07500bd1c122d7eb277ffeb657bc76b9b301fe26bdb514d42e6f273a4",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_jobs_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nNEW.updated_at = now();\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_marketplace_items_search_vector",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 375,
+    "sha256": "cfcedebfb2ad052b7226b9e06b3104bc43ad1cccdc6222e5eff09f828900b55b",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_marketplace_items_search_vector()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nNEW.search_vector :=\nsetweight(to_tsvector('english', COALESCE(NEW.title, '')), 'A') ||\nsetweight(to_tsvector('english', COALESCE(NEW.description, '')), 'B');\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "update_marketplace_items_updated_at",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 237,
+    "sha256": "a6714c42e9c0d478cc193007ffc80d10b6ab524ae1f12084599934c25df8a856",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.update_marketplace_items_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nNEW.updated_at = now();\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  }
+]

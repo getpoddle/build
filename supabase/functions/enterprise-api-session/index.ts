@@ -1,3 +1,4 @@
+import {runtimeOverrideAllows} from "../_shared/enterprise-api-release.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 const headers={"Content-Type":"application/json","Cache-Control":"no-store"};
 const reply=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers});
@@ -15,6 +16,7 @@ Deno.serve(async(req)=>{
  const {data,error}=await client.rpc("enterprise_api_read_session",{p_digest:digest,p_product:product,p_session:session});
  if(error)return reply(503,{error:"unavailable"});
  if(!data)return reply(404,{error:"session_not_found"});
+ if(data.workflow==="governance"&&(Deno.env.get("ENTERPRISE_DECISION_GOVERNANCE_WORKFLOW_ENABLED")!=="true"||!["DECISION_ASSURANCE","DELEGATION_OF_AUTHORITY","EVIDENCE_IDENTIFICATION"].every(p=>runtimeOverrideAllows(Deno.env.get("ENTERPRISE_"+p+"_API_ENABLED")))))return reply(503,{error:"governance_workflow_unavailable"});
  return reply(200,data);
  }catch{return reply(503,{error:"unavailable"});}
 });

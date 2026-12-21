@@ -1,0 +1,55 @@
+name: Frankfurt historical migration recovery
+on:
+  pull_request:
+    paths:
+      - 'docs/frankfurt-history/**'
+      - 'scripts/frankfurt-history-*.py'
+      - 'tests/frankfurt-history-*'
+      - 'supabase/migrations_archive/**'
+      - '.github/workflows/frankfurt-history-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit-prefix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: historical_prefix
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: local_test_only
+      PGDATABASE: historical_prefix
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/frankfurt-history-audit.test.py
+      - name: Verify the full pinned manifest against Git objects
+        run: |
+          git fetch --no-tags origin da2f314e2d09b958a8372edce32ae10959ead260
+          python3 scripts/frankfurt-history-audit.py --verify-git
+      - name: Replay first twelve migrations only in a disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-history-prefix.py > "$RUNNER_TEMP/frankfurt-prefix.txt"
+          test "$(wc -l < "$RUNNER_TEMP/frankfurt-prefix.txt")" -eq 12
+          psql -v ON_ERROR_STOP=1 -f tests/frankfurt-history-prefix-fixture.sql
+          while IFS= read -r path; do
+            echo "Validating historical source: $path"
+            psql -v ON_ERROR_STOP=1 -f "$path" >/dev/null
+          done < "$RUNNER_TEMP/frankfurt-prefix.txt"
+          psql -v ON_ERROR_STOP=1 -f tests/frankfurt-history-prefix-check.sql
+      - name: Validate the read-only schema fingerprint query
+        run: psql -v ON_ERROR_STOP=1 -f docs/frankfurt-history/schema-fingerprint.sql

@@ -22,6 +22,7 @@ export default function JoinOrganization({ token, onNavigate }: JoinOrganization
   const [status, setStatus] = useState<Status>('loading');
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   const [joining, setJoining] = useState(false);
+  const [acceptanceMessage, setAcceptanceMessage] = useState('');
 
   useEffect(() => {
     if (!token) { setStatus('invalid'); return; }
@@ -31,6 +32,7 @@ export default function JoinOrganization({ token, onNavigate }: JoinOrganization
 
   async function validateToken() {
     setStatus('loading');
+    setAcceptanceMessage('');
     try {
       const { data: rows, error } = await supabase.rpc('get_organization_invite_by_token', {
         p_token: token,
@@ -68,9 +70,19 @@ export default function JoinOrganization({ token, onNavigate }: JoinOrganization
 
   async function handleAccept() {
     setJoining(true);
+    setAcceptanceMessage('');
     try {
       const { data, error } = await supabase.rpc('accept_organization_invite', { p_token: token });
       if (error || data?.error) {
+        const messages: Record<string, string> = {
+          'Organization onboarding requires one designated administrator invitation': 'The organization must have one designated administrator complete initial setup. Ask the platform administrator to review the invitation.',
+          'Organization ownership requires administrator review': 'The organization ownership configuration needs administrator review.',
+          'Organization seat limit reached': 'The organization has reached its licence seat limit. Contact your administrator.',
+          'Verified email required': 'Verify your email address and then retry.',
+          'Invalid or expired invite': 'This invitation is no longer valid. Request a new link.',
+          'This invite was sent to a different email address': 'Sign in using the email address that received this invitation.',
+        };
+        if (typeof data?.error === 'string') setAcceptanceMessage(Object.prototype.hasOwnProperty.call(messages, data.error) ? messages[data.error] : '');
         setStatus('error');
         return;
       }
@@ -162,7 +174,7 @@ export default function JoinOrganization({ token, onNavigate }: JoinOrganization
           <>
             <AlertTriangle className="w-8 h-8 mx-auto mb-3" style={{ color: '#dc2626' }} />
             <h1 className="text-xl font-bold text-slate-900 mb-2">{status === 'error' ? 'Unable to process invitation' : 'Invalid invite link'}</h1>
-            <p className="text-sm text-slate-500">{status === 'error' ? 'Please retry or contact your organization administrator.' : 'This link may have expired, already been used or is incorrect.'}</p>
+            <p className="text-sm text-slate-500">{status === 'error' ? (acceptanceMessage || 'Please retry or contact your organization administrator.') : 'This link may have expired, already been used or is incorrect.'}</p>
           </>
         )}
       </div>

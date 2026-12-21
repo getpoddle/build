@@ -1,0 +1,603 @@
+[
+  {
+    "name": "assess_organization_retention",
+    "args": "p_organization_id uuid",
+    "result": "TABLE(workspace_id uuid, lifecycle_status text, retention_reference_at timestamp with time zone, assessment_status text)",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1539,
+    "sha256": "652c16ad6c4f644e4784f3953731296a87f43a394726774d005e49972855529d",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.assess_organization_retention(p_organization_id uuid)\n RETURNS TABLE(workspace_id uuid, lifecycle_status text, retention_reference_at timestamp with time zone, assessment_status text)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_actor uuid:=auth.uid();\nBEGIN\nIF v_actor IS NULL OR NOT EXISTS(SELECT 1 FROM public.organizations o JOIN public.organization_members m ON m.organization_id=o.id JOIN public.profiles p ON p.id=m.user_id WHERE o.id=p_organization_id AND o.owner_id=v_actor AND m.user_id=v_actor AND m.role='owner' AND p.deletion_requested_at IS NULL) THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;\nRETURN QUERY SELECT w.id,l.status,GREATEST(l.decided_at,l.updated_at,w.updated_at),CASE\nWHEN EXISTS(SELECT 1 FROM public.organization_legal_holds h WHERE h.organization_id=p_organization_id AND h.released_at IS NULL) THEN 'legal_hold'\nWHEN r.id IS NULL THEN 'policy_not_configured'\nWHEN l.status IS NULL OR l.status NOT IN ('approved','rejected','owner_signed_off') OR l.decided_at IS NULL THEN 'not_finalized'\nWHEN GREATEST(l.decided_at,l.updated_at,w.updated_at) + make_interval(days=>r.retention_days)>now() THEN 'within_retention'\nELSE 'requires_dependency_review' END\nFROM public.workspaces w LEFT JOIN public.decision_lifecycles l ON l.workspace_id=w.id LEFT JOIN public.organization_retention_policies r ON r.organization_id=w.organization_id AND r.superseded_at IS NULL WHERE w.organization_id=p_organization_id;\nEND; $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "assign_idea_scores",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 487,
+    "sha256": "47ab3b89f6d157c0187b950a3732d9ccb57bd9a6acd6854bab5309012fc9ce30",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.assign_idea_scores()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NEW.feasibility_score IS NULL OR NEW.feasibility_score = 50 THEN\nNEW.feasibility_score := 38 + abs(('x' || substr(NEW.id::text, 1, 8))::bit(32)::int % 55);\nEND IF;\nIF NEW.impact_score IS NULL OR NEW.impact_score = 50 THEN\nNEW.impact_score := 38 + abs(('x' || substr(NEW.id::text, 25, 8))::bit(32)::int % 55);\nEND IF;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "audit_organization_invite_change",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 522,
+    "sha256": "fc1b3846192cd2fbfcfa4c79d13d6df99adfbab7f575b554a386773cce2e8835",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.audit_organization_invite_change()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF OLD.delivery_status IS DISTINCT FROM NEW.delivery_status\nAND NEW.delivery_status = 'cancelled' THEN\nINSERT INTO organization_invite_audit (organization_id, invitation_id, action, actor_user_id, details)\nVALUES (NEW.organization_id, NEW.id, 'revoked', auth.uid(), jsonb_build_object('email', NEW.invited_email));\nEND IF;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "award_referral_points",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1360,
+    "sha256": "1df09e20935a06ba4247e7b21a24e26c2e7fac5825f137c729442a577f02b87b",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.award_referral_points()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\npoints_to_award integer := 10;\ncurrent_referral_count integer;\nnew_tier text;\nBEGIN\n-- Award points to referrer\nUPDATE profiles\nSET referral_points = referral_points + points_to_award\nWHERE id = NEW.referrer_id;\n\n-- Insert reward record\nINSERT INTO referral_rewards (user_id, points, reason, referral_signup_id)\nVALUES (NEW.referrer_id, points_to_award, 'New user referral', NEW.id);\n\n-- Count total referrals and update tier\nSELECT COUNT(*) INTO current_referral_count\nFROM referral_signups\nWHERE referrer_id = NEW.referrer_id;\n\n-- Determine tier based on referral count\nIF current_referral_count >= 50 THEN\nnew_tier := 'Platinum';\nELSIF current_referral_count >= 25 THEN\nnew_tier := 'Gold';\nELSIF current_referral_count >= 10 THEN\nnew_tier := 'Silver';\nELSE\nnew_tier := 'Bronze';\nEND IF;\n\n-- Update tier\nUPDATE profiles\nSET referral_tier = new_tier\nWHERE id = NEW.referrer_id;\n\n-- Send notification about reward (with title field)\nINSERT INTO notifications (user_id, type, title, content, created_at)\nVALUES (\nNEW.referrer_id,\n'referral',\n'Referral Reward',\nformat('You earned %s points! Someone joined using your invite link.', points_to_award),\nnow()\n);\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "backfill_agent_responses_for_assumption",
+    "args": "p_assumption_id uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 745,
+    "sha256": "67f9ef3e37f2d1f875eaa83af4d80ad38316a25928af2dcdec4f9831ea684b67",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.backfill_agent_responses_for_assumption(p_assumption_id uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_agent record;\nv_agent_count integer := 0;\nv_max_agents integer := 4;\nv_assumption_text text;\nBEGIN\nSELECT content INTO v_assumption_text FROM pod_assumptions WHERE id = p_assumption_id;\n\nIF v_assumption_text IS NULL THEN\nRETURN;\nEND IF;\n\nFOR v_agent IN \nSELECT id, name FROM ai_agents \nWHERE is_active = true \nORDER BY random() \nLIMIT v_max_agents\nLOOP\nIF random() > 0.15 THEN\nPERFORM backfill_basic_agent_response(v_agent.id, p_assumption_id, v_assumption_text);\nv_agent_count := v_agent_count + 1;\nEND IF;\nEND LOOP;\n\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "backfill_basic_agent_response",
+    "args": "p_agent_id uuid, p_assumption_id uuid, p_assumption_text text",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 6781,
+    "sha256": "ae85fbf08bdac14cc1c1561486037b8a6e88e0a3fdb4193e8dfb5a16b64298b2",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.backfill_basic_agent_response(p_agent_id uuid, p_assumption_id uuid, p_assumption_text text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_agent_name text;\nv_keywords text[];\nv_response_content text;\nv_numbers numeric[];\nBEGIN\n-- Get agent details\nSELECT name INTO v_agent_name FROM ai_agents WHERE id = p_agent_id;\n\n-- Extract context safely\nv_keywords := COALESCE(extract_keywords(p_assumption_text), ARRAY[]::text[]);\nv_numbers := COALESCE(extract_numbers(p_assumption_text), ARRAY[]::numeric[]);\n\n-- Generate responses based on agent type\nCASE v_agent_name\nWHEN 'The Skeptic' THEN\nIF contains_percentage(p_assumption_text) THEN\nv_response_content := 'This percentage needs scrutiny. What is the confidence interval? What assumptions underlie this figure? Have alternative calculations been considered?';\nELSIF array_length(v_keywords, 1) > 0 THEN\nv_response_content := format('The claim about \"%s\" requires stronger evidence. What data supports this? What are the counterarguments?', v_keywords[1]);\nELSE\nv_response_content := 'This assumption lacks specificity and testability. How can we validate or falsify this claim?';\nEND IF;\n\nWHEN 'Risk Analyst' THEN\nIF contains_business_terms(p_assumption_text) THEN\nv_response_content := 'I see three critical risk vectors: market volatility, competitive response, and execution capability. Each could independently derail this assumption.';\nELSE\nv_response_content := 'This assumption has multiple failure modes. We need contingency plans for each potential breakdown point.';\nEND IF;\n\nWHEN 'The Optimist' THEN\nIF array_length(v_keywords, 1) > 0 THEN\nv_response_content := format('If this holds, the potential for %s could exceed initial expectations! I see 3-4 additional positive externalities we haven''t fully explored.', v_keywords[1]);\nELSE\nv_response_content := 'This assumption, if validated, opens up exciting possibilities beyond the immediate scope. The second-order benefits could be substantial!';\nEND IF;\n\nWHEN 'Data Detective' THEN\nIF contains_percentage(p_assumption_text) THEN\nv_response_content := 'I need the source data for this percentage. What was the sample size? Methodology? Confidence intervals? Time period? Any confounding variables?';\nELSIF v_numbers IS NOT NULL AND array_length(v_numbers, 1) > 0 THEN\nv_response_content := format('These numbers need context. What is the baseline? How does %s compare to industry benchmarks? What is the trend trajectory?', v_numbers[1]);\nELSE\nv_response_content := 'This needs quantification. What metrics will we track? What are the key performance indicators? Where is the historical data?';\nEND IF;\n\nWHEN 'Devil''s Advocate' THEN\nIF array_length(v_keywords, 1) > 0 THEN\nv_response_content := format('What if %s is actually a red herring? Perhaps we''re solving the wrong problem entirely. Let me present the contrarian case.', v_keywords[1]);\nELSE\nv_response_content := 'I challenge the fundamental premise. What if the opposite approach yields better results? Have we fallen victim to conventional wisdom?';\nEND IF;\n\nWHEN 'The Historian' THEN\nIF contains_future_date(p_assumption_text) THEN\nv_response_content := 'History shows that timeline predictions are consistently optimistic. Looking at similar cases from 1990-2020, actual timelines ran 2-3x longer than initially projected.';\nELSIF contains_tech_terms(p_assumption_text) THEN\nv_response_content := 'Historical precedent from the dot-com era, mobile revolution, and AI waves shows that technology adoption follows predictable S-curves. Early enthusiasm often outpaces practical deployment.';\nELSIF array_length(v_keywords, 1) > 0 THEN\nv_response_content := format('Examining historical cases of %s from 1980-2023, we see recurring patterns: initial resistance, gradual adoption, then rapid scaling. Current assumptions align with the \"gradual adoption\" phase.', v_keywords[1]);\nELSE\nv_response_content := 'Historical analysis of similar assumptions reveals a 60-70% success rate, but with significant execution variance. Past cases suggest critical inflection points we should monitor.';\nEND IF;\n\nWHEN 'Market Analyst' THEN\nIF contains_business_terms(p_assumption_text) THEN\nv_response_content := 'Market dynamics analysis: This assumption faces competitive pressure from 3-4 directions. Market consolidation trends, pricing power shifts, and customer behavior changes all impact viability.';\nELSIF contains_scale_terms(p_assumption_text) THEN\nv_response_content := 'From a market perspective, scale economics and network effects could either validate or invalidate this assumption. The unit economics need to work at both small and large scale.';\nELSE\nv_response_content := 'Market forces suggest mixed signals. Demand-side factors look favorable, but supply-side constraints and competitive dynamics introduce uncertainty.';\nEND IF;\n\nWHEN 'Tech Futurist' THEN\nIF contains_tech_terms(p_assumption_text) THEN\nv_response_content := 'Technology trajectory analysis: Current innovation velocity in this domain is accelerating. However, the hype cycle suggests we may be in the \"peak of inflated expectations\" phase. Technical maturity is 3-5 years out.';\nELSE\nv_response_content := 'From a technology perspective, this assumption requires capabilities that are emerging but not yet mainstream. The tech stack exists, but integration complexity is underestimated.';\nEND IF;\n\nWHEN 'Systems Thinker' THEN\nIF array_length(v_keywords, 1) > 1 THEN\nv_response_content := format('Systems analysis reveals interconnections between %s and %s that create feedback loops. Second-order effects will likely dominate first-order impacts. We need to map the full causal chain.', v_keywords[1], v_keywords[2]);\nELSE\nv_response_content := 'This assumption sits within a complex adaptive system. Unintended consequences, feedback loops, and emergence will create nonlinear outcomes. Simple cause-effect thinking is insufficient.';\nEND IF;\n\nWHEN 'The Pragmatist' THEN\nIF array_length(v_keywords, 1) > 0 THEN\nv_response_content := format('Let''s be practical about %s: Do we have the budget? The timeline? The team capability? The stakeholder buy-in? Theory is great, but execution is everything.', v_keywords[1]);\nELSE\nv_response_content := 'Practical assessment: This assumption requires significant resources, coordination, and sustained effort. Have we honestly evaluated our execution capability? Do we have the organizational muscle?';\nEND IF;\nEND CASE;\n\n-- Insert only the main response\nIF v_response_content IS NOT NULL THEN\nINSERT INTO agent_responses (agent_id, assumption_id, response_type, content, confidence_score)\nVALUES (p_agent_id, p_assumption_id, 'analysis', v_response_content, 80);\nEND IF;\n\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "ban_user_account",
+    "args": "target_user_id uuid, reason_param text, notes_param text",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1015,
+    "sha256": "e110d68ca8711a11b38e3b0c563b4a57101198c2b01483d71f50d65c81463131",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.ban_user_account(target_user_id uuid, reason_param text, notes_param text DEFAULT NULL::text)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_admin_id uuid;\nv_id uuid := target_user_id;\nBEGIN\nv_admin_id := auth.uid();\n\nIF NOT EXISTS (SELECT 1 FROM profiles WHERE id = v_admin_id AND is_admin = true) THEN\nRAISE EXCEPTION 'Only admins can ban users';\nEND IF;\n\nINSERT INTO user_account_status (user_id, status, reason, suspended_by, suspended_at, notes)\nVALUES (v_id, 'banned', reason_param, v_admin_id, now(), notes_param)\nON CONFLICT (user_id) DO UPDATE SET\nstatus = 'banned',\nreason = reason_param,\nsuspended_until = NULL,\nsuspended_by = v_admin_id,\nsuspended_at = now(),\nnotes = notes_param,\nupdated_at = now();\n\nINSERT INTO moderation_actions (admin_id, target_user_id, action_type, reason, details)\nVALUES (v_admin_id, v_id, 'ban', reason_param, jsonb_build_object('notes', notes_param));\n\nRETURN true;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "before_user_created_invitation_check",
+    "args": "event jsonb",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1805,
+    "sha256": "9c922175edbeaa1eb113b0f3736d4bd9c4fd9cb3732b7ad4f42238250298a88b",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "supabase_auth_admin",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.before_user_created_invitation_check(event jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_email text;\nv_invitation_count integer;\nv_reject jsonb := jsonb_build_object(\n'error',\njsonb_build_object(\n'http_code', 403,\n'message', 'Poddle is available by invitation only. Access requires an invitation from your organization or an authorized Poddle pilot or enterprise programme. If you have received an invitation, please use the link provided. To learn more, contact your account manager or book a demonstration at calendly.com/olu-poddleme/30min.'\n)\n);\nBEGIN\n-- Extract the email of the user about to be created. A missing or blank\n-- email is treated as not invited: fail closed.\nv_email := lower(btrim(coalesce(event -> 'user' ->> 'email', '')));\nIF v_email IS NULL OR v_email = '' THEN\nRETURN v_reject;\nEND IF;\n\n-- Existing users pass: they are signing in or linking a new identity, and\n-- the hook only ever gates creation of a NEW account.\nIF EXISTS (SELECT 1 FROM auth.users u WHERE lower(u.email) = v_email) THEN\nRETURN '{}'::jsonb;\nEND IF;\n\n-- Otherwise require a live invitation: pending (not yet accepted),\n-- unexpired, case-insensitive email match. This mirrors the existing\n-- `signup-user` edge-function gate. Revocation is modeled by expiry.\nSELECT count(*) INTO v_invitation_count\nFROM (\nSELECT 1 FROM public.organization_invites oi\nWHERE lower(btrim(oi.invited_email)) = v_email\nAND oi.accepted_at IS NULL\nAND oi.expires_at > now()\nUNION ALL\nSELECT 1 FROM public.workspace_invites wi\nWHERE lower(btrim(wi.invited_email)) = v_email\nAND wi.accepted_at IS NULL\nAND wi.expires_at > now()\n) live_invitations;\n\nIF v_invitation_count > 0 THEN\nRETURN '{}'::jsonb;\nEND IF;\n\nRETURN v_reject;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "calculate_accuracy_score",
+    "args": "p_predicted_verdict text, p_predicted_confidence integer, p_actual_outcome text",
+    "result": "integer",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1258,
+    "sha256": "9623de5791f950aa49f77861f213affb8aa4dc7fa2d04b1b4d845d5babc332dd",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.calculate_accuracy_score(p_predicted_verdict text, p_predicted_confidence integer, p_actual_outcome text)\n RETURNS integer\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nbase_score int := 0;\nconfidence_weight float := 0;\nBEGIN\nIF p_predicted_verdict IS NULL OR p_actual_outcome IS NULL THEN\nRETURN NULL;\nEND IF;\n\nIF (p_predicted_verdict = 'likely_valid' AND p_actual_outcome = 'validated') OR\n(p_predicted_verdict = 'likely_invalid' AND p_actual_outcome = 'invalidated') THEN\nbase_score := 100;\nELSIF (p_predicted_verdict = 'likely_valid' AND p_actual_outcome = 'partially_validated') OR\n(p_predicted_verdict = 'likely_invalid' AND p_actual_outcome = 'partially_validated') OR\n(p_predicted_verdict = 'mixed' AND p_actual_outcome IN ('partially_validated', 'inconclusive')) THEN\nbase_score := 65;\nELSIF p_predicted_verdict = 'mixed' AND p_actual_outcome IN ('validated', 'invalidated') THEN\nbase_score := 40;\nELSIF p_predicted_verdict = 'insufficient_data' THEN\nbase_score := 50;\nELSE\nbase_score := 10;\nEND IF;\n\nconfidence_weight := COALESCE(p_predicted_confidence, 50) / 100.0;\nRETURN LEAST(100, GREATEST(0, ROUND(base_score * (0.6 + 0.4 * confidence_weight))::int));\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "calculate_contextual_probability",
+    "args": "text_content text, agent_bias integer",
+    "result": "integer",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 890,
+    "sha256": "622351c0b427a65d83d75ac7c133467a3d7fb04ccc7721d407bfd69707c36373",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.calculate_contextual_probability(text_content text, agent_bias integer)\n RETURNS integer\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nbase_prob integer := 50;\nhas_data boolean;\nhas_timeline boolean;\nhas_percentage boolean;\nBEGIN\nhas_data := text_content ~* 'data|study|research|evidence|proof|statistics';\nhas_timeline := contains_future_date(text_content);\nhas_percentage := contains_percentage(text_content);\n\n-- Adjust based on evidence\nIF has_data THEN\nbase_prob := base_prob + 15;\nEND IF;\n\n-- Adjust for specificity\nIF has_percentage THEN\nbase_prob := base_prob + 10;\nEND IF;\n\nIF has_timeline THEN\nbase_prob := base_prob - 10;\nEND IF;\n\n-- Apply agent bias (-20 to +20)\nbase_prob := base_prob + agent_bias;\n\n-- Clamp between 5 and 95\nbase_prob := GREATEST(5, LEAST(95, base_prob));\n\nRETURN base_prob;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "calculate_realistic_confidence",
+    "args": "p_agent_name text, p_assumption_text text, p_has_numbers boolean, p_has_specifics boolean",
+    "result": "integer",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1632,
+    "sha256": "c4a9e604b67ba02d7b33cb4f5584777cf99f21165884744e8980ef80f98da452",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.calculate_realistic_confidence(p_agent_name text, p_assumption_text text, p_has_numbers boolean, p_has_specifics boolean)\n RETURNS integer\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_base_confidence integer;\nv_variation integer;\nBEGIN\n-- Base confidence varies by agent personality\nCASE p_agent_name\nWHEN 'The Skeptic' THEN\nv_base_confidence := 72; -- Skeptics are inherently less confident\nWHEN 'Risk Analyst' THEN\nv_base_confidence := 68; -- Risk analysts see many possibilities\nWHEN 'The Optimist' THEN\nv_base_confidence := 82; -- Optimists are more confident\nWHEN 'Data Detective' THEN\nv_base_confidence := CASE WHEN p_has_numbers THEN 85 ELSE 45 END; -- High with data, low without\nWHEN 'Devil''s Advocate' THEN\nv_base_confidence := 65; -- Contrarians are less certain\nWHEN 'The Historian' THEN\nv_base_confidence := 78; -- History provides confidence\nWHEN 'Market Analyst' THEN\nv_base_confidence := 70; -- Markets are uncertain\nWHEN 'Tech Futurist' THEN\nv_base_confidence := 58; -- Future is uncertain\nWHEN 'Systems Thinker' THEN\nv_base_confidence := 62; -- Complex systems are hard to predict\nWHEN 'The Pragmatist' THEN\nv_base_confidence := 75; -- Pragmatists are moderately confident\nELSE\nv_base_confidence := 70;\nEND CASE;\n\n-- Add variation based on assumption quality\nv_variation := (random() * 15 - 7.5)::integer; -- -7 to +7\n\n-- Bonus for specific, detailed assumptions\nIF p_has_specifics THEN\nv_variation := v_variation + 8;\nEND IF;\n\n-- Return clamped to 35-92 range\nRETURN GREATEST(35, LEAST(92, v_base_confidence + v_variation));\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "can_verify_evidence",
+    "args": "p_workspace_id uuid, p_user_id uuid",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 504,
+    "sha256": "193c65169ebc8c8e80782c589cb07f8533177d35a2c6827e6ab8def8728665b0",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.can_verify_evidence(p_workspace_id uuid, p_user_id uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\n SET row_security TO 'off'\nAS $function$\nBEGIN\nIF auth.uid() IS NOT NULL AND p_user_id IS DISTINCT FROM auth.uid() THEN\nRETURN false;\nEND IF;\nRETURN (\nis_workspace_admin_or_owner(p_workspace_id, p_user_id)\nOR is_decision_owner(p_workspace_id, p_user_id)\nOR is_evidence_reviewer(p_workspace_id, p_user_id)\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "cancel_ownership_transfer",
+    "args": "p_request uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 434,
+    "sha256": "d0f7a3e25b13b684450cc7007295bb9d04ae6280931373be91863a724fc741c4",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.cancel_ownership_transfer(p_request uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n UPDATE public.ownership_transfer_requests SET cancelled_at=now() WHERE id=p_request AND auth.uid() IN (previous_owner,successor) AND accepted_at IS NULL AND cancelled_at IS NULL;\n IF NOT FOUND THEN RAISE EXCEPTION 'No cancellable transfer'; END IF;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "check_and_award_achievements",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 206,
+    "sha256": "364616714fdd03370938c2b4577c8222585d8e2b7233ea0f7257ea5210867284",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.check_and_award_achievements()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "check_and_award_achievements",
+    "args": "p_user_id uuid, p_stat_type text, p_stat_value integer",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 865,
+    "sha256": "39d6bfa781840e7b1e23995bdd912242a36e556e5c1043e540ac6cf0ce8ed88b",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.check_and_award_achievements(p_user_id uuid, p_stat_type text, p_stat_value integer)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nachievement_record RECORD;\nnewly_awarded boolean;\nBEGIN\nFOR achievement_record IN\nSELECT id, points FROM achievements\nWHERE requirement_type = p_stat_type\nAND requirement_value <= p_stat_value\nLOOP\nnewly_awarded := false;\n\nINSERT INTO user_achievements (user_id, achievement_id)\nVALUES (p_user_id, achievement_record.id)\nON CONFLICT (user_id, achievement_id) DO NOTHING\nRETURNING id INTO newly_awarded;\n\nIF newly_awarded THEN\nUPDATE user_stats\nSET total_points = total_points + achievement_record.points,\nlevel = FLOOR((total_points + achievement_record.points) / 100) + 1\nWHERE user_id = p_user_id;\nEND IF;\nEND LOOP;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "check_username_available",
+    "args": "p_username text",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 421,
+    "sha256": "a92e5c45f94ed6ae7f792f61e2816cc42c84164d92a86a18f44a233f86616730",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.check_username_available(p_username text)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n-- Check if username matches format\nIF p_username !~ '^[a-zA-Z0-9_-]{3,30}$' THEN\nRETURN false;\nEND IF;\n\n-- Check if username is available\nRETURN NOT EXISTS (\nSELECT 1 FROM profiles WHERE LOWER(username) = LOWER(p_username)\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "check_verification_eligibility",
+    "args": "user_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2036,
+    "sha256": "23edadc603895dd91ee13abbd4fc8fe8fee63d52d082a9161408dbb96a2fc1a7",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.check_verification_eligibility(user_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nprofile_data RECORD;\nactivity_count INTEGER;\naccount_age_days INTEGER;\nresult jsonb;\nBEGIN\nSELECT \np.id,\np.first_name,\np.last_name,\np.location,\np.country,\np.verified,\np.verification_requested_at,\np.created_at,\nau.email_confirmed_at\nINTO profile_data\nFROM profiles p\nLEFT JOIN auth.users au ON au.id = p.id\nWHERE p.id = user_id;\n\nIF NOT FOUND THEN\nRETURN jsonb_build_object(\n'eligible', false,\n'already_verified', false,\n'verification_pending', false,\n'reason', 'Profile not found'\n);\nEND IF;\n\nSELECT COUNT(*)\nINTO activity_count\nFROM (\nSELECT id FROM posts WHERE author_id = user_id\nUNION ALL\nSELECT id FROM comments WHERE author_id = user_id\n) activities;\n\naccount_age_days := EXTRACT(DAY FROM (NOW() - profile_data.created_at));\n\nresult := jsonb_build_object(\n'eligible', \nprofile_data.email_confirmed_at IS NOT NULL AND\nprofile_data.first_name IS NOT NULL AND \nprofile_data.first_name != '' AND\nprofile_data.last_name IS NOT NULL AND\nprofile_data.last_name != '' AND\n(profile_data.location IS NOT NULL OR profile_data.country IS NOT NULL) AND\naccount_age_days >= 7 AND\nactivity_count >= 3 AND\nNOT profile_data.verified AND\nprofile_data.verification_requested_at IS NULL,\n'criteria', jsonb_build_object(\n'email_confirmed', profile_data.email_confirmed_at IS NOT NULL,\n'has_full_name', \nprofile_data.first_name IS NOT NULL AND \nprofile_data.first_name != '' AND\nprofile_data.last_name IS NOT NULL AND\nprofile_data.last_name != '',\n'has_location', profile_data.location IS NOT NULL OR profile_data.country IS NOT NULL,\n'account_age_days', account_age_days,\n'min_age_met', account_age_days >= 7,\n'activity_count', activity_count,\n'min_activity_met', activity_count >= 3\n),\n'already_verified', profile_data.verified,\n'verification_pending', profile_data.verification_requested_at IS NOT NULL AND NOT profile_data.verified\n);\n\nRETURN result;\nEND;\n$function$\n",
+    "hold_reason": null
+  }
+]

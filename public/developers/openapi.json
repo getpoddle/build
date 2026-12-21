@@ -2704,6 +2704,105 @@
                           }
                         }
                       }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "claim_id",
+                        "statement",
+                        "claim_digest",
+                        "reviews",
+                        "authorization_status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "claim_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "statement": {
+                          "type": "string"
+                        },
+                        "source_reference": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "claim_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "reviews": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "review_id",
+                              "reviewer_id",
+                              "verdict",
+                              "source_reference",
+                              "rationale",
+                              "claim_digest",
+                              "reviewed_at",
+                              "matches_current_claim"
+                            ],
+                            "properties": {
+                              "review_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "reviewer_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "verdict": {
+                                "type": "string",
+                                "enum": [
+                                  "supported",
+                                  "contradicted",
+                                  "inconclusive"
+                                ]
+                              },
+                              "source_reference": {
+                                "type": "string"
+                              },
+                              "rationale": {
+                                "type": "string"
+                              },
+                              "claim_digest": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "reviewed_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "matches_current_claim": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        },
+                        "review_limit": {
+                          "const": 20
+                        },
+                        "authorization_status": {
+                          "const": "not_evaluated"
+                        },
+                        "independence": {
+                          "const": "separate_registered_credential_only"
+                        }
+                      }
                     }
                   ]
                 }
@@ -2851,8 +2950,274 @@
               "maximum": 100,
               "default": 100
             }
+          },
+          {
+            "name": "claim_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "With decision_id, retrieve content-bound evidence reviews and current claim digest. Requires the evidence review feature to be enabled; review entries are attestations only."
           }
         ]
+      },
+      "post": {
+        "operationId": "record_evidence_review",
+        "summary": "Record a separately credentialed evidence review",
+        "description": "Requires a dedicated reviewer credential with evidence_verification only, an active contract, and the current claim digest from GET. A supported verdict is not independent proof of source truth or execution authorization.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "decision_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "claim_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "claim_digest",
+                  "verdict",
+                  "source_reference",
+                  "rationale"
+                ],
+                "properties": {
+                  "claim_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "verdict": {
+                    "type": "string",
+                    "enum": [
+                      "supported",
+                      "contradicted",
+                      "inconclusive"
+                    ]
+                  },
+                  "source_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "rationale": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Content-bound attestation recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "review_id",
+                    "reviewer_id",
+                    "request_id",
+                    "decision_id",
+                    "claim_id",
+                    "claim_digest",
+                    "verdict",
+                    "authorization_status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "recorded"
+                    },
+                    "review_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "reviewer_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "claim_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "claim_digest": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "verdict": {
+                      "type": "string",
+                      "enum": [
+                        "supported",
+                        "contradicted",
+                        "inconclusive"
+                      ]
+                    },
+                    "authorization_status": {
+                      "const": "not_evaluated"
+                    },
+                    "independence": {
+                      "const": "separate_registered_credential_only"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable record or route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate request or claim changed; retrieve current claim before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or quota limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Invalid upstream response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/outcome-intelligence": {
@@ -2872,7 +3237,304 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "const": "ok"
+                            },
+                            "decision_id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "product": {
+                              "type": "string"
+                            },
+                            "offset": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "data": {
+                              "type": "object",
+                              "required": [
+                                "metrics",
+                                "measurements",
+                                "reviews",
+                                "review_scope",
+                                "limitations"
+                              ],
+                              "properties": {
+                                "metrics": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "name",
+                                      "category",
+                                      "unit",
+                                      "baseline_value",
+                                      "target_value",
+                                      "target_min",
+                                      "target_max",
+                                      "target_date",
+                                      "retired_at"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "description": "Recorded id"
+                                      },
+                                      "name": {
+                                        "description": "Recorded name"
+                                      },
+                                      "category": {
+                                        "description": "Recorded category"
+                                      },
+                                      "unit": {
+                                        "description": "Recorded unit"
+                                      },
+                                      "baseline_value": {
+                                        "description": "Recorded baseline value"
+                                      },
+                                      "target_value": {
+                                        "description": "Recorded target value"
+                                      },
+                                      "target_min": {
+                                        "description": "Recorded target min"
+                                      },
+                                      "target_max": {
+                                        "description": "Recorded target max"
+                                      },
+                                      "target_date": {
+                                        "description": "Recorded target date"
+                                      },
+                                      "retired_at": {
+                                        "description": "Recorded retired at"
+                                      }
+                                    }
+                                  }
+                                },
+                                "measurements": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "metric_id",
+                                      "actual_value",
+                                      "actual_text",
+                                      "milestone_completed",
+                                      "measured_at",
+                                      "version_id",
+                                      "version_number",
+                                      "version_binding",
+                                      "metric_snapshot"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "description": "Recorded id"
+                                      },
+                                      "metric_id": {
+                                        "description": "Recorded metric id"
+                                      },
+                                      "actual_value": {
+                                        "description": "Recorded actual value"
+                                      },
+                                      "actual_text": {
+                                        "description": "Recorded actual text"
+                                      },
+                                      "milestone_completed": {
+                                        "description": "Recorded milestone completed"
+                                      },
+                                      "measured_at": {
+                                        "description": "Recorded measured at"
+                                      },
+                                      "version_id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "version_number": {
+                                        "type": [
+                                          "integer",
+                                          "null"
+                                        ]
+                                      },
+                                      "version_binding": {
+                                        "type": "string",
+                                        "enum": [
+                                          "current_bound_version",
+                                          "historical_version",
+                                          "not_currently_bound",
+                                          "invalid_version",
+                                          "invalid_metric_snapshot"
+                                        ],
+                                        "description": "Recorded version binding; never execution permission or independent verification."
+                                      },
+                                      "metric_snapshot": {
+                                        "type": [
+                                          "object",
+                                          "null"
+                                        ],
+                                        "description": "Allowlisted original metric fields from the immutable decision version; null if the snapshot or version is invalid."
+                                      }
+                                    }
+                                  }
+                                },
+                                "reviews": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "overall_assessment",
+                                      "executive_summary",
+                                      "lessons_learned",
+                                      "assumptions_validated",
+                                      "assumptions_invalidated",
+                                      "corrective_actions",
+                                      "reviewed_at",
+                                      "version_id",
+                                      "version_number",
+                                      "version_binding",
+                                      "review_scope"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "description": "Recorded id"
+                                      },
+                                      "overall_assessment": {
+                                        "description": "Recorded overall assessment"
+                                      },
+                                      "executive_summary": {
+                                        "description": "Recorded executive summary"
+                                      },
+                                      "lessons_learned": {
+                                        "description": "Recorded lessons learned"
+                                      },
+                                      "assumptions_validated": {
+                                        "description": "Recorded assumptions validated"
+                                      },
+                                      "assumptions_invalidated": {
+                                        "description": "Recorded assumptions invalidated"
+                                      },
+                                      "corrective_actions": {
+                                        "description": "Recorded corrective actions"
+                                      },
+                                      "reviewed_at": {
+                                        "description": "Recorded reviewed at"
+                                      },
+                                      "version_id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "version_number": {
+                                        "type": [
+                                          "integer",
+                                          "null"
+                                        ]
+                                      },
+                                      "version_binding": {
+                                        "type": "string",
+                                        "enum": [
+                                          "current_bound_version",
+                                          "historical_version",
+                                          "not_currently_bound",
+                                          "invalid_version"
+                                        ],
+                                        "description": "Recorded version binding; never execution permission or independent verification."
+                                      },
+                                      "review_scope": {
+                                        "const": "decision_version",
+                                        "description": "The review assesses the decision version, not every measurement."
+                                      }
+                                    }
+                                  }
+                                },
+                                "review_scope": {
+                                  "const": "decision_version"
+                                },
+                                "limitations": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "decision_id",
+                            "product",
+                            "offset",
+                            "limit",
+                            "data"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "product",
+                            "offset",
+                            "limit",
+                            "data"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": "ok"
+                            },
+                            "product": {
+                              "type": "string"
+                            },
+                            "offset": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "data": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "decision_id"
+                                ],
+                                "properties": {
+                                  "decision_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "created_at": {
+                                    "type": "string"
+                                  },
+                                  "decision_status": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "decision_category": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
                       "type": "object",
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "reports"
+                      ],
                       "properties": {
                         "status": {
                           "const": "ok"
@@ -2881,210 +3543,24 @@
                           "type": "string",
                           "format": "uuid"
                         },
-                        "product": {
-                          "type": "string"
-                        },
-                        "offset": {
-                          "type": "integer"
-                        },
-                        "limit": {
-                          "type": "integer"
-                        },
-                        "data": {
-                          "type": "object",
-                          "required": [
-                            "metrics",
-                            "measurements",
-                            "reviews"
-                          ],
-                          "properties": {
-                            "metrics": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "required": [
-                                  "id",
-                                  "name",
-                                  "category",
-                                  "unit",
-                                  "baseline_value",
-                                  "target_value",
-                                  "target_min",
-                                  "target_max",
-                                  "target_date",
-                                  "retired_at"
-                                ],
-                                "properties": {
-                                  "id": {
-                                    "description": "Recorded id"
-                                  },
-                                  "name": {
-                                    "description": "Recorded name"
-                                  },
-                                  "category": {
-                                    "description": "Recorded category"
-                                  },
-                                  "unit": {
-                                    "description": "Recorded unit"
-                                  },
-                                  "baseline_value": {
-                                    "description": "Recorded baseline value"
-                                  },
-                                  "target_value": {
-                                    "description": "Recorded target value"
-                                  },
-                                  "target_min": {
-                                    "description": "Recorded target min"
-                                  },
-                                  "target_max": {
-                                    "description": "Recorded target max"
-                                  },
-                                  "target_date": {
-                                    "description": "Recorded target date"
-                                  },
-                                  "retired_at": {
-                                    "description": "Recorded retired at"
-                                  }
-                                }
-                              }
-                            },
-                            "measurements": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "required": [
-                                  "id",
-                                  "metric_id",
-                                  "actual_value",
-                                  "actual_text",
-                                  "milestone_completed",
-                                  "measured_at"
-                                ],
-                                "properties": {
-                                  "id": {
-                                    "description": "Recorded id"
-                                  },
-                                  "metric_id": {
-                                    "description": "Recorded metric id"
-                                  },
-                                  "actual_value": {
-                                    "description": "Recorded actual value"
-                                  },
-                                  "actual_text": {
-                                    "description": "Recorded actual text"
-                                  },
-                                  "milestone_completed": {
-                                    "description": "Recorded milestone completed"
-                                  },
-                                  "measured_at": {
-                                    "description": "Recorded measured at"
-                                  }
-                                }
-                              }
-                            },
-                            "reviews": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "required": [
-                                  "id",
-                                  "overall_assessment",
-                                  "executive_summary",
-                                  "lessons_learned",
-                                  "assumptions_validated",
-                                  "assumptions_invalidated",
-                                  "corrective_actions",
-                                  "reviewed_at"
-                                ],
-                                "properties": {
-                                  "id": {
-                                    "description": "Recorded id"
-                                  },
-                                  "overall_assessment": {
-                                    "description": "Recorded overall assessment"
-                                  },
-                                  "executive_summary": {
-                                    "description": "Recorded executive summary"
-                                  },
-                                  "lessons_learned": {
-                                    "description": "Recorded lessons learned"
-                                  },
-                                  "assumptions_validated": {
-                                    "description": "Recorded assumptions validated"
-                                  },
-                                  "assumptions_invalidated": {
-                                    "description": "Recorded assumptions invalidated"
-                                  },
-                                  "corrective_actions": {
-                                    "description": "Recorded corrective actions"
-                                  },
-                                  "reviewed_at": {
-                                    "description": "Recorded reviewed at"
-                                  }
-                                }
-                              }
-                            }
-                          }
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "decision_id",
-                        "product",
-                        "offset",
-                        "limit",
-                        "data"
-                      ],
-                      "additionalProperties": true
-                    },
-                    {
-                      "type": "object",
-                      "required": [
-                        "status",
-                        "product",
-                        "offset",
-                        "limit",
-                        "data"
-                      ],
-                      "properties": {
-                        "status": {
-                          "const": "ok"
-                        },
-                        "product": {
-                          "type": "string"
-                        },
-                        "offset": {
-                          "type": "integer"
-                        },
-                        "limit": {
-                          "type": "integer"
-                        },
-                        "data": {
+                        "reports": {
                           "type": "array",
                           "items": {
                             "type": "object",
-                            "required": [
-                              "decision_id"
-                            ],
                             "properties": {
-                              "decision_id": {
+                              "report_id": {
                                 "type": "string",
                                 "format": "uuid"
                               },
-                              "created_at": {
+                              "request_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "observation": {
                                 "type": "string"
                               },
-                              "decision_status": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              "decision_category": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
+                              "review_status": {
+                                "const": "customer_reported_unverified"
                               }
                             }
                           }
@@ -3237,8 +3713,124 @@
               "maximum": 100,
               "default": 100
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reported"
+              ]
+            },
+            "description": "Read customer-reported observations for decision_id; default returns existing outcome intelligence."
           }
-        ]
+        ],
+        "description": "When view=reported, requires decision_id and returns metered, paginated unverified observations. Recorded measurements and reviews identify their decision version and binding status. Measurement snapshots preserve originally committed targets. Version reviews do not verify every measurement or authorize execution."
+      },
+      "post": {
+        "summary": "Record a customer-reported external outcome",
+        "operationId": "report_outcome",
+        "description": "Outcome Intelligence scope; API-origin decision in same account only. Append-only observation, not an approved version-bound review, verified measurement or authority. Keep Idempotency-Key and retrieve reports after uncertain result.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "decision_id",
+                  "observation"
+                ],
+                "properties": {
+                  "decision_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "observation": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "lessons_learned": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "source_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Observation recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "recorded"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "report_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "review_status": {
+                      "const": "customer_reported_unverified"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "404": {
+            "description": "Unavailable decision"
+          },
+          "409": {
+            "description": "Duplicate request"
+          },
+          "429": {
+            "description": "Usage limit"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
       }
     },
     "/v1/pattern-intelligence": {
@@ -3618,7 +4210,75 @@
                               "description": "Recorded financial commitments"
                             },
                             "outcome_reviews": {
-                              "description": "Recorded outcome reviews"
+                              "description": "Recorded decision-version outcome reviews.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "overall_assessment",
+                                  "executive_summary",
+                                  "lessons_learned",
+                                  "assumptions_validated",
+                                  "assumptions_invalidated",
+                                  "corrective_actions",
+                                  "reviewed_at",
+                                  "version_id",
+                                  "version_number",
+                                  "version_binding",
+                                  "review_scope"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "description": "Recorded id"
+                                  },
+                                  "overall_assessment": {
+                                    "description": "Recorded overall assessment"
+                                  },
+                                  "executive_summary": {
+                                    "description": "Recorded executive summary"
+                                  },
+                                  "lessons_learned": {
+                                    "description": "Recorded lessons learned"
+                                  },
+                                  "assumptions_validated": {
+                                    "description": "Recorded assumptions validated"
+                                  },
+                                  "assumptions_invalidated": {
+                                    "description": "Recorded assumptions invalidated"
+                                  },
+                                  "corrective_actions": {
+                                    "description": "Recorded corrective actions"
+                                  },
+                                  "reviewed_at": {
+                                    "description": "Recorded reviewed at"
+                                  },
+                                  "version_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "version_number": {
+                                    "type": [
+                                      "integer",
+                                      "null"
+                                    ]
+                                  },
+                                  "version_binding": {
+                                    "type": "string",
+                                    "enum": [
+                                      "current_bound_version",
+                                      "historical_version",
+                                      "not_currently_bound",
+                                      "invalid_version"
+                                    ],
+                                    "description": "Recorded version binding; never execution permission or independent verification."
+                                  },
+                                  "review_scope": {
+                                    "const": "decision_version",
+                                    "description": "The review assesses the decision version, not every measurement."
+                                  }
+                                }
+                              }
                             },
                             "record_versions": {
                               "description": "Recorded record versions"
@@ -3854,7 +4514,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Successful response; linked sessions include decision_id only while the caller has access to that decision.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3993,7 +4653,8 @@
               "format": "uuid"
             }
           }
-        ]
+        ],
+        "description": " Linked sessions require Decision Ledger in addition to War Room. Governed sessions additionally require Decision Assurance, Delegation of Authority and Evidence Identification and their enabled runtime gates; missing scope yields 404. Standalone sessions are unchanged."
       }
     },
     "/v1/quick-analysis": {
@@ -4309,6 +4970,11 @@
                     },
                     "status": {
                       "const": "running"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "Present for linked decision analysis."
                     }
                   }
                 }
@@ -4456,7 +5122,3592 @@
                   "context": {
                     "type": "string",
                     "maxLength": 12000
+                  },
+                  "decision_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Optional ID of an existing, unencrypted organization decision. Requires both War Room and Decision Ledger scopes and asynchronous execution. Completion records advisory analysis on that decision; it does not approve or commit it."
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/decisions": {
+      "post": {
+        "operationId": "register_decision",
+        "summary": "Register a decision, optionally start linked AI analysis",
+        "description": "Requires Decision Ledger entitlement on an active enterprise API credential. No application user registration required. An organization record and active matched contract/licence remain required. Does not authorize or commit a decision. Use workflow=analysis to atomically create the record and enqueue War Room; both Decision Ledger and War Room scopes, quotas and runtime flags are required. No partial registration if queue reservation fails. On an ambiguous response, retain the Idempotency-Key UUID and recover via GET with request_id. No automatic approval or execution. Optional workflow=governance requires five scopes (decision_ledger, war_room, decision_assurance, delegation_of_authority, evidence_identification), reserves each once, registers up to five unverified claims and records a current-policy preflight before running AI. The context plus labeled claims must fit 12000 characters. This is not a bound policy evaluation, verification, approval or authorization. workflow=unified uses the same five-scope governed registration and linked War Room execution, enabling automatic final retrieval via GET /v1/decisions?request_id=UUID&view=unified. The initial 202 also carries response_mode=automatic and execution_allowed=false. No automatic decision submission retry. For analysis-only licenses use workflow=analysis, optionally with view=unified for retrieval. workflow=quick registers an API-owned decision and queues exactly one advisory Quick Analysis job (Decision Ledger + Quick Analysis scopes; linked worker and automatic response gates). No War Room or governance preflight is invoked. Poll view=unified for the scope-driven terminal record. Do not retry POST after an ambiguous response. Recover via view=quick if metered unified retrieval is unavailable.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "description"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 12000
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "strategic",
+                      "operational",
+                      "people",
+                      "financial",
+                      "product",
+                      "other"
+                    ]
+                  },
+                  "source_system": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "external_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "workflow": {
+                    "type": "string",
+                    "enum": [
+                      "register",
+                      "analysis",
+                      "governance",
+                      "unified",
+                      "quick"
+                    ],
+                    "default": "register"
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "maxItems": 5,
+                    "description": "Only workflow=governance or workflow=unified. Statements are unverified and source references are not fetched.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "statement"
+                      ],
+                      "properties": {
+                        "statement": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        "source_reference": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Canonical organization-owned decision registered in draft; no application user or approval is implied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "created"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "decision_status": {
+                      "const": "exploring"
+                    },
+                    "lifecycle_status": {
+                      "const": "draft"
+                    },
+                    "authorization_status": {
+                      "const": "not_evaluated"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Decision registered and linked War Room queued in one transaction",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "running"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "session_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "workflow": {
+                      "enum": [
+                        "analysis",
+                        "governance",
+                        "quick"
+                      ]
+                    },
+                    "authorization_status": {
+                      "const": "not_evaluated"
+                    },
+                    "governance_preflight": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Current draft policy snapshot; authorization_status remains not_evaluated."
+                    },
+                    "response_mode": {
+                      "const": "automatic"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "analysis_type": {
+                      "const": "quick_analysis"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "session_id",
+                    "request_id",
+                    "workflow",
+                    "authorization_status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable record or route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or quota limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Invalid upstream response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "get_decision",
+        "summary": "Retrieve or discover registered decisions",
+        "description": "Requires Decision Ledger scope. Uses the same canonical decision records as the application, excluding encrypted records. Pass decision_id for details, or omit it to discover organization decisions. To recover an integrated analysis, pass request_id (the original Idempotency-Key), not decision_id or pagination. Requires both scopes; reads existing status without running AI again. Governance recovery requires all five original product scopes; preflight snapshot is not a current authorization. For integrated retrieval supply exactly one of decision_id or original registration request_id and include (1–6 comma-separated sections). All sections require current entitlement and runtime availability; Decision Ledger and every metered projection consume their usual quota, while analysis only reads the existing linked session. If any requested projection fails, no data is returned and all bundle reservations roll back. Analysis can be not_available for a decision with no linked API workflow. Reported outcomes require an API-origin decision owned by this account. Bundle limit defaults to 10, maximum 25 per collection; offset applies to each collection independently. No analysis, verification, approval or execution is initiated. The request_id bundle is correlated to the API-origin registration and returns request_id alongside decision_id. Bare request_id retains the non-metered workflow status behavior; include explicitly requests the metered unified record. Automatic mode: use view=unified with exactly one API-owned decision_id or original request_id, without include. While a linked workflow is running returns 202 and non-metered progress. At terminal status, SQL discovers all eligible runtime-enabled projections and returns them transactionally (including coverage.included and coverage.not_included), chargeable Decision Ledger and each included metered projection; no partial response on a quota failure. Both reviewed and customer-reported outcome reads meter separately. If a linked governed workflow loses mandatory scopes/gates, retrieval fails closed. Automatic page size defaults to 5, max 25; limit/offset apply independently to collections. Not a permission to execute. When execution-outcome reporting is separately enabled, automatic Outcome Intelligence returns execution_outcomes alongside existing reviewed metrics, measurements and reviews in its metered projection; registered signed assertions are not verified outcome measurements. For a linked Quick Analysis workflow, the analysis section is backed by Quick Analysis scope and stored output, not War Room. view=quick with the original request_id alone is a non-metered progress/result read for that workflow, including after an automatic-bundle failure; no provider retry. The legacy include=analysis projection retains War Room semantics. Where installed, disputed execution reports may contain a human_resolution supplement; a human determination does not change the underlying machine dispute.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "decision_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Omit to discover authorized organization decision metadata; supply a UUID for capability-specific details."
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Original registration Idempotency-Key UUID. With view=unified, polls and returns automatic terminal response; with include, retrieves selected sections; without either, retrieves analysis status only. Mutually exclusive with decision_id."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "analysis",
+                  "decision_trail",
+                  "decision_replay",
+                  "decision_map",
+                  "decision_ownership",
+                  "decision_assurance",
+                  "decision_exposure",
+                  "delegation_of_authority",
+                  "evidence_identification",
+                  "evidence_verification",
+                  "outcome_intelligence",
+                  "reported_outcomes",
+                  "pattern_intelligence",
+                  "governance_report"
+                ]
+              }
+            },
+            "description": "Requires exactly one of decision_id or request_id. Explicit section names only. Metered separately, including both outcome projections if selected. Mutually exclusive with view=unified."
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "unified",
+                "quick"
+              ]
+            },
+            "description": "unified: automatic scope-driven response for an account-owned API decision. quick: non-metered linked Quick Analysis recovery with request_id alone. Mutually exclusive with include."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized decision collection or individual decision details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "title",
+                        "owner_kind"
+                      ],
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "owner_kind": {
+                          "enum": [
+                            "organization",
+                            "human"
+                          ]
+                        },
+                        "lifecycle_status": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "app_handoff_status": {
+                          "enum": [
+                            "unassigned",
+                            "adopted",
+                            "not_applicable"
+                          ],
+                          "description": "Recorded native app custody assignment (historical assignment only, not current approval or execution authority)."
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "product",
+                        "offset",
+                        "limit",
+                        "data"
+                      ],
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "decision_id"
+                            ],
+                            "properties": {
+                              "decision_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "decision_status": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "decision_category": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "session_id",
+                        "request_id",
+                        "workflow",
+                        "authorization_status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "enum": [
+                            "running",
+                            "completed",
+                            "failed"
+                          ]
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "session_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "request_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "workflow": {
+                          "enum": [
+                            "analysis",
+                            "governance"
+                          ]
+                        },
+                        "authorization_status": {
+                          "const": "not_evaluated"
+                        },
+                        "analysis_recorded": {
+                          "type": "boolean"
+                        },
+                        "result": {
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "governance_preflight": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "description": "Current draft policy snapshot; authorization_status remains not_evaluated."
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "decision_id",
+                        "decision",
+                        "sections",
+                        "authorization_status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "decision": {
+                          "type": "object",
+                          "additionalProperties": true
+                        },
+                        "sections": {
+                          "type": "object",
+                          "description": "Exactly the requested projections using the existing individual API response contracts.",
+                          "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "authorization_status": {
+                          "const": "not_evaluated"
+                        },
+                        "retrieved_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "request_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "Original registration request ID, present for request_id-based unified retrieval."
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "response_mode",
+                        "request_id",
+                        "decision_id",
+                        "decision",
+                        "sections",
+                        "coverage",
+                        "analysis_status",
+                        "offset",
+                        "limit",
+                        "execution_allowed",
+                        "authorization_status",
+                        "retrieved_at"
+                      ],
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        },
+                        "response_mode": {
+                          "const": "automatic"
+                        },
+                        "request_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "decision": {
+                          "type": "object",
+                          "required": [
+                            "decision_id"
+                          ],
+                          "properties": {
+                            "decision_id": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          },
+                          "additionalProperties": true
+                        },
+                        "sections": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "enum": [
+                              "analysis",
+                              "decision_trail",
+                              "decision_replay",
+                              "decision_map",
+                              "decision_ownership",
+                              "decision_assurance",
+                              "decision_exposure",
+                              "delegation_of_authority",
+                              "evidence_identification",
+                              "evidence_verification",
+                              "outcome_intelligence",
+                              "reported_outcomes",
+                              "pattern_intelligence",
+                              "governance_report"
+                            ]
+                          },
+                          "additionalProperties": {
+                            "type": "object"
+                          }
+                        },
+                        "coverage": {
+                          "type": "object",
+                          "required": [
+                            "included",
+                            "not_included"
+                          ],
+                          "properties": {
+                            "included": {
+                              "type": "array",
+                              "uniqueItems": true,
+                              "maxItems": 14,
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "analysis",
+                                  "decision_trail",
+                                  "decision_replay",
+                                  "decision_map",
+                                  "decision_ownership",
+                                  "decision_assurance",
+                                  "decision_exposure",
+                                  "delegation_of_authority",
+                                  "evidence_identification",
+                                  "evidence_verification",
+                                  "outcome_intelligence",
+                                  "reported_outcomes",
+                                  "pattern_intelligence",
+                                  "governance_report"
+                                ]
+                              }
+                            },
+                            "not_included": {
+                              "type": "array",
+                              "uniqueItems": true,
+                              "maxItems": 14,
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "analysis",
+                                  "decision_trail",
+                                  "decision_replay",
+                                  "decision_map",
+                                  "decision_ownership",
+                                  "decision_assurance",
+                                  "decision_exposure",
+                                  "delegation_of_authority",
+                                  "evidence_identification",
+                                  "evidence_verification",
+                                  "outcome_intelligence",
+                                  "reported_outcomes",
+                                  "pattern_intelligence",
+                                  "governance_report"
+                                ]
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "analysis_status": {
+                          "enum": [
+                            "completed",
+                            "failed",
+                            "not_available",
+                            "not_included"
+                          ]
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 25
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        },
+                        "authorization_status": {
+                          "const": "not_evaluated"
+                        },
+                        "retrieved_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "workflow",
+                        "analysis_type",
+                        "request_id",
+                        "decision_id",
+                        "session_id",
+                        "execution_allowed",
+                        "authorization_status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "enum": [
+                            "running",
+                            "completed",
+                            "failed"
+                          ]
+                        },
+                        "workflow": {
+                          "const": "quick"
+                        },
+                        "analysis_type": {
+                          "const": "quick_analysis"
+                        },
+                        "request_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "decision_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "session_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        },
+                        "authorization_status": {
+                          "const": "not_evaluated"
+                        },
+                        "result": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "analysis": {
+                              "type": "string"
+                            },
+                            "advisory_only": {
+                              "const": true
+                            }
+                          }
+                        },
+                        "analysis_recorded": {
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable record or route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or quota limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Invalid upstream response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Automatic workflow still in progress; no metered projection reads",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "response_mode",
+                    "request_id",
+                    "decision_id",
+                    "execution_allowed",
+                    "authorization_status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "running"
+                    },
+                    "response_mode": {
+                      "const": "automatic"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "authorization_status": {
+                      "const": "not_evaluated"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/access": {
+      "get": {
+        "summary": "Inspect this credential's authorized capabilities and usage",
+        "operationId": "get_access_summary",
+        "description": "No AI call. Only this active credential's database-eligible scopes and usage; no secrets or other keys. Runtime health is not tested.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Credential access summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "organization_name": {
+                      "type": "string"
+                    },
+                    "credential_expires_at": {
+                      "type": "string"
+                    },
+                    "usage_month": {
+                      "type": "string"
+                    },
+                    "capabilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "monthly_limit": {
+                            "type": "integer"
+                          },
+                          "consumed": {
+                            "type": "integer"
+                          },
+                          "remaining": {
+                            "type": "integer"
+                          },
+                          "runtime_override_permits": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "runtime_health": {
+                      "const": "not_checked"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Inactive or unauthorized credential"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/authorizations": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "Agent Governance"
+        ],
+        "operationId": "request_agent_authorization",
+        "summary": "Record an agent action request for governance review",
+        "description": "Dedicated agent credential provisioned by a platform admin; requires Decision Ledger, Decision Assurance and Delegation of Authority. Scope and organization constraints are checked. Metered once in each of Assurance and Delegation, atomically. No current authorization or execution permit is issued. HTTP 201 only means the request was recorded. No independent confirmation of the external action digest, action details, currency or amount. Never execute on the basis of this response. Use a fresh UUID for each request and recover ambiguously submitted requests with GET. With view=policy, bind a snapshot of current policy, registered agent/action, decision inputs and claim attestations; submission reserves Evidence Verification in the same transaction. The policy_binding.gate_status is the stricter separate gate; no response authorizes execution. Recovery reports matches_current_inputs at read time; false requires a fresh request and evaluation. Changes to tracked authorization inputs advance internal transactional revisions; restoring previous input values does not restore the binding.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "policy"
+              ]
+            },
+            "description": "Opt in to the policy binding workflow. Requires additionally entitled Evidence Verification scope and feature flags. Use the same mode for recovery."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "decision_id",
+                  "action_code",
+                  "amount_minor",
+                  "currency",
+                  "external_reference",
+                  "action_digest"
+                ],
+                "properties": {
+                  "decision_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "action_code": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_.-]{2,79}$"
+                  },
+                  "amount_minor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000000,
+                    "description": "Customer-asserted amount in minor currency units."
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "external_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "action_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "Caller-supplied SHA-256 of external action payload, not independently verified."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded denied or review-required request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "execution_allowed",
+                    "authorization_id",
+                    "request_id",
+                    "decision_id",
+                    "agent_id",
+                    "reason_codes",
+                    "approval_status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "denied",
+                        "review_required"
+                      ]
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "authorization_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "agent_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "reason_codes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "proposed_action": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "approval_status": {
+                      "const": "not_granted"
+                    },
+                    "governance_preflight": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "evaluated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "policy_binding": {
+                      "type": "object",
+                      "required": [
+                        "ruleset",
+                        "binding_digest",
+                        "captured_at",
+                        "gate_status",
+                        "policy_count",
+                        "applied_policy_count",
+                        "required_approver_count",
+                        "claim_count",
+                        "supported_claim_count",
+                        "contradicted_claim_count",
+                        "inconclusive_claim_count",
+                        "blockers",
+                        "execution_allowed"
+                      ],
+                      "properties": {
+                        "ruleset": {
+                          "const": "agent_policy_binding_v1"
+                        },
+                        "binding_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "captured_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "gate_status": {
+                          "enum": [
+                            "denied",
+                            "review_required"
+                          ]
+                        },
+                        "policy_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "applied_policy_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "required_approver_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "supported_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "contradicted_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "inconclusive_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "blockers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "code"
+                            ],
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        }
+                      }
+                    },
+                    "matches_current_inputs": {
+                      "type": "boolean",
+                      "description": "Policy mode only. Comparison against current input snapshot; not an execution-time authorization."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "Agent Governance"
+        ],
+        "operationId": "read_agent_authorization_request",
+        "summary": "Retrieve historical agent request",
+        "description": "Use the same registered agent credential and original request UUID. Scopes and current licence are revalidated; no quota reservation. Result never grants permission to execute. With view=policy, bind a snapshot of current policy, registered agent/action, decision inputs and claim attestations; submission reserves Evidence Verification in the same transaction. The policy_binding.gate_status is the stricter separate gate; no response authorizes execution. Recovery reports matches_current_inputs at read time; false requires a fresh request and evaluation. Changes to tracked authorization inputs advance internal transactional revisions; restoring previous input values does not restore the binding. When human review is enabled, policy-mode recovery includes an optional content-bound human review summary. Even all required recommendations do not grant execution. When signed action verification is enabled, policy-mode recovery also includes action_verification, a summary of registered source signatures and exact matches/mismatches. No source identity or signature is exposed; a signed match is not source truth or execution permission. When the separate execution-permit gate is enabled, policy recovery adds an optional read-only permit status. It never includes a token or grants execution permission.",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "policy"
+              ]
+            },
+            "description": "Opt in to the policy binding workflow. Requires additionally entitled Evidence Verification scope and feature flags. Use the same mode for recovery."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Historical denied or review-required request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "execution_allowed",
+                    "authorization_id",
+                    "request_id",
+                    "decision_id",
+                    "agent_id",
+                    "reason_codes",
+                    "approval_status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "denied",
+                        "review_required"
+                      ]
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "authorization_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "agent_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "reason_codes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "proposed_action": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "approval_status": {
+                      "const": "not_granted"
+                    },
+                    "governance_preflight": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "evaluated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "policy_binding": {
+                      "type": "object",
+                      "required": [
+                        "ruleset",
+                        "binding_digest",
+                        "captured_at",
+                        "gate_status",
+                        "policy_count",
+                        "applied_policy_count",
+                        "required_approver_count",
+                        "claim_count",
+                        "supported_claim_count",
+                        "contradicted_claim_count",
+                        "inconclusive_claim_count",
+                        "blockers",
+                        "execution_allowed"
+                      ],
+                      "properties": {
+                        "ruleset": {
+                          "const": "agent_policy_binding_v1"
+                        },
+                        "binding_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "captured_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "gate_status": {
+                          "enum": [
+                            "denied",
+                            "review_required"
+                          ]
+                        },
+                        "policy_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "applied_policy_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "required_approver_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "supported_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "contradicted_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "inconclusive_claim_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "blockers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "code"
+                            ],
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        }
+                      }
+                    },
+                    "matches_current_inputs": {
+                      "type": "boolean",
+                      "description": "Policy mode only. Comparison against current input snapshot; not an execution-time authorization."
+                    },
+                    "human_review": {
+                      "type": "object",
+                      "description": "Optional on policy-mode GET when human review is enabled. Current recommendations and historical review counts; never an execution grant. No reviewer identity or rationale is returned.",
+                      "required": [
+                        "status",
+                        "binding_digest",
+                        "matches_current_inputs",
+                        "required_review_count",
+                        "eligible_designated_count",
+                        "current_approval_count",
+                        "rejection_count",
+                        "escalation_count",
+                        "recorded_review_count",
+                        "execution_allowed",
+                        "approval_status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending_review",
+                            "required_reviews_recorded",
+                            "escalation_required",
+                            "rejected",
+                            "denied",
+                            "stale",
+                            "inactive_credential"
+                          ]
+                        },
+                        "binding_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "matches_current_inputs": {
+                          "type": "boolean"
+                        },
+                        "required_review_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "eligible_designated_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "current_approval_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "rejection_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "escalation_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "recorded_review_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        },
+                        "approval_status": {
+                          "const": "not_granted"
+                        }
+                      }
+                    },
+                    "action_verification": {
+                      "type": "object",
+                      "description": "Optional only on policy GET when enabled. Mismatch remains an execution blocker; matching observations expire after five minutes.",
+                      "required": [
+                        "status",
+                        "matches_current_inputs",
+                        "recorded_observation_count",
+                        "current_match_count",
+                        "mismatch_count",
+                        "execution_allowed",
+                        "approval_status",
+                        "proof_level"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending_source_observation",
+                            "source_match_recorded",
+                            "source_mismatch",
+                            "observation_expired",
+                            "stale"
+                          ]
+                        },
+                        "matches_current_inputs": {
+                          "type": "boolean"
+                        },
+                        "recorded_observation_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "current_match_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "mismatch_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        },
+                        "approval_status": {
+                          "const": "not_granted"
+                        },
+                        "proof_level": {
+                          "const": "registered_source_signature"
+                        }
+                      }
+                    },
+                    "execution_permit": {
+                      "type": "object",
+                      "required": [
+                        "status",
+                        "execution_allowed"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "blocked",
+                            "ready_to_issue",
+                            "issued",
+                            "stale",
+                            "expired",
+                            "revoked",
+                            "consumed"
+                          ]
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        },
+                        "permit_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "execution_status": {
+                          "const": "not_observed"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request unavailable or rejected; never grants permission. Client must fail closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/action-verifications": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "Decision Governance"
+        ],
+        "operationId": "recordSignedActionObservation",
+        "summary": "Record independently signed action observation (review-only candidate)",
+        "description": "Requires a separately registered action verifier with Evidence Verification-only credential and an Ed25519 public key. Send only from a server. Sign UTF-8 compact JSON array in this exact order: [\"poddle.action_observation.v1\", verifier_id, idempotency_key, authorization_id, binding_digest, observed_at, source_reference, action_code, amount_minor, currency, external_reference, action_digest]. UUIDs lowercase, observed_at canonical UTC milliseconds; hash and signature lowercase hex. Verify and hash the actual action bytes at the source, not a copied agent claim. Poddle verifies the registered signature and compares all five observed action fields to the captured proposal. Signature is not proof of source truth. One receipt per verifier/binding, time window five minutes; register verifiers before requesting bound actions. Evidence Verification quota is reserved only when recording. No positive execution grant.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "authorization_id",
+                  "binding_digest",
+                  "observed_at",
+                  "source_reference",
+                  "observed_action",
+                  "signature_hex"
+                ],
+                "properties": {
+                  "authorization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "binding_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "observed_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+                  },
+                  "source_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "observed_action": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action_code",
+                      "amount_minor",
+                      "currency",
+                      "external_reference",
+                      "action_digest"
+                    ],
+                    "properties": {
+                      "action_code": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_.-]{2,79}$"
+                      },
+                      "amount_minor": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000000000
+                      },
+                      "currency": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{3}$"
+                      },
+                      "external_reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "action_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      }
+                    }
+                  },
+                  "signature_hex": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{128}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Immutable signed observation recorded; verdict is derived from exact equality, not supplied by the verifier. No business execution permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "observation_id",
+                    "authorization_id",
+                    "verdict",
+                    "execution_allowed",
+                    "approval_status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "recorded"
+                    },
+                    "observation_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "authorization_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "verdict": {
+                      "enum": [
+                        "matched",
+                        "mismatch"
+                      ]
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "approval_status": {
+                      "const": "not_granted"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Invalid signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Verifier or authorization not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, stale binding or expired observation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota or rate limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable or not enabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/execution-permits": {
+      "post": {
+        "operationId": "execution_permits",
+        "summary": "Issue, consume or revoke an exact-action runtime permit (server only; disabled release candidate)",
+        "description": "Requires a separately validated owner-enrolled runtime profile, active agent and executor credentials, signed source match, and all designated recommendations. Only the separate registered execution server can consume the confidential single-use token; no more than 30 seconds from issuance. The exact action and live policy/credential revisions are rechecked transactionally. A positive consume receipt is not evidence that the external action occurred. Perform only the exact action before expiry, using target-system idempotency; never execute on a timeout, retry, expired receipt, historical GET or ambiguous response. Reconcile any unknown external outcome. Not available in the browser playground.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operation": {
+                        "const": "issue"
+                      },
+                      "authorization_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "binding_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      }
+                    },
+                    "required": [
+                      "operation",
+                      "authorization_id",
+                      "binding_digest"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operation": {
+                        "const": "consume"
+                      },
+                      "permit_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "permit_token": {
+                        "type": "string",
+                        "pattern": "^pdl_exec_[0-9a-f]{64}$",
+                        "description": "Confidential single-use credential. Return only at issuance. Never log or send to a browser."
+                      },
+                      "binding_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "action": {
+                        "type": "object",
+                        "properties": {
+                          "action_code": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_.-]{2,79}$"
+                          },
+                          "amount_minor": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000000000
+                          },
+                          "currency": {
+                            "type": "string",
+                            "pattern": "^[A-Z]{3}$"
+                          },
+                          "external_reference": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          "action_digest": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                          }
+                        },
+                        "required": [
+                          "action_code",
+                          "amount_minor",
+                          "currency",
+                          "external_reference",
+                          "action_digest"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "operation",
+                      "permit_id",
+                      "permit_token",
+                      "binding_digest",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operation": {
+                        "const": "revoke"
+                      },
+                      "permit_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "operation",
+                      "permit_id"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Issued once; not execution permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "issued"
+                    },
+                    "permit_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "authorization_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "binding_digest": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "permit_token": {
+                      "type": "string",
+                      "pattern": "^pdl_exec_[0-9a-f]{64}$",
+                      "description": "Confidential single-use credential. Return only at issuance. Never log or send to a browser."
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "approval_status": {
+                      "const": "consumption_required"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "permit_id",
+                    "authorization_id",
+                    "binding_digest",
+                    "expires_at",
+                    "permit_token",
+                    "execution_allowed",
+                    "approval_status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Single successful consumption or revocation; no external execution observed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "consumed"
+                        },
+                        "permit_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "authorization_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "binding_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "action_digest": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "consumed_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "execution_allowed": {
+                          "const": true
+                        },
+                        "execution_status": {
+                          "const": "not_observed"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "permit_id",
+                        "authorization_id",
+                        "binding_digest",
+                        "expires_at",
+                        "action_digest",
+                        "consumed_at",
+                        "execution_allowed",
+                        "execution_status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "revoked"
+                        },
+                        "permit_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "execution_allowed": {
+                          "const": false
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "permit_id",
+                        "execution_allowed"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Denied or unavailable; never execute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/execution-outcomes": {
+      "post": {
+        "operationId": "record_execution_outcome",
+        "summary": "Record or reconcile an execution outcome (disabled server-only candidate)",
+        "description": "Only the original executor (operation=report, Delegation of Authority scope) or historical separately registered signer (operation=observe, Evidence Verification scope) can submit a receipt for a consumed permit. Every assertion binds the exact permit, authorization, action and binding digest, observed time and result digest. Signed source verifies the Ed25519 canonical message described in integration docs. Append-only assertions; matching signatures are not proof of actual external execution, truth or compliance. Conflicting terminal results remain disputed. Unknown can become a matching reported result. No response grants execution. Reporting remains possible after issuance/consumption is disabled when its own gate and credential remain active.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operation": {
+                        "const": "report"
+                      },
+                      "permit_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "authorization_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "binding_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "action_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "outcome": {
+                        "enum": [
+                          "succeeded",
+                          "failed",
+                          "unknown"
+                        ]
+                      },
+                      "result_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "observed_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "source_reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      }
+                    },
+                    "required": [
+                      "operation",
+                      "permit_id",
+                      "authorization_id",
+                      "binding_digest",
+                      "action_digest",
+                      "outcome",
+                      "result_digest",
+                      "observed_at",
+                      "source_reference"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operation": {
+                        "const": "observe"
+                      },
+                      "permit_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "authorization_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "binding_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "action_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "outcome": {
+                        "enum": [
+                          "succeeded",
+                          "failed",
+                          "unknown"
+                        ]
+                      },
+                      "result_digest": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "observed_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "source_reference": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "signature_hex": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{128}$"
+                      }
+                    },
+                    "required": [
+                      "operation",
+                      "permit_id",
+                      "authorization_id",
+                      "binding_digest",
+                      "action_digest",
+                      "outcome",
+                      "result_digest",
+                      "observed_at",
+                      "source_reference",
+                      "signature_hex"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded assertion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "recorded"
+                    },
+                    "receipt_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "permit_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "reconciliation_status": {
+                      "enum": [
+                        "not_observed",
+                        "unknown",
+                        "executor_reported_unverified",
+                        "signed_source_only",
+                        "matched_signed_reports",
+                        "disputed"
+                      ]
+                    },
+                    "reported_outcome": {
+                      "enum": [
+                        "succeeded",
+                        "failed",
+                        null
+                      ]
+                    },
+                    "result_digest": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "executor_report_count": {
+                      "type": "integer"
+                    },
+                    "signed_source_count": {
+                      "type": "integer"
+                    },
+                    "last_reported_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "verification_level": {
+                      "const": "registered_assertions_only"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "receipt_id",
+                    "permit_id",
+                    "decision_id",
+                    "request_id",
+                    "reconciliation_status",
+                    "reported_outcome",
+                    "result_digest",
+                    "executor_report_count",
+                    "signed_source_count",
+                    "last_reported_at",
+                    "verification_level",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "read_execution_outcomes",
+        "summary": "Retrieve reconciled execution outcome records",
+        "description": "Requires current Outcome Intelligence scope on the owning API account. Metered read; no execution or source verification initiated. Returns consumed permits, including not-observed outcomes; no permit token, signature or source identity. Page limits 1–25. Disputed reports may include a separate human_resolution based on all originally designated reviewers and the current receipt set. It never replaces conflicting reports or grants execution permission.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "decision_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 25,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recorded reconciliation states",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "decision_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "execution_outcomes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "permit_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "authorization_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "binding_digest": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "action_digest": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "consumed_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "permit_expires_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "reconciliation_status": {
+                                "enum": [
+                                  "not_observed",
+                                  "unknown",
+                                  "executor_reported_unverified",
+                                  "signed_source_only",
+                                  "matched_signed_reports",
+                                  "disputed"
+                                ]
+                              },
+                              "reported_outcome": {
+                                "enum": [
+                                  "succeeded",
+                                  "failed",
+                                  null
+                                ]
+                              },
+                              "result_digest": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "executor_report_count": {
+                                "type": "integer"
+                              },
+                              "signed_source_count": {
+                                "type": "integer"
+                              },
+                              "last_reported_at": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              },
+                              "verification_level": {
+                                "const": "registered_assertions_only"
+                              },
+                              "execution_allowed": {
+                                "const": false
+                              },
+                              "human_resolution": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "status": {
+                                    "enum": [
+                                      "pending_review",
+                                      "stale",
+                                      "authority_unavailable",
+                                      "human_disagreement",
+                                      "human_unresolved",
+                                      "human_determination_recorded"
+                                    ]
+                                  },
+                                  "review_digest": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{64}$"
+                                  },
+                                  "required_review_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "current_review_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "historical_review_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "eligible_review_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "determined_outcome": {
+                                    "enum": [
+                                      "succeeded",
+                                      "failed",
+                                      null
+                                    ]
+                                  },
+                                  "determined_result_digest": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "pattern": "^[0-9a-f]{64}$"
+                                  },
+                                  "verification_level": {
+                                    "const": "human_determination_only"
+                                  },
+                                  "execution_allowed": {
+                                    "const": false
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "review_digest",
+                                  "required_review_count",
+                                  "current_review_count",
+                                  "historical_review_count",
+                                  "eligible_review_count",
+                                  "determined_outcome",
+                                  "determined_result_digest",
+                                  "verification_level",
+                                  "execution_allowed"
+                                ],
+                                "additionalProperties": false,
+                                "description": "Separate app-authenticated human review; historical or conflicting evidence is retained."
+                              }
+                            },
+                            "required": [
+                              "permit_id",
+                              "authorization_id",
+                              "binding_digest",
+                              "action_digest",
+                              "consumed_at",
+                              "permit_expires_at",
+                              "reconciliation_status",
+                              "reported_outcome",
+                              "result_digest",
+                              "executor_report_count",
+                              "signed_source_count",
+                              "last_reported_at",
+                              "verification_level",
+                              "execution_allowed"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "execution_outcomes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    },
+                    "authorization_status": {
+                      "const": "not_evaluated"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "decision_id",
+                    "offset",
+                    "limit",
+                    "data",
+                    "execution_allowed",
+                    "authorization_status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "execution_allowed": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "execution_allowed"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }

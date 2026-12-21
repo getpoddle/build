@@ -98,7 +98,9 @@ describe('edge function organization invite path', () => {
     expect(source).toContain('emailRes.ok');
     expect(source).toContain('delivery_status: "sent"');
     expect(source).toContain('delivery_status: "failed"');
-    expect(source).toContain('Email delivery failed');
+    expect(source).toContain('Email provider rejected the invitation');
+    expect(source).toContain('organization_invite_provider_accepted_status_unconfirmed');
+    expect(source).toContain('Idempotency-Key');
   });
 
   it('records created, sent, and failed audit events without raw tokens', () => {
@@ -163,5 +165,41 @@ describe('acceptance page token preservation', () => {
 
   it('verifies the signed-in email matches the invited email', () => {
     expect(joinOrg).toContain('wrong_account');
+  });
+});
+
+
+describe('Frankfurt invitation repair', () => {
+  const migration = readFileSync(join(process.cwd(), 'supabase', 'migrations', '20261216174605_repair_enterprise_org_invitation_acceptance.sql'), 'utf-8');
+  it('keeps acceptance email-bound, single-use, and converts the reserved seat', () => {
+    expect(migration).toContain('email_confirmed_at IS NOT NULL');
+    expect(migration).toContain('FOR UPDATE');
+    expect(migration).toContain("delivery_status IS DISTINCT FROM 'cancelled'");
+    expect(migration).toContain('IF v_seat_used > v_seat_max THEN');
+    expect(migration).toContain('organization_invite_accepted');
+  });
+  it('offers email delivery directly in the customer account panel', () => {
+    const source = readSrc('components/admin/EnterpriseCommercial.tsx');
+    expect(source).toContain('Create link only');
+    expect(source).toContain('onClick={sendCustomerInvitation}');
+    expect(source).toContain('Inbox delivery is not yet confirmed');
+  });
+});
+
+
+describe('live enterprise onboarding and API credentials', () => {
+  it('only returns a manual link to an authorized platform admin requesting it', () => {
+    const source = readEdgeFunction('send-workspace-invite');
+    expect(source).toContain('isPlatformAdmin && body.return_link === true');
+    expect(source).toContain('organization_invite_send_requested');
+    expect(source).toContain('"Cache-Control": "no-store"');
+    expect(readSrc('components/admin/EnterpriseCommercial.tsx')).toContain('return_link: true');
+  });
+  it('defaults to production duration and caps it to access expiry', () => {
+    const source = readSrc('components/admin/EnterpriseApi.tsx');
+    expect(source).toContain("useState<'production'|'test'>('production')");
+    expect(source).toContain('expiryDate<=expiryBound');
+    expect(source).toContain('Internal test — up to 24 hours');
+    expect(source).toContain('Generate live API key');
   });
 });

@@ -1,0 +1,438 @@
+[
+  {
+    "name": "_enterprise_entitlement_core",
+    "args": "p_organization_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "s",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 5784,
+    "sha256": "c43c7c61e2cd5889df08bcd354878ec4114961bedc6d36d691e94a3af47bbde1",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public._enterprise_entitlement_core(p_organization_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_base record;\nv_exp record;\nv_authorized_users integer;\nv_max_workspaces integer;\nv_max_departments integer;\nv_ai_session_limit integer;\nv_grace_days integer;\nv_effective_status text := 'none';\nv_in_grace boolean := false;\nv_caps_defined boolean := false;\nv_caps jsonb;\nv_caps_new jsonb;\nv_members integer;\nv_reserved integer;\nv_workspaces integer;\nv_period_start date := date_trunc('month', now() at time zone 'utc')::date;\nv_ai_used integer := 0;\nv_violations jsonb := '[]'::jsonb;\nv_licence_id uuid;\nv_licence_type text;\nv_access_start date;\nv_access_end date;\nBEGIN\nIF p_organization_id IS NULL THEN\nRETURN jsonb_build_object('status', 'none', 'source', 'no_organization');\nEND IF;\n\nSELECT l.id, l.licence_type, l.authorized_users, l.max_workspaces,\nl.max_departments, l.ai_session_limit, l.governance_capabilities,\nl.access_start, l.access_end,\nCOALESCE(c.grace_period_days, 0) AS c_grace_days\nINTO v_base\nFROM public.enterprise_licences l\nLEFT JOIN public.enterprise_contracts c ON c.id = l.contract_id\nWHERE l.organization_id = p_organization_id\nAND l.licence_type IN ('paid_pilot','full','demonstration')\nAND l.status = 'active'\nAND (l.access_start IS NULL OR l.access_start <= CURRENT_DATE)\nORDER BY l.updated_at DESC\nLIMIT 1;\n\nIF FOUND THEN\nv_licence_id := v_base.id;\nv_licence_type := v_base.licence_type;\nv_access_start := v_base.access_start;\nv_access_end := v_base.access_end;\nIF v_base.access_end IS NULL OR v_base.access_end >= CURRENT_DATE THEN\nv_effective_status := 'active';\nELSIF v_base.c_grace_days > 0 AND (v_base.access_end + v_base.c_grace_days) >= CURRENT_DATE THEN\nv_effective_status := 'grace';\nv_in_grace := true;\nEND IF;\nEND IF;\n\nIF v_effective_status <> 'none' THEN\nv_authorized_users := v_base.authorized_users;\nv_max_workspaces := v_base.max_workspaces;\nv_max_departments := v_base.max_departments;\nv_ai_session_limit := v_base.ai_session_limit;\nIF v_base.governance_capabilities ? 'enabled_capabilities' THEN\nv_caps_defined := true;\nv_caps := v_base.governance_capabilities -> 'enabled_capabilities';\nEND IF;\n\nFOR v_exp IN\nSELECT l.authorized_users, l.max_workspaces, l.max_departments,\nl.ai_session_limit, l.governance_capabilities\nFROM public.enterprise_licences l\nWHERE l.organization_id = p_organization_id\nAND l.licence_type = 'expansion'\nAND l.status = 'active'\nAND (l.access_start IS NULL OR l.access_start <= CURRENT_DATE)\nAND (l.access_end IS NULL OR l.access_end >= CURRENT_DATE)\nLOOP\n-- Expansions supplement the base: add each non-null limit.\nIF v_exp.authorized_users IS NOT NULL THEN\nv_authorized_users := COALESCE(v_authorized_users, 0) + v_exp.authorized_users;\nEND IF;\nIF v_exp.max_workspaces IS NOT NULL THEN\nv_max_workspaces := COALESCE(v_max_workspaces, 0) + v_exp.max_workspaces;\nEND IF;\nIF v_exp.max_departments IS NOT NULL THEN\nv_max_departments := COALESCE(v_max_departments, 0) + v_exp.max_departments;\nEND IF;\nIF v_exp.ai_session_limit IS NOT NULL THEN\nv_ai_session_limit := COALESCE(v_ai_session_limit, 0) + v_exp.ai_session_limit;\nEND IF;\n-- Capabilities union: expansions add, never remove.\nIF v_exp.governance_capabilities ? 'enabled_capabilities' THEN\nv_caps_defined := true;\nv_caps_new := (\nSELECT COALESCE(jsonb_agg(DISTINCT x), '[]'::jsonb)\nFROM (\nSELECT jsonb_array_elements(COALESCE(v_caps, '[]'::jsonb)) AS x\nUNION\nSELECT jsonb_array_elements(v_exp.governance_capabilities -> 'enabled_capabilities') AS x\n) u\n);\nv_caps := v_caps_new;\nEND IF;\nEND LOOP;\nEND IF;\n\nSELECT count(*) INTO v_members FROM public.organization_members m WHERE m.organization_id = p_organization_id;\nSELECT count(*) INTO v_reserved FROM public.organization_invites oi\nWHERE oi.organization_id = p_organization_id AND oi.accepted_at IS NULL AND oi.expires_at > now();\nSELECT count(*) INTO v_workspaces FROM public.workspaces w WHERE w.organization_id = p_organization_id;\nSELECT u.ai_sessions_used INTO v_ai_used\nFROM public.enterprise_entitlement_usage u\nWHERE u.organization_id = p_organization_id AND u.period_start = v_period_start;\nv_ai_used := COALESCE(v_ai_used, 0);\n\nIF v_authorized_users IS NOT NULL AND (v_members + v_reserved) > v_authorized_users THEN\nv_violations := v_violations || jsonb_build_array(jsonb_build_object(\n'limit', 'authorized_users', 'used', v_members + v_reserved, 'limit_value', v_authorized_users));\nEND IF;\nIF v_max_workspaces IS NOT NULL AND v_workspaces > v_max_workspaces THEN\nv_violations := v_violations || jsonb_build_array(jsonb_build_object(\n'limit', 'max_workspaces', 'used', v_workspaces, 'limit_value', v_max_workspaces));\nEND IF;\nIF v_ai_session_limit IS NOT NULL AND v_ai_used > v_ai_session_limit THEN\nv_violations := v_violations || jsonb_build_array(jsonb_build_object(\n'limit', 'ai_session_limit', 'used', v_ai_used, 'limit_value', v_ai_session_limit));\nEND IF;\n\nRETURN jsonb_build_object(\n'status', v_effective_status,\n'in_grace', v_in_grace,\n'source', CASE WHEN v_effective_status = 'none' THEN 'no_active_licence' ELSE 'enterprise_licence' END,\n'licence_id', v_licence_id,\n'licence_type', v_licence_type,\n'authorized_users', v_authorized_users,\n'max_workspaces', v_max_workspaces,\n'max_departments', v_max_departments,\n'ai_session_limit', v_ai_session_limit,\n'capabilities', CASE WHEN v_caps_defined THEN COALESCE(v_caps, '[]'::jsonb) ELSE NULL END,\n'access_start', v_access_start,\n'access_end', v_access_end,\n'grace_period_days', COALESCE(v_base.c_grace_days, 0),\n'usage', jsonb_build_object(\n'period_start', v_period_start,\n'current_users', v_members,\n'reserved_seats', v_reserved,\n'current_workspaces', v_workspaces,\n'ai_sessions_used', v_ai_used\n),\n'violations', v_violations\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "accept_organization_invite",
+    "args": "p_token uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 5689,
+    "sha256": "d8d675a009a3bbb2d608be7741229f9e7044fb31372e6dbd74486957f8874266",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.accept_organization_invite(p_token uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_user_email text;\nv_invite record;\nv_ent jsonb;\nv_seat_max integer;\nv_seat_used integer;\nv_owner uuid;\nv_effective_role text;\nv_handover boolean := false;\nBEGIN\nIF v_uid IS NULL THEN\nRETURN jsonb_build_object('error', 'Not signed in');\nEND IF;\n\nSELECT email INTO v_user_email FROM auth.users WHERE id = v_uid AND email_confirmed_at IS NOT NULL;\nIF v_user_email IS NULL THEN RETURN jsonb_build_object('error', 'Verified email required'); END IF;\n\n-- Serialize with invitation provisioning and all other acceptances for this organization.\nPERFORM pg_advisory_xact_lock(hashtext('ent_seat_' || (SELECT organization_id::text FROM public.organization_invites WHERE token=p_token)));\nSELECT * INTO v_invite\nFROM public.organization_invites\nWHERE token = p_token\nAND expires_at > now()\nAND accepted_at IS NULL\nAND delivery_status IS DISTINCT FROM 'cancelled'\nFOR UPDATE;\n\nIF v_invite IS NULL THEN\nRETURN jsonb_build_object('error', 'Invalid or expired invite');\nEND IF;\n\nIF lower(v_user_email) IS DISTINCT FROM lower(v_invite.invited_email) THEN\nRETURN jsonb_build_object('error', 'This invite was sent to a different email address');\nEND IF;\n\n-- Lock the resource and distinguish empty platform-provisioned organizations\n-- from established customer organizations. Never hand over an established owner.\nSELECT owner_id INTO v_owner FROM public.organizations WHERE id=v_invite.organization_id FOR UPDATE;\nIF NOT FOUND THEN RETURN jsonb_build_object('error','Organization unavailable'); END IF;\n\nIF EXISTS (\nSELECT 1 FROM public.organization_members\nWHERE organization_id = v_invite.organization_id AND user_id = v_uid\n) THEN\nUPDATE public.organization_invites SET accepted_at = now() WHERE id = v_invite.id;\nINSERT INTO public.organization_invite_audit (organization_id, invitation_id, action, actor_user_id, details)\nVALUES (v_invite.organization_id, v_invite.id, 'accepted', v_uid, jsonb_build_object('already_member', true));\nRETURN jsonb_build_object('already_member', true, 'organization_id', v_invite.organization_id);\nEND IF;\n\nv_effective_role := v_invite.role;\nIF NOT EXISTS (SELECT 1 FROM public.organization_members WHERE organization_id=v_invite.organization_id) THEN\n  -- The only eligible bootstrap recipient is the sole current admin invite\n  -- authorized by a platform admin, for an empty organization whose recorded\n  -- owner is also a platform admin. Ambiguous invitations require intervention.\n  IF v_invite.role <> 'admin'\n    OR NOT EXISTS (SELECT 1 FROM public.admins WHERE id=v_owner)\n    OR NOT EXISTS (SELECT 1 FROM public.admins WHERE id=v_invite.invited_by)\n    OR EXISTS (SELECT 1 FROM public.organization_invites WHERE organization_id=v_invite.organization_id AND accepted_at IS NOT NULL)\n    OR EXISTS (SELECT 1 FROM public.workspaces WHERE organization_id=v_invite.organization_id)\n    OR EXISTS (SELECT 1 FROM public.decision_approvals WHERE organization_id=v_invite.organization_id)\n    OR (SELECT count(*) FROM public.organization_invites i WHERE i.organization_id=v_invite.organization_id AND i.role='admin' AND i.accepted_at IS NULL AND i.expires_at>now() AND i.delivery_status IS DISTINCT FROM 'cancelled') <> 1\n  THEN\n    RETURN jsonb_build_object('error','Organization onboarding requires one designated administrator invitation');\n  END IF;\n  v_handover := true;\n  v_effective_role := 'owner';\nELSE\n  IF NOT EXISTS (SELECT 1 FROM public.organization_members WHERE organization_id=v_invite.organization_id AND user_id=v_owner AND role='owner')\n    OR EXISTS (SELECT 1 FROM public.organization_members WHERE organization_id=v_invite.organization_id AND role='owner' AND user_id<>v_owner)\n    OR v_invite.role NOT IN ('admin','member')\n  THEN\n    RETURN jsonb_build_object('error','Organization ownership requires administrator review');\n  END IF;\nEND IF;\n\n-- Entitlement re-check at acceptance: concurrent acceptances cannot bypass seats.\nv_ent := public._enterprise_entitlement_core(v_invite.organization_id);\nv_seat_max := (v_ent ->> 'authorized_users')::integer;\nIF v_seat_max IS NOT NULL THEN\nPERFORM pg_advisory_xact_lock(hashtext('ent_seat_' || v_invite.organization_id::text));\nSELECT count(*) INTO v_seat_used\nFROM (\nSELECT 1 FROM public.organization_members m WHERE m.organization_id = v_invite.organization_id\nUNION ALL\nSELECT 1 FROM public.organization_invites oi\nWHERE oi.organization_id = v_invite.organization_id AND oi.accepted_at IS NULL AND oi.expires_at > now() AND oi.delivery_status IS DISTINCT FROM 'cancelled'\n) seats;\n-- The pending invitation already reserves the seat being converted.\nIF v_seat_used > v_seat_max THEN\nRETURN jsonb_build_object('error', 'Organization seat limit reached');\nEND IF;\nEND IF;\n\nIF v_handover THEN\n  UPDATE public.organizations SET owner_id=v_uid, updated_at=now() WHERE id=v_invite.organization_id AND owner_id=v_owner;\n  IF NOT FOUND THEN RAISE EXCEPTION 'Organization ownership changed'; END IF;\nEND IF;\n\nINSERT INTO public.organization_members (organization_id, user_id, role)\nVALUES (v_invite.organization_id, v_uid, v_effective_role);\n\nUPDATE public.organization_invites SET accepted_at = now() WHERE id = v_invite.id;\n\nINSERT INTO public.organization_invite_audit (organization_id, invitation_id, action, actor_user_id, details)\nVALUES (v_invite.organization_id, v_invite.id, 'accepted', v_uid, jsonb_build_object('effective_role',v_effective_role,'initial_owner_handover',v_handover));\n\nRETURN jsonb_build_object('organization_id', v_invite.organization_id,'role',v_effective_role);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "accept_ownership_transfer",
+    "args": "p_request uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2230,
+    "sha256": "98f752a9dba7fb7605f6a1b9dd79e9d530e55bdcdedcec80fde8fd2aa6a642f3",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.accept_ownership_transfer(p_request uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE t public.ownership_transfer_requests%ROWTYPE; o uuid; org uuid; a uuid:=auth.uid();\nBEGIN\n SELECT * INTO t FROM public.ownership_transfer_requests WHERE id=p_request FOR UPDATE;\n IF NOT FOUND OR a IS NULL OR a IS DISTINCT FROM t.successor OR t.accepted_at IS NOT NULL OR t.cancelled_at IS NOT NULL OR t.requested_at < now()-interval '7 days' THEN RAISE EXCEPTION 'Invalid transfer acceptance' USING ERRCODE='42501'; END IF;\n PERFORM 1 FROM public.profiles WHERE id=a AND deletion_requested_at IS NULL FOR UPDATE;\n IF NOT FOUND THEN RAISE EXCEPTION 'Successor unavailable'; END IF;\n IF t.resource_type='organization' THEN\n SELECT owner_id INTO o FROM public.organizations WHERE id=t.resource_id FOR UPDATE;\n IF o IS DISTINCT FROM t.previous_owner THEN RAISE EXCEPTION 'Ownership changed'; END IF;\n UPDATE public.organization_members SET role='owner' WHERE organization_id=t.resource_id AND user_id=a AND role IN ('admin','owner');\n IF NOT FOUND THEN RAISE EXCEPTION 'Successor no longer eligible'; END IF;\n UPDATE public.organization_members SET role='admin' WHERE organization_id=t.resource_id AND user_id=o;\n UPDATE public.organizations SET owner_id=a WHERE id=t.resource_id;\n ELSE\n SELECT owner_id,organization_id INTO o,org FROM public.workspaces WHERE id=t.resource_id FOR UPDATE;\n IF o IS DISTINCT FROM t.previous_owner THEN RAISE EXCEPTION 'Ownership changed'; END IF;\n IF org IS NOT NULL THEN\n PERFORM 1 FROM public.organization_members WHERE organization_id=org AND user_id=a FOR UPDATE;\n IF NOT FOUND THEN RAISE EXCEPTION 'Organization membership required'; END IF;\n END IF;\n UPDATE public.workspace_members SET role='owner' WHERE workspace_id=t.resource_id AND user_id=a AND role IN ('admin','owner');\n IF NOT FOUND THEN RAISE EXCEPTION 'Successor no longer eligible'; END IF;\n UPDATE public.workspace_members SET role='admin' WHERE workspace_id=t.resource_id AND user_id=o;\n UPDATE public.workspaces SET owner_id=a WHERE id=t.resource_id;\n END IF;\n UPDATE public.ownership_transfer_requests SET accepted_at=now() WHERE id=p_request;\nEND $function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "accept_platform_invitation",
+    "args": "p_token_hash text, p_company_name text",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 3155,
+    "sha256": "2e40924fae8ea82d445b7c8cfcf53cf3526160c0eb522d078610cb6e6f9d644c",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.accept_platform_invitation(p_token_hash text, p_company_name text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n v_uid uuid := auth.uid();\n v_email text;\n v_inv public.platform_invitations%ROWTYPE;\n v_org uuid;\n v_account uuid;\n v_licence uuid;\nBEGIN\n IF v_uid IS NULL OR p_token_hash IS NULL OR p_token_hash !~ '^[0-9a-f]{64}$' THEN RAISE EXCEPTION 'Invalid invitation'; END IF;\n SELECT lower(btrim(email)) INTO v_email FROM auth.users WHERE id=v_uid AND email_confirmed_at IS NOT NULL;\n IF v_email IS NULL THEN RAISE EXCEPTION 'Verified email required'; END IF;\n SELECT * INTO v_inv FROM public.platform_invitations WHERE token_hash=p_token_hash FOR UPDATE;\n IF NOT FOUND OR v_inv.invited_email IS DISTINCT FROM v_email THEN RAISE EXCEPTION 'Invalid invitation'; END IF;\n IF v_inv.accepted_at IS NOT NULL THEN\n  IF v_inv.accepted_by=v_uid THEN RETURN jsonb_build_object('organization_id',v_inv.organization_id,'replayed',true); END IF;\n  RAISE EXCEPTION 'Invalid invitation';\n END IF;\n IF v_inv.revoked_at IS NOT NULL OR v_inv.expires_at<=now() OR v_inv.delivery_status<>'submitted' THEN RAISE EXCEPTION 'Invalid invitation'; END IF;\n IF p_company_name IS NULL OR length(btrim(p_company_name)) NOT BETWEEN 1 AND 120 THEN RAISE EXCEPTION 'Invalid company name'; END IF;\n -- Provision all records atomically; activation remains separately controlled.\n IF NOT EXISTS (SELECT 1 FROM public.admins WHERE id=v_inv.invited_by) THEN RAISE EXCEPTION 'Invitation authorization withdrawn'; END IF;\n SELECT id INTO STRICT v_org FROM public.create_organization(btrim(p_company_name));\n INSERT INTO public.enterprise_accounts(legal_company_name,primary_contact_email,organization_id,account_owner,status)\n VALUES(btrim(p_company_name),v_email,v_org,v_inv.invited_by,'active') RETURNING id INTO v_account;\n -- Activate only the explicitly authorized finite allocation. Explicit capability mapping prevents default allow.\n INSERT INTO public.enterprise_licences(account_id,organization_id,licence_type,status,authorized_users,max_workspaces,max_departments,ai_session_limit,governance_capabilities,notes,access_start,access_end,activated_at)\n VALUES(v_account,v_org,'demonstration','active',v_inv.authorized_users,v_inv.max_workspaces,v_inv.max_departments,v_inv.ai_session_limit,jsonb_build_object('enabled_capabilities',CASE WHEN v_inv.enable_war_room THEN jsonb_build_array('war_room','war_room_synthesis') ELSE '[]'::jsonb END),'Platform invitation: '||v_inv.access_type,current_date,current_date+v_inv.licence_days-1,now()) RETURNING id INTO v_licence;\n INSERT INTO public.enterprise_commercial_audit(entity_type,entity_id,account_id,admin_id,action,details)\n VALUES('licence',v_licence,v_account,v_inv.invited_by,'platform_invitation_provisioned',jsonb_build_object('invitation_id',v_inv.id,'access_type',v_inv.access_type));\n UPDATE public.platform_invitations SET accepted_at=now(),accepted_by=v_uid,organization_id=v_org WHERE id=v_inv.id;\n RETURN jsonb_build_object('organization_id',v_org,'licence_id',v_licence,'licence_status','active','replayed',false);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "add_war_room_discussed_item",
+    "args": "p_workspace_id uuid, p_item_key text",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 489,
+    "sha256": "a0e87b891463d4a23dd5cccd6c115acbc8d97f31b05da2914328d975851439af",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.add_war_room_discussed_item(p_workspace_id uuid, p_item_key text)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nUPDATE workspace_synthesis\nSET discussed_items = CASE\nWHEN p_item_key = ANY(COALESCE(discussed_items, '{}'::text[]))\nTHEN COALESCE(discussed_items, '{}'::text[])\nELSE array_append(COALESCE(discussed_items, '{}'::text[]), p_item_key)\nEND\nWHERE workspace_id = p_workspace_id;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "admin_delete_assumption",
+    "args": "assumption_id_param uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 323,
+    "sha256": "aace612f08b0a2653fdcc39c0d77f2009d2a0fe3375515b51187ac4f9a09aa68",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.admin_delete_assumption(assumption_id_param uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT is_admin() THEN\nRAISE EXCEPTION 'Access denied';\nEND IF;\nDELETE FROM pod_assumptions WHERE id = assumption_id_param;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "admin_delete_challenge",
+    "args": "challenge_id_param uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 326,
+    "sha256": "95765cb2f6eaefd878fd4830946815dfdeb33b516fd115c63131cddc30345f05",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.admin_delete_challenge(challenge_id_param uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT is_admin() THEN\nRAISE EXCEPTION 'Access denied';\nEND IF;\nDELETE FROM assumption_challenges WHERE id = challenge_id_param;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "admin_delete_challenge_response",
+    "args": "response_id_param uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 331,
+    "sha256": "cc68faf8d86a480a4f45ecce10b3e3da0911692a3c65b6bb04659ef7a7c65d47",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.admin_delete_challenge_response(response_id_param uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT is_admin() THEN\nRAISE EXCEPTION 'Access denied';\nEND IF;\nDELETE FROM challenge_responses WHERE id = response_id_param;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "admin_delete_forecast",
+    "args": "forecast_id_param uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 322,
+    "sha256": "4f09ac471ebf25879a31f57ebce1685e94b5bffd9d1a4c42907c7f4a844b6734",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.admin_delete_forecast(forecast_id_param uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT is_admin() THEN\nRAISE EXCEPTION 'Access denied';\nEND IF;\nDELETE FROM assumption_forecasts WHERE id = forecast_id_param;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "admin_delete_risk",
+    "args": "risk_id_param uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 306,
+    "sha256": "cb6e8e176a9a5e60ada4866647f8911b9a0a0b25b2c22e580b1555550224c01f",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.admin_delete_risk(risk_id_param uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT is_admin() THEN\nRAISE EXCEPTION 'Access denied';\nEND IF;\nDELETE FROM assumption_risks WHERE id = risk_id_param;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "admin_delete_scenario",
+    "args": "scenario_id_param uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 322,
+    "sha256": "2efc07b894534e19ed2c223a1a44675cc52a352f181f20bb9b8f23caea45a6d0",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.admin_delete_scenario(scenario_id_param uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\nIF NOT is_admin() THEN\nRAISE EXCEPTION 'Access denied';\nEND IF;\nDELETE FROM assumption_scenarios WHERE id = scenario_id_param;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "agent_content_hash",
+    "args": "txt text",
+    "result": "text",
+    "language": "sql",
+    "kind": "f",
+    "volatility": "i",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 212,
+    "sha256": "a50139adfa0f54c772832ee8e98fb6c61daa24434685cf2f15ad18ac75e18e6a",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.agent_content_hash(txt text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nSELECT md5(trim(normalize_agent_text(txt)));\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "approve_verification",
+    "args": "target_user_id uuid",
+    "result": "jsonb",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 757,
+    "sha256": "21ce8cffb76e6c7eb2cf8ac4f82cb495ffea112df435c3e0dee0483cabc36681",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.approve_verification(target_user_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE\nv_admin_id uuid;\nBEGIN\nv_admin_id := auth.uid();\n\nIF v_admin_id IS NULL OR NOT EXISTS (\nSELECT 1 FROM admins WHERE id = v_admin_id\n) THEN\nRAISE EXCEPTION 'Unauthorized: Admin privileges required';\nEND IF;\n\nUPDATE profiles\nSET\nverified = true,\nverification_requested_at = NULL\nWHERE id = target_user_id\nAND verification_requested_at IS NOT NULL;\n\nIF NOT FOUND THEN\nRETURN jsonb_build_object(\n'success', false,\n'error', 'No pending verification request found'\n);\nEND IF;\n\nRETURN jsonb_build_object(\n'success', true,\n'message', 'Verification approved'\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "assert_outcome_planning_access",
+    "args": "p_workspace_id uuid",
+    "result": "uuid",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 2395,
+    "sha256": "bff1e613232ebd38fdb548df503ffe3b9f72de213f95d423a2b0492dd23b8c73",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.assert_outcome_planning_access(p_workspace_id uuid)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n    v_uid uuid := auth.uid();\n    v_ws public.workspaces%ROWTYPE;\n    v_role text;\n    v_status text;\nBEGIN\n    IF v_uid IS NULL THEN\n        RAISE EXCEPTION 'Sign in required'\n        USING ERRCODE = '28000';\n    END IF;\n\n    v_role := public.get_workspace_role(\n        p_workspace_id, v_uid\n    );\n\n    IF v_role IS NULL THEN\n        RAISE EXCEPTION 'Workspace access required'\n        USING ERRCODE = '42501';\n    END IF;\n\n    SELECT *\n    INTO v_ws\n    FROM public.workspaces\n    WHERE id = p_workspace_id\n    FOR UPDATE;\n\n    IF NOT FOUND THEN\n        RAISE EXCEPTION 'Decision not found'\n        USING ERRCODE = 'P0002';\n    END IF;\n\n    IF NOT COALESCE(\n        v_role IN ('owner', 'admin')\n        OR v_uid = v_ws.decision_owner_override_user_id\n        OR EXISTS (\n            SELECT 1\n            FROM public.domain_owners d\n            WHERE d.workspace_id = p_workspace_id\n              AND d.category_key = v_ws.decision_category\n              AND v_uid IN (\n                  d.owner_user_id,\n                  d.backup_owner_user_id\n              )\n        ),\n        false\n    ) THEN\n        RAISE EXCEPTION\n            'Only authorized decision owners can manage outcome commitments'\n        USING ERRCODE = '42501';\n    END IF;\n\n    INSERT INTO public.decision_lifecycles (\n        workspace_id\n    )\n    VALUES (p_workspace_id)\n    ON CONFLICT (workspace_id) DO NOTHING;\n\n    SELECT status\n    INTO v_status\n    FROM public.decision_lifecycles\n    WHERE workspace_id = p_workspace_id\n    FOR UPDATE;\n\n    IF v_status IS DISTINCT FROM 'draft' THEN\n        RAISE EXCEPTION\n            'Outcome commitments are locked. Amend or reopen the decision before editing.'\n        USING ERRCODE = '42501';\n    END IF;\n\n    IF EXISTS (\n        SELECT 1\n        FROM public.decision_approval_requests\n        WHERE workspace_id = p_workspace_id\n          AND outcome = 'pending'\n    )\n    OR EXISTS (\n        SELECT 1\n        FROM public.decision_multi_approvals\n        WHERE workspace_id = p_workspace_id\n          AND outcome = 'pending'\n    ) THEN\n        RAISE EXCEPTION\n            'An approval request is still pending'\n        USING ERRCODE = '42501';\n    END IF;\n\n    RETURN v_uid;\nEND;\n$function$\n",
+    "hold_reason": null
+  }
+]

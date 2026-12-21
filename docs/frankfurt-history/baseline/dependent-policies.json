@@ -1,0 +1,1205 @@
+[
+  {
+    "table_name": "admins",
+    "name": "Admins can delete admins",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "DELETE",
+    "qual": "is_admin()",
+    "with_check": null,
+    "dependent_functions": [
+      "is_admin"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "admins",
+    "name": "Admins can insert admins",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "is_admin()",
+    "dependent_functions": [
+      "is_admin"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "admins",
+    "name": "Admins can update admins",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "UPDATE",
+    "qual": "is_admin()",
+    "with_check": "is_admin()",
+    "dependent_functions": [
+      "is_admin"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "admins",
+    "name": "Admins can view all admins",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_admin()",
+    "with_check": null,
+    "dependent_functions": [
+      "is_admin"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "ai_visibility_observations",
+    "name": "visibility_admin_insert",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(( SELECT is_admin() AS is_admin) AND (created_by = ( SELECT auth.uid() AS uid)))",
+    "dependent_functions": [
+      "is_admin"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "ai_visibility_observations",
+    "name": "visibility_admin_read",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "( SELECT is_admin() AS is_admin)",
+    "with_check": null,
+    "dependent_functions": [
+      "is_admin"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "claim_verification_history",
+    "name": "Workspace members can read verification history",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_approval_requests",
+    "name": "Workspace members can read approval requests",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_approvals",
+    "name": "Org admins or the decision owner can review approvals",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "UPDATE",
+    "qual": "((get_organization_role(organization_id, auth.uid()) = ANY (ARRAY['owner'::text, 'admin'::text])) OR (EXISTS ( SELECT 1\n   FROM (workspaces w\n     JOIN domain_owners d ON (((d.workspace_id = w.id) AND (d.category_key = w.decision_category))))\n  WHERE ((w.id = decision_approvals.workspace_id) AND ((d.owner_user_id = auth.uid()) OR (d.backup_owner_user_id = auth.uid()))))))",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_approvals",
+    "name": "Org members can request decision approval",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "((requested_by = auth.uid()) AND (get_organization_role(organization_id, auth.uid()) IS NOT NULL))",
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_approvals",
+    "name": "Org members can view decision approvals",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "(get_organization_role(organization_id, auth.uid()) IS NOT NULL)",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_challenges",
+    "name": "Workspace members can read decision challenges",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_claim_evidence",
+    "name": "npi_claim_evidence_read",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_claims",
+    "name": "Workspace members can read decision claims",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_events",
+    "name": "Workspace members can insert decision events",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "is_workspace_member(workspace_id, auth.uid())",
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_events",
+    "name": "Workspace members can read decision events",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_evidence_files",
+    "name": "npi_evidence_files_read",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_financial_commitments",
+    "name": "delete_workspace_financial_commitments",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "DELETE",
+    "qual": "is_workspace_admin_or_owner(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_admin_or_owner"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_financial_commitments",
+    "name": "insert_workspace_financial_commitments",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(is_workspace_admin_or_owner(workspace_id, auth.uid()) AND ((created_by IS NULL) OR (created_by = auth.uid())))",
+    "dependent_functions": [
+      "is_workspace_admin_or_owner"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_financial_commitments",
+    "name": "select_workspace_financial_commitments",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_financial_commitments",
+    "name": "update_workspace_financial_commitments",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "UPDATE",
+    "qual": "is_workspace_admin_or_owner(workspace_id, auth.uid())",
+    "with_check": "is_workspace_admin_or_owner(workspace_id, auth.uid())",
+    "dependent_functions": [
+      "is_workspace_admin_or_owner"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_governance_policies",
+    "name": "dgp_delete_org_owner",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "DELETE",
+    "qual": "(get_organization_role(organization_id, auth.uid()) = 'owner'::text)",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_governance_policies",
+    "name": "dgp_insert_org_owner",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(get_organization_role(organization_id, auth.uid()) = 'owner'::text)",
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_governance_policies",
+    "name": "dgp_select_org_member",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "(get_organization_role(organization_id, auth.uid()) IS NOT NULL)",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_governance_policies",
+    "name": "dgp_update_org_owner",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "UPDATE",
+    "qual": "(get_organization_role(organization_id, auth.uid()) = 'owner'::text)",
+    "with_check": "(get_organization_role(organization_id, auth.uid()) = 'owner'::text)",
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_governance_policy_audit",
+    "name": "dgpa_select_org_member",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "(get_organization_role(organization_id, auth.uid()) IS NOT NULL)",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_governance_policy_versions",
+    "name": "dgpv_select_org_member",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "(get_organization_role(( SELECT p.organization_id\n   FROM decision_governance_policies p\n  WHERE (p.id = decision_governance_policy_versions.policy_id)), auth.uid()) IS NOT NULL)",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_lifecycles",
+    "name": "Workspace members can read decision lifecycle",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_multi_approvals",
+    "name": "multi_approval_member_read",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_outcome_evidence",
+    "name": "outcome_member_read",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, ( SELECT auth.uid() AS uid))",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_outcome_evidence_files",
+    "name": "outcome_evidence_files_member_read",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_outcome_measurements",
+    "name": "outcome_member_read",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, ( SELECT auth.uid() AS uid))",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_outcome_metrics",
+    "name": "outcome_member_read",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, ( SELECT auth.uid() AS uid))",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_outcome_plans",
+    "name": "outcome_member_read",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, ( SELECT auth.uid() AS uid))",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_outcome_reviews",
+    "name": "outcome_member_read",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, ( SELECT auth.uid() AS uid))",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_owner_signoffs",
+    "name": "owner_signoff_member_read",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_policy_cycle_bindings",
+    "name": "dpcb_select_org_member",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "(get_organization_role(( SELECT w.organization_id\n   FROM workspaces w\n  WHERE (w.id = decision_policy_cycle_bindings.workspace_id)), auth.uid()) IS NOT NULL)",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_policy_evaluations",
+    "name": "dpe_select_org_member",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "(get_organization_role(( SELECT w.organization_id\n   FROM workspaces w\n  WHERE (w.id = decision_policy_evaluations.workspace_id)), auth.uid()) IS NOT NULL)",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_snapshots",
+    "name": "Workspace members can read decision snapshots",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "decision_versions",
+    "name": "Workspace members can read decision versions",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "evidence_reviewers",
+    "name": "Admins can delete evidence reviewers",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "DELETE",
+    "qual": "is_workspace_admin_or_owner(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_admin_or_owner"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "evidence_reviewers",
+    "name": "Admins can manage evidence reviewers",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "is_workspace_admin_or_owner(workspace_id, auth.uid())",
+    "dependent_functions": [
+      "is_workspace_admin_or_owner"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "evidence_reviewers",
+    "name": "Workspace members can read evidence reviewers",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "evidence_versions",
+    "name": "Workspace members can read evidence versions",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "file_access_audit",
+    "name": "file_access_audit_select_members",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "((actor_id = auth.uid()) OR ((workspace_id IS NOT NULL) AND is_workspace_member(workspace_id, auth.uid())))",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "organization_invite_audit",
+    "name": "Org admins can view invitation audit",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "(get_organization_role(organization_id, auth.uid()) = ANY (ARRAY['owner'::text, 'admin'::text]))",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "organization_invites",
+    "name": "Org admins can delete invites",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "DELETE",
+    "qual": "(get_organization_role(organization_id, auth.uid()) = ANY (ARRAY['owner'::text, 'admin'::text]))",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "organization_invites",
+    "name": "Org admins can view invites",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "(get_organization_role(organization_id, auth.uid()) = ANY (ARRAY['owner'::text, 'admin'::text]))",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "organization_members",
+    "name": "Org members can view membership list",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "(get_organization_role(organization_id, auth.uid()) IS NOT NULL)",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "organization_members",
+    "name": "Org owners/admins can add members",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(((get_organization_role(organization_id, auth.uid()) = 'owner'::text) AND (role = ANY (ARRAY['owner'::text, 'admin'::text, 'member'::text]))) OR ((get_organization_role(organization_id, auth.uid()) = 'admin'::text) AND (role = 'member'::text)))",
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "organization_members",
+    "name": "Org owners/admins can remove members",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "DELETE",
+    "qual": "(((get_organization_role(organization_id, auth.uid()) = 'owner'::text) AND (role <> 'owner'::text)) OR ((get_organization_role(organization_id, auth.uid()) = 'admin'::text) AND (role = 'member'::text)))",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "organizations",
+    "name": "Org owners can update their organization",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "UPDATE",
+    "qual": "(get_organization_role(id, auth.uid()) = 'owner'::text)",
+    "with_check": "(get_organization_role(id, auth.uid()) = 'owner'::text)",
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "profiles",
+    "name": "Users can update profiles",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "UPDATE",
+    "qual": "((auth.uid() = id) OR is_current_user_admin())",
+    "with_check": "((auth.uid() = id) OR is_current_user_admin())",
+    "dependent_functions": [
+      "is_current_user_admin"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "room_members",
+    "name": "Members can leave, owners can remove members",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "DELETE",
+    "qual": "((auth.uid() = user_id) OR is_room_owner(room_id))",
+    "with_check": null,
+    "dependent_functions": [
+      "is_room_owner"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "room_members",
+    "name": "Members can view room membership",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_room_member(room_id)",
+    "with_check": null,
+    "dependent_functions": [
+      "is_room_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "room_members",
+    "name": "Owners can update member roles",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "UPDATE",
+    "qual": "is_room_owner(room_id)",
+    "with_check": "is_room_owner(room_id)",
+    "dependent_functions": [
+      "is_room_owner"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "room_members",
+    "name": "Users can join public rooms or be added by owners",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "((auth.uid() = user_id) OR is_room_owner(room_id))",
+    "dependent_functions": [
+      "is_room_owner"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "rooms",
+    "name": "Members can view rooms they belong to",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "((is_public = true) OR is_room_member(id))",
+    "with_check": null,
+    "dependent_functions": [
+      "is_room_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_chat_messages",
+    "name": "Workspace members can read team chat",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_chat_messages",
+    "name": "Workspace members can send team chat",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(is_workspace_member(workspace_id, auth.uid()) AND (user_id = auth.uid()))",
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_divergence_events",
+    "name": "Workspace members can read divergence",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_entities",
+    "name": "Workspace admins can remove entities",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "DELETE",
+    "qual": "(get_workspace_role(workspace_id, auth.uid()) = ANY (ARRAY['owner'::text, 'admin'::text]))",
+    "with_check": null,
+    "dependent_functions": [
+      "get_workspace_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_entities",
+    "name": "Workspace members can add entities",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "is_workspace_member(workspace_id, auth.uid())",
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_entities",
+    "name": "Workspace members can view workspace entities",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_invites",
+    "name": "Workspace admins can create invites",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "((invited_by = auth.uid()) AND (get_workspace_role(workspace_id, auth.uid()) = ANY (ARRAY['owner'::text, 'admin'::text])))",
+    "dependent_functions": [
+      "get_workspace_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_invites",
+    "name": "Workspace admins can delete invites",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "DELETE",
+    "qual": "(get_workspace_role(workspace_id, auth.uid()) = ANY (ARRAY['owner'::text, 'admin'::text]))",
+    "with_check": null,
+    "dependent_functions": [
+      "get_workspace_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_members",
+    "name": "Admins can remove non-owner members",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "DELETE",
+    "qual": "((user_id <> auth.uid()) AND (role <> 'owner'::text) AND (get_workspace_role(workspace_id, auth.uid()) = ANY (ARRAY['owner'::text, 'admin'::text])))",
+    "with_check": null,
+    "dependent_functions": [
+      "get_workspace_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_members",
+    "name": "Members can view other members of their workspace",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_members",
+    "name": "Owner and admins can insert members",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "((get_workspace_role(workspace_id, auth.uid()) = 'owner'::text) OR ((get_workspace_role(workspace_id, auth.uid()) = 'admin'::text) AND (role <> 'owner'::text)) OR ((EXISTS ( SELECT 1\n   FROM workspaces w\n  WHERE ((w.id = workspace_members.workspace_id) AND (w.owner_id = auth.uid())))) AND (user_id = auth.uid()) AND (role = 'owner'::text)))",
+    "dependent_functions": [
+      "get_workspace_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_members",
+    "name": "Owner and admins can update member roles",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "UPDATE",
+    "qual": "((get_workspace_role(workspace_id, auth.uid()) = 'owner'::text) OR ((get_workspace_role(workspace_id, auth.uid()) = 'admin'::text) AND (role <> 'owner'::text)))",
+    "with_check": "((get_workspace_role(workspace_id, auth.uid()) = 'owner'::text) OR ((get_workspace_role(workspace_id, auth.uid()) = 'admin'::text) AND (role <> 'owner'::text)))",
+    "dependent_functions": [
+      "get_workspace_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_members",
+    "name": "Public can read members for public workspaces",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "anon",
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_public(workspace_id)",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_public"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_messages",
+    "name": "Public can read messages for public workspaces",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "anon",
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_public(workspace_id)",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_public"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_messages",
+    "name": "Workspace members can insert messages",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "(is_workspace_member(workspace_id, auth.uid()) AND (user_id = auth.uid()))",
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_messages",
+    "name": "Workspace members can read messages",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_synthesis",
+    "name": "Public can read synthesis for public workspaces",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "anon",
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_public(workspace_id)",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_public"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_synthesis",
+    "name": "Workspace members can insert synthesis",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "INSERT",
+    "qual": null,
+    "with_check": "is_workspace_member(workspace_id, auth.uid())",
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_synthesis",
+    "name": "Workspace members can read synthesis",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspace_synthesis",
+    "name": "Workspace members can update synthesis",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "UPDATE",
+    "qual": "is_workspace_member(workspace_id, auth.uid())",
+    "with_check": "is_workspace_member(workspace_id, auth.uid())",
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspaces",
+    "name": "Org admins can view workspaces in their organization",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "((organization_id IS NOT NULL) AND (get_organization_role(organization_id, auth.uid()) = ANY (ARRAY['owner'::text, 'admin'::text])))",
+    "with_check": null,
+    "dependent_functions": [
+      "get_organization_role"
+    ],
+    "held": false
+  },
+  {
+    "table_name": "workspaces",
+    "name": "Workspace members can view workspace",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "authenticated"
+    ],
+    "cmd": "SELECT",
+    "qual": "is_workspace_member(id, auth.uid())",
+    "with_check": null,
+    "dependent_functions": [
+      "is_workspace_member"
+    ],
+    "held": false
+  }
+]

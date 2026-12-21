@@ -1,0 +1,1 @@
+[{"kind":"constraint_trigger","table":"organization_members","name":"enforce_organization_membership_owner","reason":"Requires trigger function and security review"},{"kind":"constraint_trigger","table":"workspace_members","name":"enforce_workspace_membership_owner","reason":"Requires trigger function and security review"}]

@@ -1,0 +1,446 @@
+[
+  {
+    "name": "revise_evidence_claim",
+    "args": "p_claim_id uuid, p_reason text, p_new_statement text, p_new_classification text, p_source_reference text",
+    "result": "integer",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 4477,
+    "sha256": "c83e6962b354320bdff8bb5f3b962430972089b4bdd0b7206a98a7d747624611",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.revise_evidence_claim(p_claim_id uuid, p_reason text, p_new_statement text DEFAULT NULL::text, p_new_classification text DEFAULT NULL::text, p_source_reference text DEFAULT NULL::text)\n RETURNS integer\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\n  v_workspace_id uuid;\n  v_uid uuid := auth.uid();\n  v_prev_statement text;\n  v_prev_classification text;\n  v_prev_verification_status text;\n  v_material_change boolean;\n  v_next_version integer;\n  v_claim_code text;\nBEGIN\n  IF v_uid IS NULL THEN\n    RAISE EXCEPTION 'Not signed in';\n  END IF;\n\n  IF p_reason IS NULL OR btrim(p_reason) = '' THEN\n    RAISE EXCEPTION 'Reason for modification is required';\n  END IF;\n\n  \n\n        SELECT workspace_id\n        INTO v_workspace_id\n        FROM public.decision_claims\n        WHERE id = p_claim_id;\n\n        IF v_workspace_id IS NULL THEN\n            RAISE EXCEPTION 'Claim not found';\n        END IF;\n\n        IF public.can_verify_evidence(\n            v_workspace_id, v_uid\n        ) IS NOT TRUE THEN\n\n            RAISE EXCEPTION\n                'Not authorized to modify evidence'\n                USING ERRCODE = '42501';\n\n        END IF;\n\n        PERFORM 1\n        FROM public.workspaces\n        WHERE id = v_workspace_id\n        FOR UPDATE;\n\n        IF NOT FOUND THEN\n            RAISE EXCEPTION 'Workspace not found';\n        END IF;\n\n        SELECT workspace_id,\n\n statement, evidence_classification, verification_status, claim_code\n    INTO v_workspace_id, v_prev_statement, v_prev_classification, v_prev_verification_status, v_claim_code\n  FROM decision_claims\n  WHERE id = p_claim_id\n  FOR UPDATE;\n\n  IF v_workspace_id IS NULL THEN\n    RAISE EXCEPTION 'Claim not found';\n  END IF;\n\n  IF public.can_verify_evidence(v_workspace_id, v_uid) IS NOT TRUE THEN\n    RAISE EXCEPTION 'You are not authorized to revise evidence in this workspace';\n  END IF;\n\n  IF p_new_classification IS NOT NULL AND p_new_classification NOT IN (\n    'verified_fact', 'reported_fact', 'assumption', 'ai_inference', 'unverified_claim'\n  ) THEN\n    RAISE EXCEPTION 'Invalid evidence classification';\n  END IF;\n\n  IF p_new_classification = 'verified_fact' THEN\n    RAISE EXCEPTION 'Use the verification workflow to mark a claim as a verified fact';\n  END IF;\n\n  v_material_change :=\n    (p_new_statement IS NOT NULL AND p_new_statement IS DISTINCT FROM v_prev_statement)\n    OR (p_new_classification IS NOT NULL AND p_new_classification IS DISTINCT FROM v_prev_classification)\n    OR (p_source_reference IS NOT NULL AND p_source_reference IS DISTINCT FROM (\n      SELECT source_reference FROM public.decision_claims WHERE id = p_claim_id\n    ));\n\n  SELECT COALESCE(MAX(version_number), 0) + 1 INTO v_next_version\n  FROM evidence_versions\n  WHERE claim_id = p_claim_id;\n\n  INSERT INTO evidence_versions (\n    claim_id, workspace_id, version_number,\n    previous_statement, updated_statement,\n    previous_classification, updated_classification,\n    previous_verification_status, updated_verification_status,\n    source_reference, reason_for_modification, modified_by\n  ) VALUES (\n    p_claim_id, v_workspace_id, v_next_version,\n    v_prev_statement, COALESCE(p_new_statement, v_prev_statement),\n    v_prev_classification, COALESCE(p_new_classification, v_prev_classification),\n    v_prev_verification_status,\n    CASE WHEN v_material_change THEN 'pending' ELSE v_prev_verification_status END,\n    p_source_reference, p_reason, v_uid\n  );\n\n  UPDATE decision_claims SET\n    statement = COALESCE(p_new_statement, statement),\n    evidence_classification = COALESCE(p_new_classification, evidence_classification),\n    source_reference = COALESCE(p_source_reference, source_reference),\n    last_reviewed_at = now(),\n    verification_status = CASE WHEN v_material_change THEN 'pending' ELSE verification_status END\n  WHERE id = p_claim_id;\n\n  INSERT INTO decision_events (workspace_id, event_type, actor_type, actor_id, payload)\n  VALUES (\n    v_workspace_id, 'evidence_revised', 'user', v_uid::text,\n    jsonb_build_object(\n      'claim_code', v_claim_code,\n      'version_number', v_next_version,\n      'reason', p_reason,\n      'previous_statement', v_prev_statement,\n      'updated_statement', COALESCE(p_new_statement, v_prev_statement),\n      'previous_classification', v_prev_classification,\n      'updated_classification', COALESCE(p_new_classification, v_prev_classification)\n    )\n  );\n\n  RETURN v_next_version;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "revoke_customer_invitation",
+    "args": "p_invitation_id uuid",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 497,
+    "sha256": "9e535c38dbc159833571fd581014e87b7ce5be4a6225aef71239d85692f69cb5",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.revoke_customer_invitation(p_invitation_id uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF auth.uid() IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Forbidden'; END IF;\n UPDATE public.organization_invites SET expires_at = least(expires_at, now()), delivery_status = 'cancelled'\n WHERE id = p_invitation_id AND accepted_at IS NULL AND delivery_status <> 'cancelled';\n RETURN FOUND;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "rotate_platform_invitation",
+    "args": "p_id uuid, p_token_hash text, p_admin_id uuid",
+    "result": "text",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 969,
+    "sha256": "a25c3a5fa8975128caf29f32da9d2893cc3875626d413e63f106902624b6af64",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.rotate_platform_invitation(p_id uuid, p_token_hash text, p_admin_id uuid)\n RETURNS text\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE v_email text; v_inv public.platform_invitations%ROWTYPE;\nBEGIN\n IF NOT EXISTS(SELECT 1 FROM public.admins WHERE id=p_admin_id) THEN RAISE EXCEPTION 'Forbidden'; END IF;\n SELECT invited_email INTO v_email FROM public.platform_invitations WHERE id=p_id;\n IF NOT FOUND THEN RAISE EXCEPTION 'Invalid invitation'; END IF;\n PERFORM pg_advisory_xact_lock(hashtext('platform-recipient:'||v_email));\n SELECT * INTO v_inv FROM public.platform_invitations WHERE id=p_id FOR UPDATE;\n IF NOT FOUND OR v_inv.accepted_at IS NOT NULL OR v_inv.revoked_at IS NOT NULL OR v_inv.expires_at<=now() THEN RAISE EXCEPTION 'Invalid invitation'; END IF;\n UPDATE public.platform_invitations SET token_hash=p_token_hash,delivery_status='pending' WHERE id=p_id;\n RETURN v_email;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "save_decision_outcome_metric",
+    "args": "p_workspace_id uuid, p_metric jsonb, p_metric_id uuid",
+    "result": "decision_outcome_metrics",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 7473,
+    "sha256": "3f50c0a68846b12387d9b53a7294398948730a37cec41f230e4420587c5a80ea",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.save_decision_outcome_metric(p_workspace_id uuid, p_metric jsonb, p_metric_id uuid DEFAULT NULL::uuid)\n RETURNS decision_outcome_metrics\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n    v_uid uuid;\n    v_plan_id uuid;\n    v_metric public.decision_outcome_metrics%ROWTYPE;\n    v_previous jsonb;\n    v_event text;\n    v_name text;\n    v_category text;\n    v_type text;\n    v_unit text;\n    v_baseline numeric;\n    v_target numeric;\n    v_min numeric;\n    v_max numeric;\n    v_criteria text;\nBEGIN\n    v_uid :=\n        public.assert_outcome_planning_access(\n            p_workspace_id\n        );\n\n    IF jsonb_typeof(p_metric)\n       IS DISTINCT FROM 'object' THEN\n        RAISE EXCEPTION 'Invalid metric data'\n        USING ERRCODE = '22023';\n    END IF;\n\n    SELECT id\n    INTO v_plan_id\n    FROM public.decision_outcome_plans\n    WHERE workspace_id = p_workspace_id;\n\n    IF NOT FOUND THEN\n        RAISE EXCEPTION\n            'Create an outcome plan first';\n    END IF;\n\n    v_name :=\n        NULLIF(btrim(p_metric->>'name'), '');\n\n    v_category :=\n        COALESCE(\n            NULLIF(btrim(p_metric->>'category'), ''),\n            'other'\n        );\n\n    v_type := p_metric->>'measurement_type';\n\n    v_unit :=\n        NULLIF(btrim(p_metric->>'unit'), '');\n\n    v_criteria :=\n        NULLIF(\n            btrim(p_metric->>'success_criteria'), ''\n        );\n\n    v_baseline :=\n        NULLIF(p_metric->>'baseline_value', '')::numeric;\n\n    v_target :=\n        NULLIF(p_metric->>'target_value', '')::numeric;\n\n    v_min :=\n        NULLIF(p_metric->>'target_min', '')::numeric;\n\n    v_max :=\n        NULLIF(p_metric->>'target_max', '')::numeric;\n\n    IF v_name IS NULL\n       OR char_length(v_name) > 250 THEN\n        RAISE EXCEPTION\n            'Provide a metric name of 1–250 characters'\n        USING ERRCODE = '22023';\n    END IF;\n\n    IF v_category NOT IN (\n        'financial',\n        'operational',\n        'strategic',\n        'customer',\n        'people',\n        'risk',\n        'compliance',\n        'product',\n        'other'\n    ) THEN\n        RAISE EXCEPTION 'Invalid metric category'\n        USING ERRCODE = '22023';\n    END IF;\n\n    IF v_type IS NULL OR v_type NOT IN (\n        'higher_is_better',\n        'lower_is_better',\n        'target_range',\n        'milestone',\n        'qualitative'\n    ) THEN\n        RAISE EXCEPTION 'Invalid measurement type'\n        USING ERRCODE = '22023';\n    END IF;\n\n    -- Reject non-finite numeric values.\n\n    IF EXISTS (\n        SELECT 1\n        FROM unnest(\n            ARRAY[\n                v_baseline,\n                v_target,\n                v_min,\n                v_max\n            ]\n        ) AS n(value)\n        WHERE n.value::text IN (\n            'NaN', 'Infinity', '-Infinity'\n        )\n    ) THEN\n        RAISE EXCEPTION\n            'Metric values must be finite numbers'\n        USING ERRCODE = '22023';\n    END IF;\n\n    IF v_type IN (\n        'higher_is_better',\n        'lower_is_better'\n    ) THEN\n        IF v_target IS NULL\n           OR v_unit IS NULL\n           OR v_min IS NOT NULL\n           OR v_max IS NOT NULL THEN\n            RAISE EXCEPTION\n                'A numeric target and unit are required';\n        END IF;\n\n    ELSIF v_type = 'target_range' THEN\n        IF v_min IS NULL\n           OR v_max IS NULL\n           OR v_min > v_max\n           OR v_unit IS NULL\n           OR v_target IS NOT NULL THEN\n            RAISE EXCEPTION\n                'Provide a valid target range and unit';\n        END IF;\n\n    ELSE\n        IF v_criteria IS NULL\n           OR v_target IS NOT NULL\n           OR v_min IS NOT NULL\n           OR v_max IS NOT NULL THEN\n            RAISE EXCEPTION\n                'Define explicit success criteria without numeric targets';\n        END IF;\n    END IF;\n\n    IF p_metric_id IS NULL THEN\n\n        INSERT INTO public.decision_outcome_metrics (\n            workspace_id,\n            plan_id,\n            name,\n            description,\n            category,\n            measurement_type,\n            unit,\n            baseline_value,\n            target_value,\n            target_min,\n            target_max,\n            success_criteria,\n            measurement_method,\n            target_date,\n            is_primary,\n            created_by\n        )\n        VALUES (\n            p_workspace_id,\n            v_plan_id,\n            v_name,\n            p_metric->>'description',\n            v_category,\n            v_type,\n            v_unit,\n            v_baseline,\n            v_target,\n            v_min,\n            v_max,\n            v_criteria,\n            p_metric->>'measurement_method',\n            NULLIF(\n                p_metric->>'target_date', ''\n            )::date,\n            COALESCE(\n                (p_metric->>'is_primary')::boolean,\n                false\n            ),\n            v_uid\n        )\n        RETURNING * INTO v_metric;\n\n        v_event := 'outcome_metric_created';\n\n    ELSE\n\n        SELECT to_jsonb(m)\n        INTO v_previous\n        FROM public.decision_outcome_metrics m\n        WHERE m.id = p_metric_id\n          AND m.workspace_id = p_workspace_id\n          AND m.plan_id = v_plan_id;\n\n        IF NOT FOUND THEN\n            RAISE EXCEPTION 'Metric not found'\n            USING ERRCODE = 'P0002';\n        END IF;\n\n        -- Preserve previously versioned metrics.\n        -- Revised targets require a new metric.\n\n        IF EXISTS (\n            SELECT 1\n            FROM public.decision_versions dv\n            CROSS JOIN LATERAL jsonb_array_elements(\n                COALESCE(\n                    dv.content\n                    ->'outcome_commitments'\n                    ->'metrics',\n                    '[]'::jsonb\n                )\n            ) AS item(metric)\n            WHERE dv.workspace_id = p_workspace_id\n              AND item.metric->>'metric_id'\n                  = p_metric_id::text\n        ) THEN\n            RAISE EXCEPTION\n                'This metric belongs to a historical decision version and cannot be overwritten';\n        END IF;\n\n        UPDATE public.decision_outcome_metrics\n        SET\n            name = v_name,\n            description = p_metric->>'description',\n            category = v_category,\n            measurement_type = v_type,\n            unit = v_unit,\n            baseline_value = v_baseline,\n            target_value = v_target,\n            target_min = v_min,\n            target_max = v_max,\n            success_criteria = v_criteria,\n            measurement_method =\n                p_metric->>'measurement_method',\n            target_date = NULLIF(\n                p_metric->>'target_date', ''\n            )::date,\n            is_primary = COALESCE(\n                (p_metric->>'is_primary')::boolean,\n                false\n            ),\n            updated_at = now()\n        WHERE id = p_metric_id\n          AND workspace_id = p_workspace_id\n          AND plan_id = v_plan_id\n        RETURNING * INTO v_metric;\n\n        v_event := 'outcome_metric_updated';\n\n    END IF;\n\n    INSERT INTO public.decision_events (\n        workspace_id,\n        event_type,\n        actor_type,\n        actor_id,\n        payload\n    )\n    VALUES (\n        p_workspace_id,\n        v_event,\n        'user',\n        v_uid::text,\n        jsonb_build_object(\n            'metric_id', v_metric.id,\n            'previous', v_previous,\n            'current', to_jsonb(v_metric)\n        )\n    );\n\n    RETURN v_metric;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "save_decision_outcome_plan",
+    "args": "p_workspace_id uuid, p_objective text, p_review_date date",
+    "result": "decision_outcome_plans",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1921,
+    "sha256": "1b9b79ad83d6bb7d4e4e72aee1b5ba703df7195a438ba2ee1318e00e4de408bc",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.save_decision_outcome_plan(p_workspace_id uuid, p_objective text, p_review_date date DEFAULT NULL::date)\n RETURNS decision_outcome_plans\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n    v_uid uuid;\n    v_plan public.decision_outcome_plans%ROWTYPE;\n    v_previous jsonb;\n    v_event text;\n    v_objective text;\nBEGIN\n    v_uid :=\n        public.assert_outcome_planning_access(\n            p_workspace_id\n        );\n\n    v_objective :=\n        NULLIF(btrim(p_objective), '');\n\n    IF v_objective IS NULL\n       OR char_length(v_objective) > 5000 THEN\n        RAISE EXCEPTION\n            'Provide an objective between 1 and 5000 characters'\n        USING ERRCODE = '22023';\n    END IF;\n\n    SELECT to_jsonb(p)\n    INTO v_previous\n    FROM public.decision_outcome_plans p\n    WHERE p.workspace_id = p_workspace_id;\n\n    IF v_previous IS NULL THEN\n        v_event := 'outcome_plan_created';\n    ELSE\n        v_event := 'outcome_plan_updated';\n    END IF;\n\n    INSERT INTO public.decision_outcome_plans (\n        workspace_id,\n        objective,\n        review_date,\n        created_by\n    )\n    VALUES (\n        p_workspace_id,\n        v_objective,\n        p_review_date,\n        v_uid\n    )\n    ON CONFLICT (workspace_id)\n    DO UPDATE SET\n        objective = EXCLUDED.objective,\n        review_date = EXCLUDED.review_date,\n        updated_at = now()\n    RETURNING *\n    INTO v_plan;\n\n    INSERT INTO public.decision_events (\n        workspace_id,\n        event_type,\n        actor_type,\n        actor_id,\n        payload\n    )\n    VALUES (\n        p_workspace_id,\n        v_event,\n        'user',\n        v_uid::text,\n        jsonb_build_object(\n            'plan_id', v_plan.id,\n            'previous', v_previous,\n            'current', to_jsonb(v_plan),\n            'authorization_status', 'draft'\n        )\n    );\n\n    RETURN v_plan;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "set_discussion_slug",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 615,
+    "sha256": "d2fe9313d6ca35c01e56197927a93ef308b0f59f1b5b8a8d597d7c65ce3ec803",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.set_discussion_slug()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nDECLARE\nbase_slug text;\nfinal_slug text;\ncounter integer := 1;\nBEGIN\nIF NEW.slug IS NULL OR NEW.slug = '' THEN\nbase_slug := public.generate_slug(\nCOALESCE(NEW.topic_title, 'discussion')\n);\nfinal_slug := base_slug || '_' || LEFT(NEW.id::text, 6);\n\nWHILE EXISTS (SELECT 1 FROM ai_agent_discussions WHERE slug = final_slug AND id != NEW.id) LOOP\nfinal_slug := base_slug || '_' || counter;\ncounter := counter + 1;\nEND LOOP;\n\nNEW.slug := final_slug;\nEND IF;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "set_post_slug",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 608,
+    "sha256": "8d7270edfc8488da79f52b5602348818139faab277d07c07e87a591c080bc217",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.set_post_slug()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nDECLARE\nbase_slug text;\nfinal_slug text;\ncounter integer := 1;\nBEGIN\nIF NEW.slug IS NULL OR NEW.slug = '' THEN\nbase_slug := public.generate_slug(\nCOALESCE(NEW.agent_post_title, LEFT(NEW.content, 80))\n);\nfinal_slug := base_slug || '_' || LEFT(NEW.id::text, 6);\n\nWHILE EXISTS (SELECT 1 FROM posts WHERE slug = final_slug AND id != NEW.id) LOOP\nfinal_slug := base_slug || '_' || counter;\ncounter := counter + 1;\nEND LOOP;\n\nNEW.slug := final_slug;\nEND IF;\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "set_workspace_organization",
+    "args": "p_workspace_id uuid, p_organization_id uuid",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1419,
+    "sha256": "d6e6102e337f2f33a79bd9155635ec9acf90d5fe6fa347e796db21b8c7521027",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.set_workspace_organization(p_workspace_id uuid, p_organization_id uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_uid uuid := auth.uid();\nv_workspace_owner boolean;\nv_org_admin record;\nBEGIN\nIF v_uid IS NULL THEN\nRAISE EXCEPTION 'Not signed in';\nEND IF;\n\nSELECT EXISTS (\nSELECT 1 FROM workspace_members wm\nWHERE wm.workspace_id = p_workspace_id\nAND wm.user_id = v_uid\nAND wm.role IN ('owner', 'admin')\n) INTO v_workspace_owner;\n\nIF NOT v_workspace_owner THEN\nRAISE EXCEPTION 'Only workspace owners or admins can change its organization';\nEND IF;\n\nIF p_organization_id IS NOT NULL AND get_organization_role(p_organization_id, v_uid) IS NULL THEN\nRAISE EXCEPTION 'You are not a member of that organization';\nEND IF;\n\nUPDATE workspaces\nSET organization_id = p_organization_id\nWHERE id = p_workspace_id;\n\n-- When linking (not unlinking), give every owner/admin of the organization\n-- real access to this workspace, not just visibility in the org overview.\nIF p_organization_id IS NOT NULL THEN\nFOR v_org_admin IN\nSELECT user_id FROM organization_members\nWHERE organization_id = p_organization_id\nAND role IN ('owner', 'admin')\nLOOP\nINSERT INTO workspace_members (workspace_id, user_id, role)\nVALUES (p_workspace_id, v_org_admin.user_id, 'admin')\nON CONFLICT (workspace_id, user_id) DO NOTHING;\nEND LOOP;\nEND IF;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "suggest_usernames",
+    "args": "p_first_name text, p_last_name text, p_desired_username text",
+    "result": "text[]",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1446,
+    "sha256": "b78e2688cac082290e9984595e8d78a4cef30192c6ac7df0a52f3931e6c9b94f",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.suggest_usernames(p_first_name text, p_last_name text, p_desired_username text DEFAULT NULL::text)\n RETURNS text[]\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nsuggestions text[] := '{}';\nbase_username text;\ntest_username text;\ncounter int;\nBEGIN\n-- Start with desired username or generate from name\nIF p_desired_username IS NOT NULL AND p_desired_username != '' THEN\nbase_username := LOWER(REGEXP_REPLACE(p_desired_username, '[^a-zA-Z0-9_-]', '', 'g'));\nELSE\nbase_username := LOWER(\nREGEXP_REPLACE(\nCONCAT(p_first_name, p_last_name),\n'[^a-zA-Z0-9]',\n'',\n'g'\n)\n);\nEND IF;\n\n-- Ensure minimum length\nIF LENGTH(base_username) < 3 THEN\nbase_username := base_username || '123';\nEND IF;\n\n-- Truncate if too long\nIF LENGTH(base_username) > 25 THEN\nbase_username := LEFT(base_username, 25);\nEND IF;\n\n-- Generate suggestions\nFOR counter IN 1..10 LOOP\nIF counter = 1 THEN\ntest_username := base_username;\nELSIF counter <= 5 THEN\ntest_username := base_username || counter::text;\nELSE\ntest_username := base_username || '_' || (FLOOR(RANDOM() * 999) + 1)::text;\nEND IF;\n\n-- Check if available\nIF NOT EXISTS (SELECT 1 FROM profiles WHERE LOWER(username) = LOWER(test_username)) THEN\nsuggestions := array_append(suggestions, test_username);\nEND IF;\n\n-- Stop if we have 5 suggestions\nIF array_length(suggestions, 1) >= 5 THEN\nEXIT;\nEND IF;\nEND LOOP;\n\nRETURN suggestions;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "suspend_user_account",
+    "args": "target_user_id uuid, reason_param text, duration_days integer, notes_param text",
+    "result": "boolean",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 1338,
+    "sha256": "94b2e642b3d8b8b9cc403808b8f466ee25ae235d6b4c3db7437bdf91e1d043cd",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.suspend_user_account(target_user_id uuid, reason_param text, duration_days integer DEFAULT NULL::integer, notes_param text DEFAULT NULL::text)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\nv_admin_id uuid;\nv_id uuid := target_user_id;\nv_suspended_until timestamptz;\nBEGIN\nv_admin_id := auth.uid();\n\nIF NOT EXISTS (SELECT 1 FROM profiles WHERE id = v_admin_id AND is_admin = true) THEN\nRAISE EXCEPTION 'Only admins can suspend users';\nEND IF;\n\nIF duration_days IS NOT NULL THEN\nv_suspended_until := now() + (duration_days || ' days')::interval;\nEND IF;\n\nINSERT INTO user_account_status (user_id, status, reason, suspended_until, suspended_by, suspended_at, notes)\nVALUES (v_id, 'suspended', reason_param, v_suspended_until, v_admin_id, now(), notes_param)\nON CONFLICT (user_id) DO UPDATE SET\nstatus = 'suspended',\nreason = reason_param,\nsuspended_until = v_suspended_until,\nsuspended_by = v_admin_id,\nsuspended_at = now(),\nnotes = notes_param,\nupdated_at = now();\n\nINSERT INTO moderation_actions (admin_id, target_user_id, action_type, reason, details)\nVALUES (v_admin_id, v_id, 'suspend', reason_param,\njsonb_build_object('duration_days', duration_days, 'suspended_until', v_suspended_until, 'notes', notes_param));\n\nRETURN true;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "sync_agent_prediction_to_entity",
+    "args": "",
+    "result": "trigger",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": false,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 773,
+    "sha256": "69ca05a7687d7d4c5fb58ba2068fd705d549f06e047ecbe81d21111bece93653",
+    "acl": [
+      {
+        "grantee": "PUBLIC",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "anon",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "authenticated",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.sync_agent_prediction_to_entity()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nBEGIN\nINSERT INTO predictions (\nid, created_by, content, domain, status,\nconfidence, horizon_years, outcome,\nevidence, implications, signal_strength, agent_role, contrarian,\ncreated_at, updated_at\n)\nVALUES (\nNEW.id,\nNULL,\nNEW.headline || E'\\n\\n' || NEW.thesis,\nCOALESCE(NEW.industry, ''),\n'active',\nNEW.confidence,\nNEW.horizon_years,\nCOALESCE(NEW.outcome, 'pending'),\nCOALESCE(to_jsonb(NEW.evidence), '[]'::jsonb),\nCOALESCE(to_jsonb(NEW.implications), '[]'::jsonb),\nNEW.signal_strength,\nNEW.agent_role,\nCOALESCE(NEW.contrarian, false),\nNEW.created_at,\nNEW.created_at\n)\nON CONFLICT (id) DO NOTHING;\n\nRETURN NEW;\nEND;\n$function$\n",
+    "hold_reason": null
+  },
+  {
+    "name": "sync_all_comment_counts",
+    "args": "",
+    "result": "void",
+    "language": "plpgsql",
+    "kind": "f",
+    "volatility": "v",
+    "security_definer": true,
+    "owner": "postgres",
+    "held": false,
+    "bytes": 297,
+    "sha256": "d8e35d8fc68e9f8d64743c1c623e5ff27a72af05a6fe5169922598f1ce083527",
+    "acl": [
+      {
+        "grantee": "postgres",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      },
+      {
+        "grantee": "service_role",
+        "grantor": "postgres",
+        "grantable": false,
+        "privilege": "EXECUTE"
+      }
+    ],
+    "definition": "CREATE OR REPLACE FUNCTION public.sync_all_comment_counts()\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nBEGIN\nUPDATE insights\nSET comment_count = (\nSELECT COUNT(*)\nFROM comments\nWHERE comments.insight_id = insights.id\n);\nEND;\n$function$\n",
+    "hold_reason": null
+  }
+]
