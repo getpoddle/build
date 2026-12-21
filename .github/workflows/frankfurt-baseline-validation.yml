@@ -83,5 +83,14 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-triggers.sql" >/dev/null
       - name: Verify recovered trigger definitions and keep client execution privileges revoked
         run: python3 scripts/frankfurt-baseline-triggers.py verify
+      - run: python3 tests/frankfurt-baseline-managed.test.py
+      - name: Replay custom Auth triggers and Storage policies in synthetic platform fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-baseline-managed.py sql > "$RUNNER_TEMP/frankfurt-managed.sql"
+          psql -X -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/frankfurt-managed.sql" >/dev/null
+      - name: Verify custom Auth and Storage definitions, bucket metadata and denied table privileges
+        run: python3 scripts/frankfurt-baseline-managed.py verify
       - name: Rehearse unified Enterprise API SQL against captured Frankfurt catalog
         run: psql -X -v ON_ERROR_STOP=1 -f tests/frankfurt-baseline-unified-release.sql

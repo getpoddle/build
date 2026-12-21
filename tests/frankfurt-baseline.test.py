@@ -14,7 +14,7 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(len(enums),2)
         self.assertTrue(all(t['rls'] for t in tables))
         self.assertEqual({k:len(v) for k,v in m.expected(tables,enums).items()},
-          {'table':159,'enum':2,'default':568,'constraint':657,'index':230})
+          {'table':159,'enum':2,'default':568,'constraint':658,'index':230})
         sql=m.make_sql(tables,enums)
         self.assertIn("current_database() <> 'frankfurt_baseline_test'",sql)
         self.assertEqual(sql.count('ENABLE ROW LEVEL SECURITY;'),159)

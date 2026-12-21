@@ -126,3 +126,27 @@ rehearsal with these triggers present. No trigger is fired or runtime
 behavior claimed, no client grants restored, and no hosted history modified.
 The withheld administrator safeguards are mandatory before any baseline can
 be adopted; never treat the partial trigger set as deployable.
+
+### Additional screened definitions and managed-schema inventory
+
+Two recovered public routines now match their exact original hashes:
+`record_outcome_measurement_with_upload` (passed the standard screen) and
+`get_supabase_url` (reviewed, pinned public Frankfurt endpoint; no
+credential and no network call). There are now 315 of 324 routines, with
+nine still held. The literal-false password-reset denial policy is recovered,
+so all 306 public policies match. The exact public-domain citation regex
+check is restored, bringing ordinary public constraints to 658; the two
+deferred constraint triggers are separately restored by trigger replay.
+
+The managed-layer fixture captures all 14 Storage access policies, five
+application bucket configurations (only avatars is public), and both custom
+Auth triggers. It verifies definitions in a minimal synthetic schema, not a
+full Supabase managed-platform instance. Eleven Supabase-owned Storage
+triggers are inventoried only; the Storage service must install its own
+internals. No Auth users, Storage objects, credentials, customer records,
+production grants or managed platform internals are copied. The fixture
+does not exercise Auth registration, email, Storage uploads or actual
+tenant access. A full production migration still requires the private
+review of nine withheld routines (including administrator and email
+safeguards), complete role/ACL and reference-data review, safe private
+history backup, full platform replay, and verified branch creation.

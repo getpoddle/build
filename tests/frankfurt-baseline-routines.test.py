@@ -23,7 +23,7 @@ class RoutineTests(unittest.TestCase):
 
     def test_inventory(self):
         self.assertEqual(len(self.rows),324)
-        self.assertEqual(sum(r['held'] for r in self.rows),11)
+        self.assertEqual(sum(r['held'] for r in self.rows),9)
         self.assertEqual(sum(r['security_definer'] for r in self.rows),273)
 
     def test_hash_mismatch(self):
@@ -55,7 +55,7 @@ class RoutineTests(unittest.TestCase):
         self.assertIn("current_database() <> 'frankfurt_baseline_test'",sql)
         self.assertIn('ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;',sql)
         self.assertIn('REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated, service_role;',sql)
-        self.assertEqual(sql.count('CREATE OR REPLACE FUNCTION public.'),313)
+        self.assertEqual(sql.count('CREATE OR REPLACE FUNCTION public.'),315)
         self.assertTrue(sql.endswith('SET check_function_bodies=on;\n'))
 
 if __name__ == '__main__': unittest.main()

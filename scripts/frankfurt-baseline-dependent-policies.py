@@ -20,9 +20,9 @@ GUARD = """DO $guard$
 BEGIN
  IF current_database() <> 'frankfurt_baseline_test'
  OR (SELECT count(*) FROM pg_tables WHERE schemaname='public') <> 159
- OR (SELECT count(*) FROM pg_policies WHERE schemaname='public') <> 225
+ OR (SELECT count(*) FROM pg_policies WHERE schemaname='public') <> 226
  OR (SELECT count(*) FROM pg_views WHERE schemaname='public') <> 2
- OR (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public') <> 313
+ OR (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public') <> 315
  THEN RAISE EXCEPTION 'Refusing dependent policy replay: isolated prerequisites required'; END IF;
 END $guard$;
 SET search_path=public,pg_catalog;
@@ -73,7 +73,7 @@ def verify(rows):
     if expected_deps!=actual_deps:
         raise ValueError('Function dependency parity mismatch')
     routines.verify(routines.load())
-    print('Exact public policy dependencies: 80; total public policies 305 of 306 (one withheld).')
+    print('Exact public policy dependencies: 80; total public policies 306 of 306.')
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

@@ -8,10 +8,10 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class SecurityLayerTests(unittest.TestCase):
     def test_scoped_review_inventory(self):
         p,v=m.load()
-        self.assertEqual(len(p),225)
+        self.assertEqual(len(p),226)
         self.assertEqual(len(v),2)
         ddl=m.sql(p,v)
-        self.assertEqual(ddl.count('CREATE POLICY '),225)
+        self.assertEqual(ddl.count('CREATE POLICY '),226)
         self.assertEqual(ddl.count('WITH (security_invoker=true)'),2)
         self.assertTrue(all('auth.uid()' in x['definition'] for x in v))
         self.assertNotIn('GRANT SELECT',ddl)

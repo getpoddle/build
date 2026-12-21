@@ -18,8 +18,8 @@ DECLARE rec record; populated boolean;
 BEGIN
  IF current_database() <> 'frankfurt_baseline_test'
  OR (SELECT count(*) FROM pg_tables WHERE schemaname='public') <> 159
- OR (SELECT count(*) FROM pg_policies WHERE schemaname='public') <> 305
- OR (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public') <> 313
+ OR (SELECT count(*) FROM pg_policies WHERE schemaname='public') <> 306
+ OR (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public') <> 315
  OR EXISTS(SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal)
  THEN RAISE EXCEPTION 'Refusing trigger replay outside empty captured baseline'; END IF;
  FOR rec IN SELECT tablename FROM pg_tables WHERE schemaname='public' LOOP

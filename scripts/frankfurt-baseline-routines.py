@@ -11,7 +11,7 @@ import sys
 BASE = pathlib.Path(__file__).resolve().parents[1] / 'docs/frankfurt-history/baseline'
 DB = 'frankfurt_baseline_test'
 EXPECTED_TOTAL = 324
-EXPECTED_HELD = 11
+EXPECTED_HELD = 9
 SENSITIVE = re.compile(
     r'https?://|postgres(?:ql)?://|\bbearer\s|sk_live_|eyj[a-z0-9_-]+\.|'
     r'password|secret|vault\.|net\.|cron\.|dblink|[\w.%+-]+@[\w.-]+\.[a-z]{2,}|'
@@ -22,7 +22,7 @@ GUARD = """DO $guard$
 BEGIN
  IF current_database() <> 'frankfurt_baseline_test'
  OR (SELECT count(*) FROM pg_tables WHERE schemaname='public') <> 159
- OR (SELECT count(*) FROM pg_policies WHERE schemaname='public') <> 225
+ OR (SELECT count(*) FROM pg_policies WHERE schemaname='public') <> 226
  OR (SELECT count(*) FROM pg_views WHERE schemaname='public') <> 2
  OR EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public')
  THEN RAISE EXCEPTION 'Refusing routine replay: exact isolated prerequisites required'; END IF;
@@ -41,7 +41,9 @@ def checked(row):
     if (hashlib.sha256(d.encode()).hexdigest() != row['sha256']
             or len(d.encode()) != row['bytes']):
         raise ValueError('Source routine hash/byte mismatch')
-    if SENSITIVE.search(d):
+    reviewed_url = (row['name']=='get_supabase_url' and row['sha256']=='9e43933bcc981cd1e621cf8bc1f16bd61434af5570462961d3a74ab0c0006dfa')
+    screened = d.replace('https://bggdthmhcanzzuqkztdo.supabase.co','') if reviewed_url else d
+    if SENSITIVE.search(screened):
         raise ValueError('Unreviewed sensitive or external routine')
     if (row['kind'] != 'f' or row['language'] not in {'sql','plpgsql'}
             or row['volatility'] not in {'i','s','v'}
@@ -83,6 +85,8 @@ def checked(row):
                      " SET search_path TO 'public', 'auth'",
                      " SET search_path TO 'pg_catalog', 'public'",
                      " SET search_path TO 'auth'"}
+    if reviewed_url:
+        allowed_paths.add(" SET search_path TO 'public', 'extensions'")
     attrs = lines[3:-1]
     if any(line not in allowed_attrs | allowed_paths for line in attrs):
         raise ValueError('Unreviewed routine attribute')
