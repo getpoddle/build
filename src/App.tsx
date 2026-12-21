@@ -143,6 +143,7 @@ function AppContent() {
   'decision-assurance',
   'decision-exposure',
   'organization',
+  'enterprise-api',
   'system-health',
   'admin-panel',
   'app-icons',
@@ -354,6 +355,12 @@ if (persistentPages.has(hash)) {
       if (hash === 'workspaces') {
         setCurrentPage('workspaces');
         sessionStorage.setItem('currentPage', 'workspaces');
+        return;
+      }
+
+      if (hash === 'enterprise-api') {
+        setCurrentPage('enterprise-api');
+        sessionStorage.setItem('currentPage', 'enterprise-api');
         return;
       }
 
@@ -584,9 +591,11 @@ if (persistentPages.has(hash)) {
               setFirstSignInWorkspaceId(data.workspaceId);
               setWorkspaceId(data.workspaceId);
               setWorkspaceInitialTab('chat');
-              setCurrentPage('workspace-hub');
-              sessionStorage.setItem('currentPage', 'workspace-hub');
-              history.replaceState(null, '', `#workspace/${data.workspaceId}`);
+              if (currentPage !== 'enterprise-api') {
+                setCurrentPage('workspace-hub');
+                sessionStorage.setItem('currentPage', 'workspace-hub');
+                history.replaceState(null, '', `#workspace/${data.workspaceId}`);
+              }
             }
           } catch {
           } finally {
@@ -1004,7 +1013,7 @@ if (persistentPages.has(hash)) {
     if (oauthError) {
       return <Auth />;
     }
-    if (currentPage === 'auth') return <Auth />;
+    if (currentPage === 'auth' || currentPage === 'enterprise-api') return <Auth />;
     return (
       <div className="min-h-screen bg-slate-50">
         <Navigation currentPage={currentPage} onNavigate={handleNavigate} collapsed={sidebarCollapsed} onToggleCollapsed={handleToggleSidebar} hideDashboard={hasNoWorkspace} />
@@ -1041,6 +1050,7 @@ if (persistentPages.has(hash)) {
               {activePage === 'overview' && <Overview key="overview" onNavigate={handleNavigate} />}
               {activePage === 'profile' && <Profile key="profile-settings" onNavigate={handleNavigate} />}
               {activePage === 'workspaces' && <Workspaces key="workspaces" onNavigate={handleNavigate} />}
+              {activePage === 'enterprise-api' && <EnterpriseDeveloper key={user.id} embedded />}
               {activePage === 'organization' && <Organization key="organization" onNavigate={handleNavigate} />}
               {activePage === 'decision-map' && <DecisionMapPage key="decision-map" onNavigate={handleNavigate} />}
               {activePage === 'decision-trail' && <DecisionTrailPage key="decision-trail" onNavigate={handleNavigate} />}

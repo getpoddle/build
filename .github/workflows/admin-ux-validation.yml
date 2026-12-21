@@ -5,6 +5,9 @@ on:
       - 'src/pages/AdminDashboard.tsx'
       - 'src/components/admin/**'
       - 'src/tests/EnterpriseApi.test.tsx'
+      - 'src/tests/EnterpriseApiOnboarding.test.tsx'
+      - 'src/pages/EnterpriseDeveloper.tsx'
+      - 'supabase/functions/platform-invitations/**'
       - 'src/tests/AgentWorkforce.test.tsx'
       - 'src/tests/AgentActionReviews.test.tsx'
       - 'src/components/AgentActionReviews.tsx'
@@ -31,5 +34,9 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run typecheck
-      - run: npx vitest run src/tests/EnterpriseApi.test.tsx src/tests/AgentWorkforce.test.tsx src/tests/AgentActionReviews.test.tsx src/tests/ApiDecisionHandoff.test.tsx
+      - run: npx vitest run src/tests/EnterpriseApi.test.tsx src/tests/AgentWorkforce.test.tsx src/tests/AgentActionReviews.test.tsx src/tests/ApiDecisionHandoff.test.tsx src/tests/EnterpriseApiOnboarding.test.tsx
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.9
+      - run: deno check --node-modules-dir=auto supabase/functions/platform-invitations/index.ts
       - run: npm run build

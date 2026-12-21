@@ -59,6 +59,7 @@ export const NAV_STRUCTURE: NavGroup[] = [
     : []),
   { id: 'reports', label: 'Reports', icon: 'file', pageId: 'reports' },
   { id: 'organization', label: 'Administration', icon: 'settings', pageId: 'organization' },
+  { id: 'enterprise-api', label: 'Enterprise API', icon: 'settings', pageId: 'enterprise-api' },
   { id: 'how-poddle-works', label: 'How Poddle Works', icon: 'book' as const, pageId: 'how-poddle-works' },
 ];
 
