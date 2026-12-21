@@ -110,3 +110,19 @@ policy and quota behavior, separately reviewed candidate dependencies,
 scheduler operation and an authorized sandbox request with a completed AI
 response first. No hosted database changes or migration history repairs occur
 in this workflow.
+
+### Public trigger recovery
+
+The Frankfurt catalog contains 112 application-table triggers (two deferred
+constraint triggers), all enabled normally. The trigger manifest recovers 108
+exact definitions, including the three commercial audit triggers whose single
+arguments were independently verified as non-secret entity labels. Four
+triggers remain held because their routine definitions are withheld: two
+protected-administrator guards and two email notification triggers. Two Auth
+and eleven Storage triggers need separate platform-aware review.
+The isolated CI verifies exact deparsed trigger definitions, routine parity
+and denial of non-owner function execution, then reruns the unified API DDL
+rehearsal with these triggers present. No trigger is fired or runtime
+behavior claimed, no client grants restored, and no hosted history modified.
+The withheld administrator safeguards are mandatory before any baseline can
+be adopted; never treat the partial trigger set as deployable.
