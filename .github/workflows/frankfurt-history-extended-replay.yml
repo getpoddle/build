@@ -1,0 +1,59 @@
+name: Frankfurt extended historical replay
+on:
+  pull_request:
+    paths:
+      - 'docs/frankfurt-history/manifest-*.tsv'
+      - 'docs/frankfurt-history/*.review.sql'
+      - 'scripts/frankfurt-history-*.py'
+      - 'tests/frankfurt-history-*'
+      - 'supabase/migrations_archive/**'
+      - '.github/workflows/frankfurt-history-extended-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  extended-prefix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: historical_prefix
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: local_test_only
+      PGDATABASE: historical_prefix
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hash-check exact bounded prefix
+        run: |
+          set -euo pipefail
+          python3 scripts/frankfurt-history-prefix.py --count 70 > "$RUNNER_TEMP/frankfurt-extended.txt"
+          test "$(wc -l < "$RUNNER_TEMP/frankfurt-extended.txt")" -eq 70
+      - name: Replay only in disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = 127.0.0.1
+          test "$(psql -XAt -c "select current_database()")" = historical_prefix
+          test "$(psql -XAt -c "select count(*) from pg_tables where schemaname='public'")" = 0
+          psql -X -v ON_ERROR_STOP=1 -f tests/frankfurt-history-prefix-fixture.sql
+          n=0
+          while IFS= read -r path; do
+            n=$((n+1))
+            echo "Validating historical source $n: $path"
+            psql -X -v ON_ERROR_STOP=1 -f "$path" >/dev/null
+            if [ "$n" = 12 ]; then
+              psql -X -v ON_ERROR_STOP=1 -f tests/frankfurt-history-prefix-check.sql
+            fi
+          done < "$RUNNER_TEMP/frankfurt-extended.txt"
+          psql -X -v ON_ERROR_STOP=1 -f tests/frankfurt-history-extended-check.sql
