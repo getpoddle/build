@@ -7,6 +7,10 @@ on:
       - 'docs/enterprise-developer-billing.review.sql'
       - 'docs/enterprise-developer-standard-plans.review.sql'
       - 'tests/enterprise-developer-standard-plans*'
+      - 'docs/enterprise-api-commercial-cost-controls.review.sql'
+      - 'tests/enterprise-api-commercial-cost-controls*'
+      - 'supabase/functions/_shared/enterprise-api-cost-guard*'
+      - 'src/components/admin/EnterpriseApiCosts.tsx'
       - 'tests/enterprise-developer-billing*'
       - '.github/workflows/enterprise-developer-billing.yml'
 jobs:
@@ -40,6 +44,8 @@ jobs:
           deno-version: v2.9.9
       - run: node --test tests/enterprise-developer-billing.test.mjs tests/enterprise-developer-console.test.mjs
       - run: node --check public/developers/console.js
+      - run: deno test supabase/functions/_shared/enterprise-api-cost-guard_test.ts
+      - run: deno check --node-modules-dir=auto supabase/functions/_shared/enterprise-war-room-execution.ts supabase/functions/_shared/enterprise-quick-analysis-execution.ts supabase/functions/enterprise-api-quick-analysis/index.ts
       - run: deno check --node-modules-dir=auto supabase/functions/enterprise-developer-billing/index.ts supabase/functions/enterprise-developer-billing-webhook/index.ts
       - run: |
           psql -v ON_ERROR_STOP=1 -f tests/enterprise-developer-console.fixture.sql
@@ -50,3 +56,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/enterprise-developer-standard-plans.fixture.sql
           psql -v ON_ERROR_STOP=1 -f docs/enterprise-developer-standard-plans.review.sql
           psql -v ON_ERROR_STOP=1 -f tests/enterprise-developer-standard-plans.behavior.sql
+          psql -v ON_ERROR_STOP=1 -f tests/enterprise-api-commercial-cost-controls.fixture.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-api-commercial-cost-controls.review.sql
+          psql -v ON_ERROR_STOP=1 -f tests/enterprise-api-commercial-cost-controls.behavior.sql
