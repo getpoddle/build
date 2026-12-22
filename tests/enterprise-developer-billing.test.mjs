@@ -36,3 +36,8 @@ test("unpaid or wrong-period invoice never grants access; cancellation is termin
 test("database failure is retried rather than acknowledged as successful",async()=>{
  const h=createWebhookHandler({enabled:true,live:false,verify:async()=>event,retrieve:async()=>sub,rpc:async(name)=>name==="enterprise_api_checkout_claim"?1:"manual_review"});assert.equal((await h(hook())).status,503);
 });
+
+test("subscription usage is retrieved only for verified developer billing account",async()=>{
+ let calls=[];const h=createBillingHandler({enabled:true,rpc:async(name,args)=>{calls.push(name);assert.notEqual(args.p_session,token);if(name==="enterprise_api_checkout_catalogue")return [];if(name==="enterprise_api_checkout_customer")return "cus_A";if(name==="enterprise_api_checkout_usage")return {governance_limit:1000,governance_used:40};assert.fail(name);}});
+ const res=await h(request({action:"plans"}));assert.equal(res.status,200);assert.deepEqual((await res.json()).usage,{governance_limit:1000,governance_used:40});assert.equal(calls.length,3);
+});

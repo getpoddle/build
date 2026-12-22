@@ -19,7 +19,7 @@ export function createBillingHandler({enabled,rpc,checkout,portal}){
    let body;try{body=JSON.parse(new TextDecoder().decode(bytes));}catch{return reply(400,{error:"Invalid request"});}
    if(!body||typeof body!=="object"||Array.isArray(body))return reply(400,{error:"Invalid request"});
    const digest=await hash(session);
-   if(body.action==="plans"){const plans=await rpc("enterprise_api_checkout_catalogue",{p_session:digest});if(!plans)return reply(401,{error:"Sign in again."});const customer=await rpc("enterprise_api_checkout_customer",{p_session:digest});return reply(200,{plans,can_manage:Boolean(customer)});}
+   if(body.action==="plans"){const plans=await rpc("enterprise_api_checkout_catalogue",{p_session:digest});if(!plans)return reply(401,{error:"Sign in again."});const customer=await rpc("enterprise_api_checkout_customer",{p_session:digest});const usage=customer?await rpc("enterprise_api_checkout_usage",{p_session:digest}):null;return reply(200,{plans,can_manage:Boolean(customer),usage});}
    if(body.action==="checkout"){
     if(typeof body.plan_id!=="string"||!uuid.test(body.plan_id))return reply(400,{error:"Select a subscription."});
     const attempt=await rpc("enterprise_api_checkout_prepare",{p_session:digest,p_plan:body.plan_id});

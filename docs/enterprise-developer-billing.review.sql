@@ -22,6 +22,9 @@ CREATE TRIGGER enterprise_api_guard_org_membership BEFORE INSERT OR UPDATE ON pu
 -- Empty, server-managed catalogue: never invent Stripe price IDs or customer allowances.
 CREATE TABLE public.enterprise_api_checkout_plans(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text NOT NULL CHECK(length(name) BETWEEN 1 AND 100),
+ commercial_code text UNIQUE CHECK(commercial_code IN ('developer','business','enterprise')),
+ governance_limit bigint CHECK(governance_limit BETWEEN 1 AND 100000000),
+ CHECK((commercial_code IS NULL)=(governance_limit IS NULL)),
  stripe_price text NOT NULL UNIQUE CHECK(stripe_price ~ '^price_[A-Za-z0-9]+$'),
  currency text NOT NULL CHECK(currency IN ('USD','EUR','GBP')),amount_minor bigint NOT NULL CHECK(amount_minor BETWEEN 1 AND 1000000000),
  billing_interval text NOT NULL CHECK(billing_interval IN ('month','year')),
@@ -62,7 +65,7 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON public.enterprise_api_checkout_plans,public
 CREATE FUNCTION public.enterprise_api_checkout_catalogue(p_session text) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
  SELECT CASE WHEN EXISTS(SELECT 1 FROM public.enterprise_developer_console_sessions s WHERE s.digest=p_session AND s.expires_at>now())
- THEN coalesce((SELECT jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'amount_minor',p.amount_minor,'currency',p.currency,'interval',p.billing_interval) ORDER BY p.amount_minor)
+ THEN coalesce((SELECT jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'amount_minor',p.amount_minor,'currency',p.currency,'interval',p.billing_interval,'commercial_code',p.commercial_code,'governance_limit',p.governance_limit,'quick_limit',(SELECT monthly_limit FROM public.enterprise_api_checkout_plan_products WHERE plan_id=p.id AND product_code='quick_analysis'),'war_limit',(SELECT monthly_limit FROM public.enterprise_api_checkout_plan_products WHERE plan_id=p.id AND product_code='war_room')) ORDER BY p.amount_minor)
  FROM public.enterprise_api_checkout_plans p WHERE p.enabled
  AND EXISTS(SELECT 1 FROM public.enterprise_developer_console_sessions s JOIN public.enterprise_developer_console_accounts d ON d.email=s.email JOIN public.enterprise_accounts a ON a.id=d.account_id WHERE s.digest=p_session AND s.expires_at>now() AND a.status='onboarding' AND a.organization_id IS NULL)
  AND EXISTS(SELECT 1 FROM public.enterprise_api_checkout_plan_products pp WHERE pp.plan_id=p.id AND pp.product_code='decision_ledger')
@@ -86,7 +89,7 @@ BEGIN
   SELECT jsonb_agg(jsonb_build_object('code',pp.product_code,'monthly_limit',pp.monthly_limit,'rpm',pp.requests_per_minute) ORDER BY pp.product_code) INTO products
   FROM public.enterprise_api_checkout_plan_products pp JOIN public.enterprise_api_products pr ON pr.code=pp.product_code WHERE pp.plan_id=p_plan AND pr.enabled AND pr.runtime_ready;
   IF products IS NULL OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(products) x WHERE x->>'code'='decision_ledger') OR jsonb_array_length(products)<>(SELECT count(*) FROM public.enterprise_api_checkout_plan_products WHERE plan_id=p_plan) THEN RETURN NULL; END IF;
-  snap:=jsonb_build_object('price',plan.stripe_price,'amount_minor',plan.amount_minor,'currency',plan.currency,'interval',plan.billing_interval,'max_workspaces',plan.max_workspaces,'ai_session_limit',plan.ai_session_limit,'products',products);
+  snap:=jsonb_build_object('price',plan.stripe_price,'amount_minor',plan.amount_minor,'currency',plan.currency,'interval',plan.billing_interval,'max_workspaces',plan.max_workspaces,'ai_session_limit',plan.ai_session_limit,'products',products,'commercial_code',plan.commercial_code,'governance_limit',plan.governance_limit);
   INSERT INTO public.enterprise_api_checkout_attempts(account_id,plan_id,plan_snapshot) VALUES(customer,p_plan,snap) RETURNING * INTO attempt;
  END IF;
  RETURN attempt.plan_snapshot||jsonb_build_object('attempt_id',attempt.id,'email',owner_email,'expires_at',attempt.expires_at);
