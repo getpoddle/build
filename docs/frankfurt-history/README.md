@@ -40,3 +40,7 @@ The read-only query `schema-fingerprint.sql` collects grouped counts and SHA-256
 ## Organization-invite migration recovery (PR #24)
 
 The original `20261216173155` SQL is retained as a review-only source in this directory. Removing the single trailing newline from PR #24's file reproduces the captured Frankfurt statement-array blob `c66c2f21af6b23324fef7672ddc9fb80237c2eff` exactly. The later active migration `20261216174605_repair_enterprise_org_invitation_acceptance.sql` already contains the equivalent notification constraint change and the hardened acceptance flow. Do not replay the older constraint replacement on a populated database, add it as a new active migration, or change history markers on the strength of this source alone. The manifest's prior unresolved classification remains pending independent source reconciliation.
+
+## December 22 inventory refresh
+
+The December 20 snapshot above is retained as historical evidence. A new read-only comparison found one subsequent migration, `20261221202613_enterprise_api_access_summary_independent_release`. Its stored and decoded Git blob hashes both exactly match the versioned SQL pinned at `3abb886752d11b85cd17115d51f2427f9a21f203`. The updated manifest covers 550 versions: 427 encoding matches, 35 exact matches, 88 unresolved. This identifies the new release without replaying it or changing production history. The 88 unresolved sources and branch replay remain release blockers.
