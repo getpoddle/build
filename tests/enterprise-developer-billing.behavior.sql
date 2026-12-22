@@ -1,0 +1,53 @@
+BEGIN;
+DO $$
+BEGIN
+ IF has_table_privilege('authenticated','public.enterprise_api_checkout_plans','SELECT') OR has_function_privilege('authenticated','public.enterprise_api_checkout_apply(uuid,bigint,text,text,text,text,text,bigint,boolean,boolean,timestamptz,timestamptz)','EXECUTE') OR has_function_privilege('anon','public.enterprise_api_checkout_prepare(text,uuid)','EXECUTE') THEN RAISE EXCEPTION 'billing privilege leak';END IF;
+END $$;
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE plan uuid; attempt uuid; a uuid; org uuid; licence uuid; g bigint; g2 bigint; start_at timestamptz:=now()-interval '1 hour'; end_at timestamptz:=now()+interval '29 days'; r jsonb;
+BEGIN
+ PERFORM public.enterprise_console_begin('first@example.invalid','Company One',repeat('1',64));
+ PERFORM public.enterprise_console_verify(repeat('1',64),repeat('a',64));
+ SELECT id INTO a FROM public.enterprise_accounts WHERE primary_contact_email='first@example.invalid';
+ IF public.enterprise_api_checkout_catalogue(repeat('a',64)) <> '[]'::jsonb THEN RAISE EXCEPTION 'invented price';END IF;
+ INSERT INTO public.enterprise_api_products VALUES('decision_ledger','Ledger',true,true),('war_room','War Room',true,true);
+ INSERT INTO public.enterprise_api_checkout_plans(name,stripe_price,currency,amount_minor,billing_interval,max_workspaces,ai_session_limit,enabled) VALUES('Synthetic','price_Synthetic','USD',10000,'month',10,20,true) RETURNING id INTO plan;
+ INSERT INTO public.enterprise_api_checkout_plan_products VALUES(plan,'decision_ledger',100,10);
+ IF public.enterprise_api_checkout_prepare(repeat('b',64),plan) IS NOT NULL THEN RAISE EXCEPTION 'unverified checkout';END IF;
+ r:=public.enterprise_api_checkout_prepare(repeat('a',64),plan);attempt:=(r->>'attempt_id')::uuid;
+ IF attempt IS NULL OR r->>'price'<>'price_Synthetic' THEN RAISE EXCEPTION 'checkout not prepared';END IF;
+ IF public.enterprise_api_checkout_prepare(repeat('a',64),plan)->>'attempt_id' IS DISTINCT FROM attempt::text THEN RAISE EXCEPTION 'duplicate attempt';END IF;
+ g:=public.enterprise_api_checkout_claim(attempt,'sub_Synthetic','cus_Synthetic','evt_1');
+ IF public.enterprise_api_checkout_apply(attempt,g,'evt_1','sub_Synthetic','cus_Synthetic','price_Synthetic','usd',10000,false,false,start_at,end_at)<>'inactive' THEN RAISE EXCEPTION 'unpaid state';END IF;
+ IF EXISTS(SELECT 1 FROM public.organizations) THEN RAISE EXCEPTION 'unpaid org created';END IF;
+ g:=public.enterprise_api_checkout_claim(attempt,'sub_Synthetic','cus_Synthetic','evt_2');
+ IF public.enterprise_api_checkout_apply(attempt,g,'evt_2','sub_Synthetic','cus_Synthetic','price_Wrong','usd',10000,true,false,start_at,end_at)<>'inactive' THEN RAISE EXCEPTION 'wrong price admitted';END IF;
+ g:=public.enterprise_api_checkout_claim(attempt,'sub_Synthetic','cus_Synthetic','evt_3');
+ IF public.enterprise_api_checkout_apply(attempt,g,'evt_3','sub_Synthetic','cus_Synthetic','price_Synthetic','usd',10000,true,false,start_at,end_at)<>'active' THEN RAISE EXCEPTION 'paid provisioning failed';END IF;
+ SELECT organization_id INTO org FROM public.enterprise_accounts WHERE id=a;
+ SELECT id INTO licence FROM public.enterprise_licences WHERE account_id=a;
+ IF org IS NULL OR licence IS NULL OR NOT EXISTS(SELECT 1 FROM public.organizations WHERE id=org AND api_only AND owner_id IS NULL) OR EXISTS(SELECT 1 FROM public.organization_members WHERE organization_id=org) THEN RAISE EXCEPTION 'invalid API principal';END IF;
+ BEGIN INSERT INTO public.organization_members VALUES(org,gen_random_uuid()); RAISE EXCEPTION 'member guard failed'; EXCEPTION WHEN raise_exception THEN IF SQLERRM='member guard failed' THEN RAISE;END IF;END;
+ IF public.enterprise_console_issue_key(repeat('a',64),repeat('f',64),ARRAY['decision_ledger']) IS NULL THEN RAISE EXCEPTION 'paid key unavailable';END IF;
+ IF public.enterprise_api_checkout_claim(attempt,'sub_Synthetic','cus_Synthetic','evt_3') IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'duplicate event processed';END IF;
+ IF public.enterprise_api_checkout_claim(attempt,'sub_Other','cus_Other','evt_bad') IS NOT NULL THEN RAISE EXCEPTION 'foreign billing bound';END IF;
+ g:=public.enterprise_api_checkout_claim(attempt,'sub_Synthetic','cus_Synthetic','evt_4');
+ g2:=public.enterprise_api_checkout_claim(attempt,'sub_Synthetic','cus_Synthetic','evt_5');
+ IF public.enterprise_api_checkout_apply(attempt,g,'evt_4','sub_Synthetic','cus_Synthetic','price_Synthetic','usd',10000,true,false,start_at,end_at)<>'stale' THEN RAISE EXCEPTION 'stale event admitted';END IF;
+ IF public.enterprise_api_checkout_apply(attempt,g2,'evt_5','sub_Synthetic','cus_Synthetic','price_Synthetic','usd',0,false,false,start_at,end_at)<>'inactive' THEN RAISE EXCEPTION 'billing suspension failed';END IF;
+ IF public.enterprise_console_issue_key(repeat('a',64),repeat('e',64),ARRAY['decision_ledger']) IS NOT NULL THEN RAISE EXCEPTION 'suspended licence admitted';END IF;
+ g:=public.enterprise_api_checkout_claim(attempt,'sub_Synthetic','cus_Synthetic','evt_6');
+ IF public.enterprise_api_checkout_apply(attempt,g,'evt_6','sub_Synthetic','cus_Synthetic','price_Synthetic','usd',10000,true,false,start_at,end_at)<>'active' THEN RAISE EXCEPTION 'payment recovery failed';END IF;
+ IF (SELECT count(*) FROM public.organizations)<>1 OR (SELECT count(*) FROM public.enterprise_licences WHERE account_id=a)<>1 THEN RAISE EXCEPTION 'duplicated fulfilment';END IF;
+ UPDATE public.enterprise_licences SET status='suspended',suspended_at=clock_timestamp() WHERE id=licence;
+ g:=public.enterprise_api_checkout_claim(attempt,'sub_Synthetic','cus_Synthetic','evt_7');
+ IF public.enterprise_api_checkout_apply(attempt,g,'evt_7','sub_Synthetic','cus_Synthetic','price_Synthetic','usd',10000,true,false,start_at,end_at)<>'manual_review' THEN RAISE EXCEPTION 'admin suspension bypass';END IF;
+ g:=public.enterprise_api_checkout_claim(attempt,'sub_Synthetic','cus_Synthetic','evt_8');
+ IF public.enterprise_api_checkout_apply(attempt,g,'evt_8','sub_Synthetic','cus_Synthetic','price_Synthetic','usd',0,false,true,start_at,end_at)<>'inactive' THEN RAISE EXCEPTION 'cancellation failed';END IF;
+ IF EXISTS(SELECT 1 FROM public.enterprise_contracts WHERE account_id=a AND status='active') THEN RAISE EXCEPTION 'cancelled contract active';END IF;
+END $$;
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM public.organizations) THEN RAISE EXCEPTION 'API-only org visible to app role';END IF; END $$;
+ROLLBACK;

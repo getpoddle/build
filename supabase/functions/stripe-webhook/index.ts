@@ -157,6 +157,8 @@ async function syncCustomerFromStripe(customerId: string) {
 
     // assumes that a customer can only have a single subscription
     const subscription = subscriptions.data[0];
+    // API-only subscriptions are synchronized exclusively by the dedicated billing webhook.
+    if (subscription.metadata?.poddle_api_attempt) return;
 
     // store subscription state
     const { error: subError } = await supabase.from('stripe_subscriptions').upsert(
