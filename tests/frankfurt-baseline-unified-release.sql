@@ -78,4 +78,5 @@ DO $$ BEGIN
 END $$;
 RESET ROLE;
 \ir frankfurt-baseline-commercial-behavior.sql
+\ir frankfurt-baseline-billing-behavior.sql
 ROLLBACK;
