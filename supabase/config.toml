@@ -214,3 +214,7 @@ verify_jwt = false
 
 [functions.enterprise-api-outcome-review]
 verify_jwt = false
+
+# Independent developer console; email challenges and opaque sessions are checked inside the handler.
+[functions.enterprise-developer-console]
+verify_jwt = false

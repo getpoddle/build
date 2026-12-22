@@ -17,11 +17,19 @@ describe('enterprise onboarding',()=>{
   expect(await screen.findByText('Your API access is not activated')).toBeTruthy();
   expect(screen.getByRole('link',{name:'Request access'}).getAttribute('href')).toBe('mailto:support@poddleme.com?subject=Enterprise%20API%20access');
  });
- it('routes the public API access request to support',()=>{
+ it('offers independent developer registration and preserves the sales contact',()=>{
   const page=document.createElement('template');
   page.innerHTML=readFileSync('public/developers/index.html','utf8');
-  const link=Array.from(page.content.querySelectorAll('a')).find(a=>a.textContent?.trim()==='Request API access');
-  expect(link?.getAttribute('href')).toBe('mailto:support@poddleme.com?subject=Enterprise%20API%20access');
+  const links=Array.from(page.content.querySelectorAll('a'));
+  const register=links.find(a=>a.textContent?.trim()==='Register or sign in');
+  const sales=links.find(a=>a.textContent?.trim()==='Contact sales');
+  expect(register?.getAttribute('href')).toBe('./console.html');
+  expect(sales?.getAttribute('href')).toBe('mailto:support@poddleme.com?subject=Enterprise%20API%20access');
+  const consolePage=document.createElement('template');
+  consolePage.innerHTML=readFileSync('public/developers/console.html','utf8');
+  expect(consolePage.content.querySelector('#signup')).toBeTruthy();
+  expect(consolePage.content.querySelector('#email')?.getAttribute('type')).toBe('email');
+  expect(consolePage.content.querySelector('#company')).toBeTruthy();
  });
  it('shows configured access only with eligible features and keys',async()=>{
   mock.rpc.mockImplementation(async (name:string)=>name==='enterprise_api_developer_keys'?{data:[{id:'key1',account_id:'a',available:true,revoked_at:null,expires_at:'2099-01-01',products:['decision_ledger']}],error:null}:{data:[{account_id:'a',company:'Test',products:[{code:'decision_ledger',name:'Decision Ledger',available:true,consumed:1,monthly_limit:100}]}],error:null});
