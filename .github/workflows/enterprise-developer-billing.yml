@@ -5,6 +5,8 @@ on:
       - 'public/developers/**'
       - 'supabase/functions/enterprise-developer-billing*/**'
       - 'docs/enterprise-developer-billing.review.sql'
+      - 'docs/enterprise-developer-standard-plans.review.sql'
+      - 'tests/enterprise-developer-standard-plans*'
       - 'tests/enterprise-developer-billing*'
       - '.github/workflows/enterprise-developer-billing.yml'
 jobs:
@@ -45,3 +47,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/enterprise-developer-billing.fixture.sql
           psql -v ON_ERROR_STOP=1 -f docs/enterprise-developer-billing.review.sql
           psql -v ON_ERROR_STOP=1 -f tests/enterprise-developer-billing.behavior.sql
+          psql -v ON_ERROR_STOP=1 -f tests/enterprise-developer-standard-plans.fixture.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-developer-standard-plans.review.sql
+          psql -v ON_ERROR_STOP=1 -f tests/enterprise-developer-standard-plans.behavior.sql
