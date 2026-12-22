@@ -38,6 +38,7 @@ jobs:
       - name: Verify the full pinned manifest against Git objects
         run: |
           git fetch --no-tags origin da2f314e2d09b958a8372edce32ae10959ead260
+          git fetch --no-tags origin 3abb886752d11b85cd17115d51f2427f9a21f203
           python3 scripts/frankfurt-history-audit.py --verify-git
       - name: Replay first twelve migrations only in a disposable database
         shell: bash
