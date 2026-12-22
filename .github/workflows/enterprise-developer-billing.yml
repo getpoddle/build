@@ -1,0 +1,47 @@
+name: Enterprise developer billing
+on:
+  pull_request:
+    paths:
+      - 'public/developers/**'
+      - 'supabase/functions/enterprise-developer-billing*/**'
+      - 'docs/enterprise-developer-billing.review.sql'
+      - 'tests/enterprise-developer-billing*'
+      - '.github/workflows/enterprise-developer-billing.yml'
+jobs:
+  billing:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: billing_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: local_test_only
+      PGDATABASE: billing_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.9
+      - run: node --test tests/enterprise-developer-billing.test.mjs tests/enterprise-developer-console.test.mjs
+      - run: node --check public/developers/console.js
+      - run: deno check --node-modules-dir=auto supabase/functions/enterprise-developer-billing/index.ts supabase/functions/enterprise-developer-billing-webhook/index.ts
+      - run: |
+          psql -v ON_ERROR_STOP=1 -f tests/enterprise-developer-console.fixture.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-developer-console.review.sql
+          psql -v ON_ERROR_STOP=1 -f tests/enterprise-developer-billing.fixture.sql
+          psql -v ON_ERROR_STOP=1 -f docs/enterprise-developer-billing.review.sql
+          psql -v ON_ERROR_STOP=1 -f tests/enterprise-developer-billing.behavior.sql

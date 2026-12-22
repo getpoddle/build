@@ -218,3 +218,9 @@ verify_jwt = false
 # Independent developer console; email challenges and opaque sessions are checked inside the handler.
 [functions.enterprise-developer-console]
 verify_jwt = false
+
+# API billing has an independent verified console session and Stripe webhook signature.
+[functions.enterprise-developer-billing]
+verify_jwt = false
+[functions.enterprise-developer-billing-webhook]
+verify_jwt = false
