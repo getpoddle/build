@@ -45,7 +45,7 @@ jobs:
       - run: node --test tests/enterprise-developer-billing.test.mjs tests/enterprise-developer-console.test.mjs
       - run: node --check public/developers/console.js
       - run: deno test supabase/functions/_shared/enterprise-api-cost-guard_test.ts
-      - run: deno check supabase/functions/_shared/enterprise-war-room-execution.ts supabase/functions/_shared/enterprise-quick-analysis-execution.ts supabase/functions/enterprise-api-quick-analysis/index.ts
+      - run: deno check --node-modules-dir=auto supabase/functions/_shared/enterprise-war-room-execution.ts supabase/functions/_shared/enterprise-quick-analysis-execution.ts supabase/functions/enterprise-api-quick-analysis/index.ts
       - run: deno check --node-modules-dir=auto supabase/functions/enterprise-developer-billing/index.ts supabase/functions/enterprise-developer-billing-webhook/index.ts
       - run: |
           psql -v ON_ERROR_STOP=1 -f tests/enterprise-developer-console.fixture.sql
