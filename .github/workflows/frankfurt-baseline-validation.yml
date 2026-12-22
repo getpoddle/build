@@ -9,6 +9,10 @@ on:
       - 'supabase/migrations/20261218122500_enterprise_api_decision_registration.sql'
       - 'docs/enterprise-linked-quick-analysis.review.sql'
       - 'docs/enterprise-automatic-unified-response.review.sql'
+      - 'docs/enterprise-developer-console.review.sql'
+      - 'docs/enterprise-developer-billing.review.sql'
+      - 'docs/enterprise-developer-standard-plans.review.sql'
+      - 'docs/enterprise-api-commercial-cost-controls.review.sql'
       - '.github/workflows/frankfurt-baseline-validation.yml'
   workflow_dispatch:
 permissions:
