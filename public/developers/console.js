@@ -8,16 +8,16 @@ async function call(body,auth=false){
  const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(auth&&session?{Authorization:"Bearer "+session}:{})},body:JSON.stringify(body),cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"});
  const data=await response.json().catch(()=>({error:"The authentication service returned an invalid response. Please try again or contact support."}));if(!response.ok){if(auth&&response.status===401){session=null;clearSecret();show("registration");}throw Error(data.error||"Request unavailable.");}return data;
 }
-function mode(register){registering=register;el("company-label").hidden=!register;el("company").required=register;el("register-mode").setAttribute("aria-pressed",String(register));el("signin-mode").setAttribute("aria-pressed",String(!register));status("");}
+function mode(register){registering=register;el("company-label").hidden=!register;el("company").required=register;el("send").textContent=register?"Register company":"Send sign-in link";el("notice").textContent=register?"We will email a secure verification link. Your company appears in the super-admin onboarding list after verification; API access requires a subscription and licence.":"We will send a secure sign-in link to your registered email address.";el("register-mode").setAttribute("aria-pressed",String(register));el("signin-mode").setAttribute("aria-pressed",String(!register));status("");}
 el("register-mode").onclick=()=>mode(true);el("signin-mode").onclick=()=>mode(false);
 // Confirm the authentication controls were initialized; otherwise the HTML keeps a visible loading warning.
 status("");
 async function busy(button,fn){button.disabled=true;status("Connecting securely…");try{await fn();}catch(e){status(e instanceof Error?e.message:"Request unavailable. Please retry.");}finally{button.disabled=false;}}
-el("signup").onsubmit=e=>{e.preventDefault();void busy(el("send"),async()=>{await call({action:"begin",email:el("email").value,...(registering?{company:el("company").value}:{})});status("Check your inbox for a sign-in link. If you have requested several links, wait before trying again.");});};
+el("signup").onsubmit=e=>{e.preventDefault();void busy(el("send"),async()=>{await call({action:"begin",email:el("email").value,...(registering?{company:el("company").value}:{})});status(registering?"Check your inbox to verify your email and complete company registration. Your company will appear for administrator review after verification.":"Check your inbox for a sign-in link. If you have requested several links, wait before trying again.");});};
 const match=/^#verify=([0-9a-f]{64})$/.exec(location.hash);
 if(match){challenge=match[1];history.replaceState(null,"",location.pathname);show("verification");}
 else if(new URLSearchParams(location.search).has("checkout")){history.replaceState(null,"",location.pathname);mode(false);status("Sign in to check your subscription. Access activates only after the payment is confirmed.");}
-el("new-link").onclick=()=>{challenge=null;show("registration");status("");};
+el("new-link").onclick=()=>{challenge=null;show("registration");status("Enter your email to request a new verification link.");};
 el("verify").onclick=()=>void busy(el("verify"),async()=>{if(!challenge)return;const data=await call({action:"verify",token:challenge});challenge=null;if(data.status==="registration_required"){show("registration");mode(true);status("Create a developer account first.");return;}if(data.status==="existing_company_contact"){show("registration");status("This email is already a Poddle company contact. Contact support to link access securely.");return;}if(data.status!=="verified"||!data.session)throw Error("Verification unavailable.");session=data.session;await refresh();});
 function clearSecret(){el("issued-secret").value="";el("secret-panel").hidden=true;}
 el("dismiss-secret").onclick=clearSecret;
