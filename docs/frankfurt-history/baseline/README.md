@@ -150,3 +150,7 @@ tenant access. A full production migration still requires the private
 review of nine withheld routines (including administrator and email
 safeguards), complete role/ACL and reference-data review, safe private
 history backup, full platform replay, and verified branch creation.
+
+### Populated commercial authorization rehearsal
+
+After the existing schema, policy, trigger and ACL parity checks, the isolated transaction creates two synthetic organizations through the recovered signup and commercial audit triggers, explicitly models only the service role's required grants/RLS bypass, and verifies organization-owned decision registration, provenance and lifecycle, duplicate/capacity denial without quota consumption, cross-tenant unified response denial, and licence suspension. The synthetic rows and role changes are rolled back; the test does not send emails or invoke models, import customer data, or validate the complete managed platform or historic production grants. This remains a release rehearsal, not authorization to change production history.
