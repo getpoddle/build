@@ -10,7 +10,7 @@ spec=importlib.util.spec_from_file_location('audit',root/'scripts/frankfurt-hist
 audit=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--count',type=int,choices=(12,64),default=12)
+parser.add_argument('--count',type=int,choices=(12,64,70),default=12)
 args=parser.parse_args()
 rows=audit.load_manifest(root/'docs/frankfurt-history')
 if len(rows)<args.count:
