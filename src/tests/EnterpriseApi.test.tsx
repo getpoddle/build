@@ -11,7 +11,7 @@ vi.mock('../components/admin/EnterpriseApiDevelopers',()=>({default:()=>null}));
 vi.mock('../components/admin/EnterpriseApiCosts',()=>({default:()=>null}));
 vi.mock('../components/admin/EnterpriseApiCommercial',()=>({default:()=>null}));
 afterEach(()=>{cleanup();vi.clearAllMocks();});
-function setup(withContract=false,withAgent=false,withWorkforce=false){
+function setup(withContract=false,withAgent=false,withWorkforce=false,onManageCustomer?: (id:string)=>void){
  const accounts=[{id:'a',legal_company_name:'Internal A',status:'active',organization_id:'org-a'},{id:'b',legal_company_name:'Internal B',status:'paused',organization_id:'org-b'}];
  const products=[{code:'decision_ledger',display_name:'Decision Ledger',family:'governance',enabled:true,runtime_ready:true},...(withAgent?[{code:'decision_assurance',display_name:'Decision Assurance',family:'governance',enabled:true,runtime_ready:true},{code:'delegation_of_authority',display_name:'Delegation of Authority',family:'governance',enabled:true,runtime_ready:true},{code:'war_room',display_name:'War Room',family:'decision_intelligence',enabled:true,runtime_ready:true},{code:'evidence_verification',display_name:'Evidence Verification',family:'governance',enabled:true,runtime_ready:true}]:[])];
  let entitlements:Record<string,unknown>[]=withAgent?products.map(p=>({account_id:'a',contract_id:'c',product_code:p.code,enabled:true,monthly_limit:10,requests_per_minute:10,valid_from:'2026-01-01T00:00:00Z',valid_until:'2027-01-01T00:00:00Z'})):[];
@@ -24,8 +24,8 @@ function setup(withContract=false,withAgent=false,withWorkforce=false){
   if(name==='enterprise_api_admin_allocate_public_suites'){entitlements=args.p_include.map((product_code:string)=>({account_id:'a',contract_id:'c',product_code,enabled:true,monthly_limit:args.p_limit,requests_per_minute:args.p_rate,valid_from:args.p_from,valid_until:args.p_until}));return {data:{status:'ok'},error:null};}
   return {data:{products,keys:withWorkforce?[{id:'key-a',account_id:'a',expires_at:'2027-01-01T00:00:00Z',revoked_at:null}]:[],entitlements,scopes:withWorkforce?['decision_ledger','decision_assurance','delegation_of_authority'].map(product_code=>({key_id:'key-a',product_code})):[],usage:[]},error:null};
  });
- mocks.from.mockImplementation((table:string)=>({select:()=>table==='enterprise_accounts'?{order:async()=>({data:accounts,error:null})}:Promise.resolve({data:withContract?(table==='enterprise_licences'?[{account_id:'a',contract_id:'c',organization_id:'org-a',status:'active',access_start:'2026-01-01',access_end:'2027-01-01'}]:[{id:'c',account_id:'a',status:'active',start_date:'2026-01-01',end_date:'2027-01-01'}]):[],error:null})}));
- render(<EnterpriseApi/>);
+ mocks.from.mockImplementation((table:string)=>({insert:(row:any)=>({select:()=>({single:async()=>{accounts.push({id:'new-company',legal_company_name:row.legal_company_name,status:row.status,organization_id:null as any});return {data:{id:'new-company'},error:null};}})}),select:()=>table==='enterprise_accounts'?{order:async()=>({data:accounts,error:null})}:Promise.resolve({data:withContract?(table==='enterprise_licences'?[{account_id:'a',contract_id:'c',organization_id:'org-a',status:'active',access_start:'2026-01-01',access_end:'2027-01-01'}]:[{id:'c',account_id:'a',status:'active',start_date:'2026-01-01',end_date:'2027-01-01'}]):[],error:null})}));
+ render(<EnterpriseApi onManageCustomer={onManageCustomer}/>);
 }
 describe('enterprise admin navigation',()=>{
  it('opens searchable catalogue and filters capabilities',async()=>{
@@ -40,7 +40,7 @@ describe('enterprise admin navigation',()=>{
   expect((screen.getByLabelText('Contract') as HTMLSelectElement).options.length).toBe(1);
   expect(screen.queryByRole('button',{name:'Save enterprise configuration'})).toBeNull();
   fireEvent.change(screen.getByLabelText('Customer'),{target:{value:'b'}});
-  expect(screen.getByText('This account is not active. Activate it before testing access.')).toBeTruthy();
+  expect(screen.getByText('This customer is not active. Complete customer setup before issuing live access.')).toBeTruthy();
   expect(mocks.rpc.mock.calls.some(([name])=>name==='enterprise_api_admin_allocate_public_suites')).toBe(false);
  });
  it('allocates a suite through the bulk RPC',async()=>{
@@ -152,4 +152,18 @@ it('issues a distinct signed source credential with only its public key',async()
  fireEvent.click(screen.getByRole('button',{name:'Generate API key (test)'}));
  await waitFor(()=>expect(mocks.functions.invoke).toHaveBeenCalledWith('enterprise-api-admin-credential',expect.objectContaining({body:expect.objectContaining({account_id:'a',products:['evidence_verification'],action_verifier:{name:'ERP verifier',authority_reference:'DOC-3',public_key_hex:'a'.repeat(64)}})})));
  expect(await screen.findByText(/Action verifier ID: verifier-fixture/)).toBeTruthy();
+});
+
+it('registers a company directly and routes to commercial setup without issuing a credential',async()=>{
+ const manage=vi.fn();
+ setup(false,false,false,manage);
+ fireEvent.click(await screen.findByRole('button',{name:'Add company'}));
+ fireEvent.change(screen.getByLabelText('Legal company name'),{target:{value:'New Company'}});
+ fireEvent.change(screen.getByLabelText('Contact email'),{target:{value:'contact@example.invalid'}});
+ fireEvent.click(screen.getByRole('button',{name:'Register company'}));
+ await screen.findByRole('option',{name:'New Company (onboarding)'});
+ expect((screen.getByLabelText('Customer') as HTMLSelectElement).value).toBe('new-company');
+ fireEvent.click(screen.getByRole('button',{name:'Manage company & licence'}));
+ expect(manage).toHaveBeenCalledWith('new-company');
+ expect(mocks.functions.invoke).not.toHaveBeenCalled();
 });

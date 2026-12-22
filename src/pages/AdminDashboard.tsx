@@ -66,6 +66,7 @@ interface ModerationAction {
 
 export default function AdminDashboard() {
   const [adminView, setAdminView] = useState<AdminView>('overview');
+  const [enterpriseCustomerId,setEnterpriseCustomerId]=useState('');
   const [users, setUsers] = useState<UserStats[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -456,6 +457,7 @@ export default function AdminDashboard() {
   ] as const;
   const current = groups.flatMap(g=>Array.from(g.items as readonly {id:AdminView;label:string;description:string}[])).find(item=>item.id===adminView);
   function navigate(view:AdminView){
+    setEnterpriseCustomerId('');
     setAdminView(view);
     if(view==='workspaces') void loadAdminWorkspaces();
     if(view==='upgrades') void loadUpgradeRequests('pending');
@@ -486,10 +488,10 @@ export default function AdminDashboard() {
           <EnterpriseEnquiries />
         )}
 
-        {adminView === 'enterprise-api' && <EnterpriseApi />}
+        {adminView === 'enterprise-api' && <EnterpriseApi initialAccountId={enterpriseCustomerId} onManageCustomer={id=>{setEnterpriseCustomerId(id);setAdminView('commercial');}} />}
 
         {adminView === 'commercial' && (
-          <EnterpriseCommercial />
+          <EnterpriseCommercial initialAccountId={enterpriseCustomerId||undefined} onOpenApi={id=>{setEnterpriseCustomerId(id);setAdminView('enterprise-api');}} />
         )}
 
         {adminView === 'contact-enquiries' && (

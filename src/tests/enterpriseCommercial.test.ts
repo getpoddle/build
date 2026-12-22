@@ -203,7 +203,9 @@ describe('Phase 2 — admin dashboard integration', () => {
 
   it('commercial section is a dashboard view and rendered on its own route', () => {
     expect(dashboard).toContain("'commercial'");
-    expect(dashboard).toMatch(/adminView === 'commercial' && \(\s*<EnterpriseCommercial \/>/s);
+    expect(dashboard).toMatch(/adminView === 'commercial' && \(\s*<EnterpriseCommercial\s+initialAccountId=/s);
+    expect(dashboard).toContain("onOpenApi={id=>{setEnterpriseCustomerId(id);setAdminView('enterprise-api');}}");
+    expect(dashboard).toContain("onManageCustomer={id=>{setEnterpriseCustomerId(id);setAdminView('commercial');}}");
     expect(dashboard).toContain("import EnterpriseCommercial from '../components/admin/EnterpriseCommercial'");
   });
 
