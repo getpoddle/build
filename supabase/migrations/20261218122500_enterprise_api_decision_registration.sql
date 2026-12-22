@@ -353,7 +353,7 @@ GRANT EXECUTE ON FUNCTION public.enterprise_api_read_reported_outcomes(text,uuid
 -- Credential self-inspection: no secret, other key, personal contact, billing,
 -- or unlicensed product information is returned. Database authorization only;
 -- the Edge runtime can additionally disable specific products.
-CREATE FUNCTION public.enterprise_api_read_access(p_digest text)
+CREATE OR REPLACE FUNCTION public.enterprise_api_read_access(p_digest text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO '' AS $$
  SELECT jsonb_build_object('status','ok','account_id',e.id,'organization_name',e.legal_company_name,'credential_expires_at',k.expires_at,'usage_month',date_trunc('month',now() AT TIME ZONE 'UTC')::date,
  'capabilities',coalesce((SELECT jsonb_agg(jsonb_build_object('code',p.code,'name',p.display_name,'monthly_limit',en.monthly_limit,'consumed',coalesce(u.consumed,0),'remaining',greatest(en.monthly_limit-coalesce(u.consumed,0),0),'requests_per_minute',en.requests_per_minute,'valid_until',en.valid_until) ORDER BY p.display_name)
