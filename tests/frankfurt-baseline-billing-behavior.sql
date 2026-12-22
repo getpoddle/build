@@ -115,21 +115,18 @@ BEGIN
  r:=public.enterprise_api_checkout_usage(session);
  IF r->>'governance_used' IS DISTINCT FROM '1000' OR r->>'quick_used' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'Usage mismatch at limit'; END IF;
  g:=public.enterprise_api_checkout_claim(attempt,'sub_CI','cus_CI','evt_CI3');
- IF public.enterprise_api_checkout_apply(attempt,g,'evt_CI3','sub_CI','cus_CI','price_CIDeveloper','usd',0,false,false,start_at,end_at) IS DISTINCT FROM 'inactive'
- OR public.enterprise_api_reserve_request(digest,'quick_analysis',gen_random_uuid())->>'status' IS DISTINCT FROM 'unauthorized'
- THEN RAISE EXCEPTION 'Failed payment did not suspend licensed access'; END IF;
+ IF public.enterprise_api_checkout_apply(attempt,g,'evt_CI3','sub_CI','cus_CI','price_CIDeveloper','usd',0,false,false,start_at,end_at) IS DISTINCT FROM 'inactive' THEN RAISE EXCEPTION 'Failed payment event status mismatch'; END IF;
+ IF public.enterprise_api_reserve_request(digest,'quick_analysis',gen_random_uuid())->>'status' IS DISTINCT FROM 'unauthorized' THEN RAISE EXCEPTION 'Failed payment did not suspend licensed access'; END IF;
  g:=public.enterprise_api_checkout_claim(attempt,'sub_CI','cus_CI','evt_CI4');
- IF public.enterprise_api_checkout_apply(attempt,g,'evt_CI4','sub_CI','cus_CI','price_CIDeveloper','usd',9900,true,false,start_at,end_at) IS DISTINCT FROM 'active'
- OR (SELECT count(*) FROM public.enterprise_licences WHERE account_id=account)<>1
- THEN RAISE EXCEPTION 'Renewal created duplicate licence or failed'; END IF;
+ IF public.enterprise_api_checkout_apply(attempt,g,'evt_CI4','sub_CI','cus_CI','price_CIDeveloper','usd',9900,true,false,start_at,end_at) IS DISTINCT FROM 'active' THEN RAISE EXCEPTION 'Renewal event status mismatch'; END IF;
+ IF (SELECT count(*) FROM public.enterprise_licences WHERE account_id=account)<>1 THEN RAISE EXCEPTION 'Renewal created duplicate licence'; END IF;
  UPDATE public.enterprise_licences SET status='suspended',suspended_at=clock_timestamp() WHERE id=licence;
  g:=public.enterprise_api_checkout_claim(attempt,'sub_CI','cus_CI','evt_CI5');
  IF public.enterprise_api_checkout_apply(attempt,g,'evt_CI5','sub_CI','cus_CI','price_CIDeveloper','usd',9900,true,false,start_at,end_at) IS DISTINCT FROM 'manual_review'
  THEN RAISE EXCEPTION 'Manual hold bypassed'; END IF;
  g:=public.enterprise_api_checkout_claim(attempt,'sub_CI','cus_CI','evt_CI6');
- IF public.enterprise_api_checkout_apply(attempt,g,'evt_CI6','sub_CI','cus_CI','price_CIDeveloper','usd',0,false,true,start_at,end_at) IS DISTINCT FROM 'inactive'
- OR EXISTS(SELECT 1 FROM public.enterprise_contracts WHERE account_id=account AND status='active')
- THEN RAISE EXCEPTION 'Cancellation did not expire contract'; END IF;
+ IF public.enterprise_api_checkout_apply(attempt,g,'evt_CI6','sub_CI','cus_CI','price_CIDeveloper','usd',0,false,true,start_at,end_at) IS DISTINCT FROM 'inactive' THEN RAISE EXCEPTION 'Cancellation event status mismatch'; END IF;
+ IF EXISTS(SELECT 1 FROM public.enterprise_contracts WHERE account_id=account AND status='active') THEN RAISE EXCEPTION 'Cancellation did not expire contract'; END IF;
 END $billing$;
 RESET ROLE;
 SET CONSTRAINTS ALL IMMEDIATE;
