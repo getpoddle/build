@@ -38,8 +38,8 @@ jobs:
       - name: Hash-check exact bounded prefix
         run: |
           set -euo pipefail
-          python3 scripts/frankfurt-history-prefix.py --count 64 > "$RUNNER_TEMP/frankfurt-extended.txt"
-          test "$(wc -l < "$RUNNER_TEMP/frankfurt-extended.txt")" -eq 64
+          python3 scripts/frankfurt-history-prefix.py --count 70 > "$RUNNER_TEMP/frankfurt-extended.txt"
+          test "$(wc -l < "$RUNNER_TEMP/frankfurt-extended.txt")" -eq 70
       - name: Replay only in disposable PostgreSQL
         run: |
           set -euo pipefail
