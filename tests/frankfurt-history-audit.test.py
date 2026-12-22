@@ -11,9 +11,9 @@ spec.loader.exec_module(audit)
 class AuditTests(unittest.TestCase):
     def test_inventory(self):
         rows=audit.load_manifest(root/'docs/frankfurt-history')
-        self.assertEqual(len(rows),549)
+        self.assertEqual(len(rows),550)
         self.assertEqual(sum(r['match']=='decoded' for r in rows),427)
-        self.assertEqual(sum(r['match']=='exact' for r in rows),34)
+        self.assertEqual(sum(r['match']=='exact' for r in rows),35)
         self.assertEqual(sum(r['match']=='unresolved' for r in rows),88)
         self.assertEqual(rows[0]['version'],'20260129135215')
         sql=audit.make_query(rows)
