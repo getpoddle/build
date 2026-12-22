@@ -6,11 +6,13 @@ const status=message=>{el("status").textContent=message;};
 function show(page){for(const id of ["registration","verification","dashboard"])el(id).hidden=id!==page;}
 async function call(body,auth=false){
  const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json",...(auth&&session?{Authorization:"Bearer "+session}:{})},body:JSON.stringify(body),cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"});
- const data=await response.json();if(!response.ok){if(auth&&response.status===401){session=null;clearSecret();show("registration");}throw Error(data.error||"Request unavailable.");}return data;
+ const data=await response.json().catch(()=>({error:"The authentication service returned an invalid response. Please try again or contact support."}));if(!response.ok){if(auth&&response.status===401){session=null;clearSecret();show("registration");}throw Error(data.error||"Request unavailable.");}return data;
 }
 function mode(register){registering=register;el("company-label").hidden=!register;el("company").required=register;el("register-mode").setAttribute("aria-pressed",String(register));el("signin-mode").setAttribute("aria-pressed",String(!register));status("");}
 el("register-mode").onclick=()=>mode(true);el("signin-mode").onclick=()=>mode(false);
-async function busy(button,fn){button.disabled=true;status("");try{await fn();}catch(e){status(e instanceof Error?e.message:"Request unavailable.");}finally{button.disabled=false;}}
+// Confirm the authentication controls were initialized; otherwise the HTML keeps a visible loading warning.
+status("");
+async function busy(button,fn){button.disabled=true;status("Connecting securely…");try{await fn();}catch(e){status(e instanceof Error?e.message:"Request unavailable. Please retry.");}finally{button.disabled=false;}}
 el("signup").onsubmit=e=>{e.preventDefault();void busy(el("send"),async()=>{await call({action:"begin",email:el("email").value,...(registering?{company:el("company").value}:{})});status("Check your inbox for a sign-in link. If you have requested several links, wait before trying again.");});};
 const match=/^#verify=([0-9a-f]{64})$/.exec(location.hash);
 if(match){challenge=match[1];history.replaceState(null,"",location.pathname);show("verification");}
