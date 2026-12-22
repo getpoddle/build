@@ -13,4 +13,7 @@ BEGIN
   IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.'||name) AND contype='f' AND confrelid='public.profiles'::regclass)
   THEN RAISE EXCEPTION 'Historical profile foreign key missing: %',name; END IF;
  END LOOP;
-END $$;
+ IF NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='profiles' AND column_name='verified')
+ OR to_regprocedure('public.check_verification_eligibility(uuid)') IS NULL
+ OR to_regprocedure('public.notify_new_follower()') IS NULL THEN RAISE EXCEPTION 'March verification/notification checkpoint missing'; END IF;
+END $;
