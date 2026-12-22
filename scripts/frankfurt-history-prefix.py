@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Verify the first twelve historical sources and print isolated replay paths."""
+"""Verify an explicitly bounded historical prefix and print isolated replay paths."""
+import argparse
 import hashlib
 import pathlib
 import sys
@@ -8,8 +9,13 @@ root = pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('audit',root/'scripts/frankfurt-history-audit.py')
 audit=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--count',type=int,choices=(12,64),default=12)
+args=parser.parse_args()
 rows=audit.load_manifest(root/'docs/frankfurt-history')
-for row in rows[:12]:
+if len(rows)<args.count:
+    raise SystemExit('Incomplete manifest')
+for row in rows[:args.count]:
     version=row['version']
     if row['match']=='unresolved':
         # Review-only recovery, never a migration in supabase/migrations.
