@@ -1,0 +1,1 @@
+revoke execute on function public.delete_user_account(uuid), public.create_workspace_invite(uuid,text,uuid) from public, anon, authenticated; grant execute on function public.delete_user_account(uuid), public.create_workspace_invite(uuid,text,uuid) to service_role;

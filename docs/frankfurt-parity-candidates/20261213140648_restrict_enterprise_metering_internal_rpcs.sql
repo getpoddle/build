@@ -1,0 +1,7 @@
+revoke execute on function _enterprise_entitlement_core(uuid) from public, anon, authenticated; grant execute on function _enterprise_entitlement_core(uuid) to service_role;
+revoke execute on function enterprise_consume_ai_session(uuid,uuid,uuid,text) from public, anon, authenticated; grant execute on function enterprise_consume_ai_session(uuid,uuid,uuid,text) to service_role;
+revoke execute on function enterprise_evaluate_usage_alerts(uuid,date) from public, anon, authenticated; grant execute on function enterprise_evaluate_usage_alerts(uuid,date) to service_role;
+revoke execute on function enterprise_finalize_ai_consumption(uuid,text,text,integer,integer,text,numeric) from public, anon, authenticated; grant execute on function enterprise_finalize_ai_consumption(uuid,text,text,integer,integer,text,numeric) to service_role;
+revoke execute on function enterprise_reconcile_ai_consumption(uuid,text) from public, anon, authenticated; grant execute on function enterprise_reconcile_ai_consumption(uuid,text) to service_role;
+revoke execute on function enterprise_record_ai_consumption_system(uuid,uuid,uuid,text,text,text,integer,integer,text,numeric,text,text) from public, anon, authenticated; grant execute on function enterprise_record_ai_consumption_system(uuid,uuid,uuid,text,text,text,integer,integer,text,numeric,text,text) to service_role;
+revoke execute on function enterprise_reserve_ai_session(uuid,uuid,uuid,text,text) from public, anon, authenticated; grant execute on function enterprise_reserve_ai_session(uuid,uuid,uuid,text,text) to service_role;
