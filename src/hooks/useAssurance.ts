@@ -19,6 +19,7 @@ export function useAssuranceDataset(): {
   dataset: AssuranceDataset | undefined;
   loading: boolean;
   error: Error | null;
+  refetch: () => void;
 } {
   const { user } = useAuth();
   const { workspaces } = useUserWorkspaces();
@@ -68,5 +69,6 @@ export function useAssuranceDataset(): {
     dataset: datasetQuery.data,
     loading: orgsQuery.isPending || datasetQuery.isPending,
     error: (orgsQuery.error ?? datasetQuery.error) as Error | null,
+    refetch: () => { void orgsQuery.refetch(); void datasetQuery.refetch(); },
   };
 }
