@@ -2,41 +2,41 @@
 
 ## Product intent & audience
 
-- Supabase-backed web app (live at poddleme.com) with approval workflows requiring multiple independent approvers.
-- Includes a decision trail / audit view showing approval events and organization-scoped membership.
+- Poddle (live at poddleme.com): enterprise accountability layer for AI and organizational decisions, built on Supabase (Frankfurt backend is primary infrastructure).
+- Core surfaces: Governance Dashboard, Decision Ledger (institutional memory), Decision Trail/audit, Approvals, Assurance, Exposure, Outcome Intelligence, Agent Workforce, Pattern Intelligence.
+- Audience is executive/enterprise users; the governance dashboard now opens on an "Executive" tab aggregating accountability metrics, unresolved risks, outstanding approvals, overdue outcome evaluations, and decision patterns — every metric from real data and deep-linked to underlying records.
 
 ## Brand personality & voice
 
-- Production-grade, not template-feeling (per `.bolt/prompt`); UI expected to feel polished and complete.
-- Interface text uses clear, human-readable labels (e.g. "X of Y approvers selected") rather than raw IDs or event-type codes.
+- Production-grade, not template-feeling (per `.bolt/prompt`); interface text uses clear human-readable labels (e.g. "X of Y approvers selected"), never raw IDs or event-type codes.
+- Honest attribution in UI: imported decisions labelled "Imported — provenance self-reported"; unverified claims and missing reviews are surfaced, not hidden.
 
 ## Visual design & UX direction
 
-- Stack: Vite + React (JSX), Tailwind CSS, Lucide React icons; TypeScript throughout.
-- Approval panel: approver rows render as selectable list with visible checkbox + checkmark; selected rows get distinct background, green border, and checkmark.
-- Multi-select approver view is shown by default.
-- Submission disabled until ≥ 2 approvers selected; live counter shown.
-- Name fallback chain: full name → first/last name → username → "Member ID" + 8-char identifier.
-- Organization names resolved via authorized data; event types rendered as human-readable labels in Decision Trail.
-- Components must be imported and rendered in active routes to count as done.
+- Stack: Vite + React (JSX), Tailwind CSS, Lucide React icons, react-query conventions; TypeScript throughout.
+- Decision lifecycle strip (intake → analysis → evidence review → deliberation → authorization → decision record → outcome evaluation → institutional memory) appears on both the Executive tab (clickable, live counts) and the Decision Ledger header (showing current stage) — reuse this pattern for lifecycle continuity.
+- Approval panel: selectable approver rows with visible checkbox; selected rows get distinct background, green border, checkmark; submission disabled until ≥ 2 approvers with a live counter.
+- Name fallback chain: full name → first/last → username → "Member ID" + 8-char identifier.
+- Reuse existing navigation, shared Bars/Donut components, and deep-link cards rather than new layouts; components must be rendered in active routes to count as done.
 
 ## Decisions, constraints & rationale
 
-- Do not modify Supabase approval RPCs or existing approval/security logic; preserve RLS and authorization rules.
-- Do not recreate or reapply already-applied backend migrations or redeploy Edge Functions.
-- The confidential-evidence direct-storage lockdown (deny direct download on confidential objects) is ALREADY APPLIED to production. It was part of the applied Phase 1 storage lockdown; do not recreate or reapply it. The `.phase1-storage/migration/20261130140100_storage_deny_direct_confidential_download.sql` file is a historical record, not pending work.
-- Account deletion: there is no literal ACCOUNT_DELETION_SUSPENDED status in the database. The state is a non-null `profiles.deletion_requested_at` while the `cleanup-expired-account-deletions` cron is disabled (verified inactive in live `cron.job`). UI must state automated deletion is suspended, data is not removed, and recovery uses the explicit Restore action within 7 days — signing in alone does not restore.
-- Ownership transfer: unresolved (including expired) requests block new ones; the UI must keep expired requests visible and cancellable. `ownership_transfer_requests` is participant-only readable, so the pending card may legitimately be hidden from other viewers.
-- Approval rights are separated from platform administration: approval actions only move decision status through audited lifecycle functions; they cannot change roles, members, or org settings.
-- Approver eligibility is enforced server-side: only workspace owners/admins can be approvers.
-- Delegation of Authority: integration points exist only in prepared, unapplied migrations; not enabled or published.
-- Reuse/modify existing live components directly; avoid creating separate unused components.
+- Do not modify Supabase approval RPCs, approval/security logic, RLS, or authorization rules; do not change production auth or billing; preserve Frankfurt backend.
+- Do not recreate/reapply applied migrations (including the Phase 1 confidential-evidence direct-storage lockdown, already in production; `20261130140100_storage_deny_direct_confidential_download.sql` is historical record only). Never auto-apply migrations.
+- Do not introduce mock production data; all metrics must come from existing RPCs/tables: `get_organization_governance_dashboard`, `get_organization_pattern_intelligence`, `enterprise_api_organization_agent_grants`, shared assurance engine.
+- Do not modify PoddleUS.
+- Delegation of Authority remains unapplied/flag-off; Executive tab excludes authority-grant metrics accordingly.
+- Account deletion: no literal suspended status; state is non-null `profiles.deletion_requested_at` with the `cleanup-expired-account-deletions` cron disabled. UI must state deletion is suspended, data intact, recovery via explicit Restore within 7 days (signing in alone does not restore).
+- Ownership transfer: unresolved/expired requests block new ones; expired requests stay visible and cancellable; `ownership_transfer_requests` is participant-only readable so pending cards may be hidden from other viewers.
+- Approval rights are separate from platform administration (audited lifecycle functions only); approver eligibility enforced server-side (workspace owners/admins only).
+- Institutional memory search covers title, rationale, category, origin, model, role, ID; filters for date range, category, review assessment, imported provenance; related-decision discovery currently matches recorded category only.
+- Assurance hook exposes `refetch`; Executive tab shares the assurance engine's query key to avoid duplicate fetching.
+- Build environment: `npx tsc -b` is the only type-check (vite build does not type-check). The previously noted pre-existing TS6133 errors in untouched files have been resolved; typecheck is fully clean.
 - Project is not a Git repo; deployment is outside the assistant's control.
-- Build environment: `npx tsc -b` is the only type-check (vite build does not type-check). Known pre-existing TS6133 unused-variable errors in untouched files (CreateWorkspace.tsx ×2, EnterpriseCommercial.tsx, Auth.tsx, GuestHome.tsx) are compiler errors, not warnings, and are not regressions.
 
 ## Open questions & assumptions
 
-- Live visual verification on poddleme.com could not be performed; deployment pipeline and Git repo setup unconfirmed.
-- Whether a Git repo should be initialized remains undecided.
-- Exact set of human-readable event-label mappings may need expansion as new event types are added.
-- Whether ordinary members should ever be eligible as approvers (without admin privileges) is a product/policy question.
+- Live visual verification on poddleme.com not performed; deployment pipeline and Git repo setup unconfirmed (initializing a repo remains undecided).
+- Whether a backend similarity index should replace category-only related-decision matching.
+- Whether ordinary members should ever be eligible as approvers (product/policy question).
+- Human-readable event-label mappings may need expansion as new event types are added.
