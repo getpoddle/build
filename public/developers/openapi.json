@@ -3,12 +3,12 @@
   "info": {
     "title": "Poddle Enterprise API",
     "version": "1.0.0",
-    "description": "Release candidate. Branded domain pending DNS and runtime validation. Recorded governance data, not compliance certification."
+    "description": "Release candidate. Branded gateway is publicly reachable; authenticated end-to-end validation remains required. Recorded governance data, not compliance certification."
   },
   "servers": [
     {
       "url": "https://api.poddleme.com",
-      "description": "Proposed production domain"
+      "description": "Branded production API gateway"
     }
   ],
   "paths": {
