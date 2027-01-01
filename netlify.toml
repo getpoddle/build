@@ -198,6 +198,13 @@ from = "/research"
 to = "/research/index.html"
 status = 200
 
+# API hostname root only; preserve main homepage, developer paths and API routes.
+[[redirects]]
+from = "https://api.poddleme.com/"
+to = "https://api.poddleme.com/developers/"
+status = 302
+force = true
+
 # Versioned enterprise API gateway (before SPA fallback)
 [[redirects]]
 from = "/v1/*"

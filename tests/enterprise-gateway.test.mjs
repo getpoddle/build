@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {makeGateway} from "../netlify/functions/enterprise-gateway.mjs";
 const auth="Bearer pdl_live_"+"a".repeat(64);
 const request=(path,init={})=>new Request("https://api.poddleme.com"+path,init);
@@ -149,4 +150,69 @@ test("execution outcome reports and reads are authenticated, bounded and Frankfu
  assert.equal((await gateway(request(path+"?decision_id=example",{headers}))).status,200);
  assert.equal((await gateway(request(path,{method:"POST",headers,body:"x".repeat(8193)}))).status,413);
  assert.equal((await gateway(request(path))).status,401);
+});
+
+test("approved Poddle origin receives route-specific preflight without upstream or API key",async()=>{
+ const gateway=makeGateway(()=>{throw Error("preflight must not forward");});
+ const response=await gateway(request("/v1/war-room",{method:"OPTIONS",headers:{
+  origin:"https://poddleme.com","access-control-request-method":"POST",
+  "access-control-request-headers":"authorization, content-type, idempotency-key"
+ }}));
+ assert.equal(response.status,204);
+ assert.equal(response.headers.get("access-control-allow-origin"),"https://poddleme.com");
+ assert.equal(response.headers.get("access-control-allow-methods"),"POST");
+ assert.match(response.headers.get("access-control-allow-headers"),/Authorization/);
+ assert.equal(response.headers.get("access-control-allow-credentials"),null);
+ assert.match(response.headers.get("vary"),/Origin/);
+ assert.equal((await gateway(request("/v1/war-room",{method:"OPTIONS",headers:{
+  origin:"https://poddleme.com","access-control-request-method":"GET"
+ }}))).status,403);
+ assert.equal((await gateway(request("/v1/war-room",{method:"OPTIONS",headers:{
+  origin:"https://poddleme.com","access-control-request-method":"POST",
+  "access-control-request-headers":"x-untrusted"
+ }}))).status,403);
+});
+test("cross-origin response preserves authorization checks and exposes retry metadata",async()=>{
+ let forwarded=0;
+ const gateway=makeGateway(async()=>{forwarded++;return new Response('{"error":"quota"}',{status:429,headers:{"content-type":"application/json","retry-after":"30"}});});
+ const rejected=await gateway(request("/v1/access",{headers:{origin:"https://poddleme.com"}}));
+ assert.equal(rejected.status,401);
+ assert.equal(rejected.headers.get("access-control-allow-origin"),"https://poddleme.com");
+ assert.equal(forwarded,0);
+ const accepted=await gateway(request("/v1/access",{headers:{origin:"https://poddleme.com",authorization:auth}}));
+ assert.equal(accepted.status,429);
+ assert.equal(accepted.headers.get("access-control-allow-origin"),"https://poddleme.com");
+ assert.match(accepted.headers.get("access-control-expose-headers"),/Retry-After/);
+ assert.equal(accepted.headers.get("retry-after"),"30");
+ assert.equal(forwarded,1);
+});
+test("untrusted browser origins are rejected without forwarding",async()=>{
+ const gateway=makeGateway(()=>{throw Error("unexpected upstream");});
+ for(const origin of ["https://unrelated.example","https://poddleme.com.unrelated.example","null"]){
+  const res=await gateway(request("/v1/access",{headers:{origin,authorization:auth}}));
+  assert.equal(res.status,403);
+  assert.equal(res.headers.get("access-control-allow-origin"),null);
+  const preflight=await gateway(request("/v1/access",{method:"OPTIONS",headers:{origin,"access-control-request-method":"GET"}}));
+  assert.equal(preflight.status,403);
+  assert.equal(preflight.headers.get("access-control-allow-origin"),null);
+ }
+});
+
+test("API hostname root redirects without replacing the gateway or main SPA fallback",()=>{
+ const config=readFileSync(new URL("../netlify.toml",import.meta.url),"utf8");
+ const blocks=config.split("[[redirects]]").slice(1).map(block=>({
+  from:block.match(/^from\s*=\s*"([^"]+)"/m)?.[1],
+  to:block.match(/^to\s*=\s*"([^"]+)"/m)?.[1],
+  status:Number(block.match(/^status\s*=\s*(\d+)/m)?.[1]),
+  force:/^force\s*=\s*true/m.test(block)
+ }));
+ const root=blocks.find(b=>b.from==="https://api.poddleme.com/");
+ assert.deepEqual(root,{from:"https://api.poddleme.com/",to:"https://api.poddleme.com/developers/",status:302,force:true});
+ assert.equal(blocks.some(b=>b.from==="/"),false);
+ const api=blocks.findIndex(b=>b.from==="/v1/*");
+ const spa=blocks.findIndex(b=>b.from==="/*");
+ assert.ok(api>=0&&spa>api);
+ assert.equal(blocks[api].to,"/.netlify/functions/enterprise-gateway");
+ assert.equal(blocks[api].force,true);
+ assert.equal(blocks[spa].to,"/index.html");
 });

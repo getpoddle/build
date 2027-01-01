@@ -12,9 +12,16 @@ vi.mock('../components/admin/EnterpriseApiCosts',()=>({default:()=>null}));
 vi.mock('../components/admin/EnterpriseApiCommercial',()=>({default:()=>null}));
 afterEach(()=>{cleanup();vi.clearAllMocks();});
 function setup(withContract=false,withAgent=false,withWorkforce=false,onManageCustomer?: (id:string)=>void){
+ // Keep active test entitlements active regardless of when CI runs.
+ // Actual validity checks remain unchanged; only synthetic fixtures move.
+ const now=Date.now();
+ const validFrom=new Date(now-7*86400000).toISOString();
+ const validUntil=new Date(now+365*86400000).toISOString();
+ const contractStart=validFrom.slice(0,10);
+ const contractEnd=validUntil.slice(0,10);
  const accounts=[{id:'a',legal_company_name:'Internal A',status:'active',organization_id:'org-a'},{id:'b',legal_company_name:'Internal B',status:'paused',organization_id:'org-b'}];
  const products=[{code:'decision_ledger',display_name:'Decision Ledger',family:'governance',enabled:true,runtime_ready:true},...(withAgent?[{code:'decision_assurance',display_name:'Decision Assurance',family:'governance',enabled:true,runtime_ready:true},{code:'delegation_of_authority',display_name:'Delegation of Authority',family:'governance',enabled:true,runtime_ready:true},{code:'war_room',display_name:'War Room',family:'decision_intelligence',enabled:true,runtime_ready:true},{code:'evidence_verification',display_name:'Evidence Verification',family:'governance',enabled:true,runtime_ready:true}]:[])];
- let entitlements:Record<string,unknown>[]=withAgent?products.map(p=>({account_id:'a',contract_id:'c',product_code:p.code,enabled:true,monthly_limit:10,requests_per_minute:10,valid_from:'2026-01-01T00:00:00Z',valid_until:'2027-01-01T00:00:00Z'})):[];
+ let entitlements:Record<string,unknown>[]=withAgent?products.map(p=>({account_id:'a',contract_id:'c',product_code:p.code,enabled:true,monthly_limit:10,requests_per_minute:10,valid_from:validFrom,valid_until:validUntil})):[];
  mocks.functions.invoke.mockResolvedValue({data:{credential:'synthetic-test-secret',agent_id:'agent-fixture'},error:null});
  mocks.rpc.mockImplementation(async (name:string,args?:any)=>{
   if(name==='enterprise_api_admin_action_verifiers')return {data:[],error:null};
@@ -22,9 +29,9 @@ function setup(withContract=false,withAgent=false,withWorkforce=false,onManageCu
   if(name==='enterprise_api_admin_agent_grants')return {data:withWorkforce&&args.p_account==='a'?[{agent_id:'agent-a',key_id:'key-a',agent_name:'Procurement assistant',action_code:'erp.purchase_order.create',category:'operational',max_amount_minor:10000,currency:'EUR',authority_reference:'DOC-1'}]:[],error:null};
   if(name==='enterprise_api_admin_suites')return {data:[{suite_code:'decision_governance',product_code:'decision_ledger'}],error:null};
   if(name==='enterprise_api_admin_allocate_public_suites'){entitlements=args.p_include.map((product_code:string)=>({account_id:'a',contract_id:'c',product_code,enabled:true,monthly_limit:args.p_limit,requests_per_minute:args.p_rate,valid_from:args.p_from,valid_until:args.p_until}));return {data:{status:'ok'},error:null};}
-  return {data:{products,keys:withWorkforce?[{id:'key-a',account_id:'a',expires_at:'2027-01-01T00:00:00Z',revoked_at:null}]:[],entitlements,scopes:withWorkforce?['decision_ledger','decision_assurance','delegation_of_authority'].map(product_code=>({key_id:'key-a',product_code})):[],usage:[]},error:null};
+  return {data:{products,keys:withWorkforce?[{id:'key-a',account_id:'a',expires_at:validUntil,revoked_at:null}]:[],entitlements,scopes:withWorkforce?['decision_ledger','decision_assurance','delegation_of_authority'].map(product_code=>({key_id:'key-a',product_code})):[],usage:[]},error:null};
  });
- mocks.from.mockImplementation((table:string)=>({insert:(row:any)=>({select:()=>({single:async()=>{accounts.push({id:'new-company',legal_company_name:row.legal_company_name,status:row.status,organization_id:null as any});return {data:{id:'new-company'},error:null};}})}),select:()=>table==='enterprise_accounts'?{order:async()=>({data:accounts,error:null})}:Promise.resolve({data:withContract?(table==='enterprise_licences'?[{account_id:'a',contract_id:'c',organization_id:'org-a',status:'active',access_start:'2026-01-01',access_end:'2027-01-01'}]:[{id:'c',account_id:'a',status:'active',start_date:'2026-01-01',end_date:'2027-01-01'}]):[],error:null})}));
+ mocks.from.mockImplementation((table:string)=>({insert:(row:any)=>({select:()=>({single:async()=>{accounts.push({id:'new-company',legal_company_name:row.legal_company_name,status:row.status,organization_id:null as any});return {data:{id:'new-company'},error:null};}})}),select:()=>table==='enterprise_accounts'?{order:async()=>({data:accounts,error:null})}:Promise.resolve({data:withContract?(table==='enterprise_licences'?[{account_id:'a',contract_id:'c',organization_id:'org-a',status:'active',access_start:contractStart,access_end:contractEnd}]:[{id:'c',account_id:'a',status:'active',start_date:contractStart,end_date:contractEnd}]):[],error:null})}));
  render(<EnterpriseApi onManageCustomer={onManageCustomer}/>);
 }
 describe('enterprise admin navigation',()=>{
